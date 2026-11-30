@@ -76,6 +76,22 @@ function makeActivity(overrides: Partial<JatoMonthlyUpdateActivityRecheck> = {})
   };
 }
 
+function makeJob(jobId: string): JatoMonthlyUpdateJob {
+  return {
+    jobId, month: "2026-10", status: "success", phase: "completed", triggeredBy: "admin",
+    createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:00Z", startedAt: null,
+    finishedAt: null, error: null, upload: { originalFilename: `${jobId}.xlsx`, storedPath: `uploads/${jobId}` },
+    plan: null, artifacts: null, summaries: null,
+  };
+}
+
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reject: (reason: Error) => void } {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
 describe("JATO web activity recheck", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -170,6 +186,89 @@ describe("JATO web activity recheck", () => {
     expect(input.files?.[0]).toBe(file);
     expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
     expect(api.recheckJatoMonthlyUpdateActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([false, true])("ignores late A detail/error after selecting B (error=%s)", async (fail) => {
+    const A = makeJob("A"), B = makeJob("B");
+    const old = deferred<{ item: JatoMonthlyUpdateJob }>();
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 2, items: [A, B] });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation((id) => id === "A" ? old.promise : Promise.resolve({ item: B }));
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "详情" })[1]); });
+    await act(async () => { if (fail) old.reject(new Error("STALE A ERROR")); else old.resolve({ item: A }); });
+    expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
+    expect(screen.queryByText("STALE A ERROR")).toBeNull();
+    expect(document.querySelector("tr.is-selected")?.textContent).toContain("B.xlsx");
+  });
+
+  it("a slow refresh neither restores A nor fetches A after the user selects B", async () => {
+    const A = makeJob("A"), B = makeJob("B");
+    const old = deferred<{ rows: number; items: JatoMonthlyUpdateJob[] }>();
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValueOnce({ rows: 2, items: [A, B] }).mockImplementation(() => old.promise);
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation(async (id) => ({ item: id === "A" ? A : B }));
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "详情" })[1]); });
+    await act(async () => { old.resolve({ rows: 2, items: [A, B] }); });
+    expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
+    expect(vi.mocked(api.getJatoMonthlyUpdateJob).mock.calls.filter(([id]) => id === "A")).toHaveLength(1);
+  });
+
+  it("removes previous job details while the newly selected job loads", async () => {
+    const A = makeJob("A"), B = makeJob("B"), loadingB = deferred<{ item: JatoMonthlyUpdateJob }>();
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 2, items: [A, B] });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation((id) => id === "B" ? loadingB.promise : Promise.resolve({ item: A }));
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    expect(screen.getByText("Current focus").parentElement?.textContent).toContain("A");
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "详情" })[1]); });
+    expect(screen.getByText("Current focus").parentElement?.textContent).not.toContain("A");
+    expect(screen.queryByRole("button", { name: "刷新任务状态" })).toBeNull();
+    await act(async () => { loadingB.resolve({ item: B }); });
+    expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
+  });
+
+  it("ignores an older list response and clears its loading indicator", async () => {
+    const old = deferred<{ rows: number; items: JatoMonthlyUpdateJob[] }>();
+    const B = makeJob("B");
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockImplementationOnce(() => old.promise).mockResolvedValue({ rows: 1, items: [B] });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockResolvedValue({ item: B });
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    await act(async () => { old.resolve({ rows: 1, items: [makeJob("A")] }); });
+    expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
+    expect(screen.queryByText("A.xlsx")).toBeNull();
+    expect(screen.queryByText("正在加载任务")).toBeNull();
+  });
+
+  it("does not replace a newer response for the same job", async () => {
+    const A = makeJob("A"), newer = { ...A, phase: "latest-phase" };
+    const old = deferred<{ item: JatoMonthlyUpdateJob }>();
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 1, items: [A] });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementationOnce(() => old.promise).mockResolvedValue({ item: newer });
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    await act(async () => { old.resolve({ item: A }); });
+    expect(screen.getByText("latest-phase")).toBeTruthy();
+  });
+
+  it("shows waiting work and restores retry only after explicit cancellation", async () => {
+    vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValueOnce({ item: makeActivity({ message: "Finish or cancel the pending upload", uploads: [{
+      uploadId: "waiting", filename: "Waiting.xlsx", status: "ready", activity: "waiting", updatedAt: null,
+      elapsedSeconds: null, jobId: null, message: null, canAbandon: true, canRetry: false,
+    }] }) }).mockResolvedValue({ item: makeActivity({ uploads: [{
+      uploadId: "failed", filename: "Failed.xlsx", status: "invalid", activity: "failed", updatedAt: null,
+      elapsedSeconds: null, jobId: null, message: null, canAbandon: false, canRetry: true,
+    }] }) });
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    expect(screen.getByText("Action needed / 需处理")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry parsing / 重试解析" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel upload / 取消上传" })); });
+    expect(api.abandonJatoMonthlyUpdateUpload).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel upload / 取消上传" })); });
+    expect(api.abandonJatoMonthlyUpdateUpload).toHaveBeenCalledWith("waiting");
+    expect(screen.getByRole("button", { name: "Retry parsing / 重试解析" })).toBeTruthy();
+    expect(api.retryJatoMonthlyUpdateUploadDigest).not.toHaveBeenCalled();
   });
 });
 

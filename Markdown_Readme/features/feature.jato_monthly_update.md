@@ -3,6 +3,20 @@
 ## Status
 implemented
 
+### 2026-11-30 selection ordering and pending uploads (validated locally)
+
+- Reuse existing selection/detail state; discard stale reads and never restore
+  an old selection from a slow list refresh. No request-management framework.
+- Display authorized unconsumed uploads with their existing confirmed cancel
+  action; explain retry blocking without changing admission or adding controls.
+- Validate delayed A/B responses, slow refresh plus selection, cancellation and
+  cross-owner visibility. PR checks will record CI and Candidate delivery;
+  Active promotion and real monthly job operations are excluded.
+- Validation: 485 backend/gate tests passed (1 skipped), 712 frontend tests,
+  types/style/build/router checks and eight Chrome isolated scenarios passed.
+  Blocked uploads are visible, cancellation reopens retry without auto-submitting,
+  and stale reads cannot change the selected job, details, error or loading state.
+
 ### 2026-11-30 busy recheck QA fixes (validated locally)
 
 - Close the retry admission mismatch for unreadable or quarantined work using

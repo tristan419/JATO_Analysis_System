@@ -19244,7 +19244,14 @@ def recheck_jato_monthly_update_activity(*, triggered_by: str, triggered_role: s
         elif set(gate["busyUploads"]) - {str(state.get("uploadId") or "") for state in states}:
             message = "其他账号的上传需管理员核验。 Other uploads require an administrator."
 
-        retry_allowed = busy is False and not _active_upload_session_payloads(reconcile_expired=False)
+        active_uploads = _active_upload_session_payloads(reconcile_expired=False) if busy is not None else []
+        active_ids = {str(state.get("uploadId") or "") for state in active_uploads}
+        if busy is False and active_ids:
+            if active_ids - {str(state.get("uploadId") or "") for state in states}:
+                message = "其他账号的上传需管理员核验。 Other uploads require an administrator."
+            else:
+                message = "存在待处理上传；请继续原上传，或取消后再重试。 Continue the pending upload, or cancel it before retrying."
+        retry_allowed = busy is False and not active_ids
         uploads = []
         busy_ids = set(gate["busyUploads"])
         for state in states:
@@ -19256,7 +19263,7 @@ def recheck_jato_monthly_update_activity(*, triggered_by: str, triggered_role: s
                 and failure.get("retryable") is True
                 and failure.get("code") in DIGEST_RETRYABLE_FAILURE_CODES
             )
-            if upload_id not in busy_ids and upload_id not in repaired and upload_id not in uncertain and not retryable:
+            if upload_id not in (busy_ids | active_ids) and upload_id not in repaired and upload_id not in uncertain and not retryable:
                 continue
             attempt = state.get("digestAttempt")
             attempt = attempt if isinstance(attempt, dict) else {}
@@ -19280,6 +19287,8 @@ def recheck_jato_monthly_update_activity(*, triggered_by: str, triggered_role: s
                 )
             elif retryable or state.get("status") == "invalid":
                 activity = "failed"
+            elif upload_id in active_ids:
+                activity = "waiting"
             uploads.append({
                 "uploadId": upload_id, "filename": str(state.get("filename") or upload_id),
                 "status": str(state.get("status") or ""), "activity": activity,
