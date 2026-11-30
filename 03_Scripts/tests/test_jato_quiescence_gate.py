@@ -281,8 +281,11 @@ def test_finished_receipt_distinguishes_audit_pids_from_active_work(tmp_path: Pa
         receipt["status"] = "running"
     _write(root / "_upload_sessions/upload-1/upload_state.json", {
         "uploadId": "upload-1", "status": "consumed", "digestPid": os.getpid() if proof == "live_root" else None,
-        "digestAttempt": {"status": "finished", "attemptId": "attempt-1", "supervisorPid": os.getpid(), "workerPid": None,
-                          "exit": None if proof == "missing" else receipt},
+        "digestAttempt": {
+            "status": "finished", "attemptId": "attempt-1",
+            "supervisorPid": os.getpid(), "workerPid": None,
+            "exit": None if proof == "missing" else receipt,
+        },
     })
     assert gate.inspect_state(root)["busy"] is (proof != "matching")
 
