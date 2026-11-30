@@ -616,10 +616,10 @@ export function JatoMonthlyUpdatePage() {
       const response = await api.listJatoMonthlyUpdateJobs(30);
       setJobs(response.items);
       setSelectedJobId((current) => {
-        if (preferredJobId && response.items.some((item) => item.jobId === preferredJobId)) {
+        if (preferredJobId) {
           return preferredJobId;
         }
-        if (current && response.items.some((item) => item.jobId === current)) {
+        if (current) {
           return current;
         }
         return response.items[0]?.jobId ?? null;

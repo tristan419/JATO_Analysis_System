@@ -3,6 +3,23 @@
 ## Status
 implemented
 
+### 2026-11-30 busy recheck QA fixes (validated locally)
+
+- Close the retry admission mismatch for unreadable or quarantined work using
+  the existing release state interpreter; keep explicit confirmation unchanged.
+- Treat matching finished-attempt PIDs as audit, retaining live-root/unknown
+  protection; retain selected older jobs during recent-list polling.
+- Scope: existing logic/tests/docs only. No new UI controls, dependencies,
+  migration, recovery framework or automatic worker/data operation.
+- Validation: 481 backend/gate tests passed (1 skipped), 705 frontend tests,
+  TypeScript, production build and router checks passed. The original six-case
+  isolated replay now blocks unknown/quarantined retries and clears the proven
+  historical-PID false busy without starting or stopping real workers.
+- Chrome isolated replay retains the older task after polling, hides blocked
+  retry, and sends one retry only after confirmation; no real data writes.
+- Validation and Candidate receipt will be recorded in this change's PR checks;
+  Active promotion is not included.
+
 ### 2026-11-30 web busy recheck (validated locally)
 
 - Extend the existing refresh entry to reconcile proven finished upload receipts

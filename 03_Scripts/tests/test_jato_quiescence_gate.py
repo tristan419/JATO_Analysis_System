@@ -269,6 +269,27 @@ def test_terminal_digest_attempt_with_live_nested_pid_remains_busy(
     assert gate.inspect_state(root)["busy"] is True
 
 
+@pytest.mark.parametrize("proof", ["matching", "missing", "wrong_upload", "wrong_attempt", "unfinished", "live_root"])
+def test_finished_receipt_distinguishes_audit_pids_from_active_work(tmp_path: Path, proof: str) -> None:
+    root = _job_root(tmp_path)
+    receipt = {"status": "finished", "uploadId": "upload-1", "attemptId": "attempt-1"}
+    if proof == "wrong_upload":
+        receipt["uploadId"] = "other"
+    if proof == "wrong_attempt":
+        receipt["attemptId"] = "other"
+    if proof == "unfinished":
+        receipt["status"] = "running"
+    _write(root / "_upload_sessions/upload-1/upload_state.json", {
+        "uploadId": "upload-1", "status": "consumed", "digestPid": os.getpid() if proof == "live_root" else None,
+        "digestAttempt": {
+            "status": "finished", "attemptId": "attempt-1",
+            "supervisorPid": os.getpid(), "workerPid": None,
+            "exit": None if proof == "missing" else receipt,
+        },
+    })
+    assert gate.inspect_state(root)["busy"] is (proof != "matching")
+
+
 @pytest.mark.parametrize(("state", "alive"), [("Z", False), ("X", False), ("S", True)])
 def test_pid_liveness_distinguishes_exited_processes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, alive: bool,

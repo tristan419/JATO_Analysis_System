@@ -111,6 +111,41 @@ describe("JATO web activity recheck", () => {
     expect(screen.queryByText("Idle / 当前空闲")).toBeNull();
   });
 
+  it("keeps an older selected job when polling the recent list", async () => {
+    vi.useFakeTimers();
+    const latest: JatoMonthlyUpdateJob = {
+      jobId: "jato-update-latest", month: "2026-10", status: "success", phase: "completed",
+      triggeredBy: "admin", createdAt: "2026-11-30T00:00:00Z", updatedAt: "2026-11-30T00:00:00Z", startedAt: null, finishedAt: null,
+      error: null, upload: null, plan: null, artifacts: null, summaries: null,
+    };
+    const older: JatoMonthlyUpdateJob = { ...latest, jobId: "jato-update-older", status: "running" };
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 1, items: [latest] });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation(async (id) => ({ item: id === older.jobId ? older : latest }));
+    vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity({ busy: true, busyJobs: [older.jobId] }) });
+    try {
+      await act(async () => { render(<JatoMonthlyUpdatePage />); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: `${older.jobId} · View job / 查看任务` })); });
+      const focus = screen.getByText("Current focus").parentElement;
+      expect(focus?.textContent).toContain(older.jobId);
+      await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+      expect(focus?.textContent).toContain(older.jobId);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([true, null])("does not offer retry when admission is %s", async (busy) => {
+    vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity({ busy, uploads: [{
+      uploadId: "blocked", filename: "Blocked.xlsx", status: "invalid", activity: "failed",
+      updatedAt: null, elapsedSeconds: null, jobId: null, message: null, canAbandon: false, canRetry: false,
+    }] }) });
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    expect(screen.queryByRole("button", { name: "Retry parsing / 重试解析" })).toBeNull();
+  });
+
   it.each([false, true])("requires confirmation for upload action (retry=%s), preserves unrelated selected file", async (retry) => {
     vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity({
       busy: !retry, busyUploads: retry ? [] : ["old-upload"], uploads: [{

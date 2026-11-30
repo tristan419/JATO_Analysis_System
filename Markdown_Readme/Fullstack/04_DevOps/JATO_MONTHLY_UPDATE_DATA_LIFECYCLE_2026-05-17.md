@@ -72,6 +72,16 @@ flowchart TD
 
 ### 2026-11-30: web recheck for JATO busy
 
+- Retry admission and its UI eligibility reuse the same state interpreter as
+  recheck/release. Unreadable state and unconfirmed digest attempts block retry;
+  pending/unconsumed uploads retain their existing admission checks.
+- A failed launch with no returned/recorded process finishes its existing
+  attempt; post-launch failures retain the PID and remain blocked until verified.
+- A matching finished receipt persisted by the existing locked reconciler makes
+  nested attempt PIDs audit-only. Root PIDs, active statuses and attempts without
+  matching exit evidence still block; age alone never releases admission.
+- Polling the recent-30 list does not change the selected job merely because it
+  falls outside that list. Refresh/cancel/retry remain the existing controls.
 - The page's existing refresh action checks both jobs and uploads. Reuse the
   release gate's state interpreter; RUNNING 0 alone does not mean JATO is idle.
 - Explicit recheck (editor+) may fold a matching finished digest receipt into its
