@@ -3,6 +3,21 @@
 ## Status
 implemented
 
+### 2026-11-30 web busy recheck (validated locally)
+
+- Extend the existing refresh entry to reconcile proven finished upload receipts
+  and display the same job/upload busy decision as release admission.
+- Reuse upload abandon/retry and existing job details; never automatically stop,
+  restart, delete or publish work. Unknown evidence remains fail-closed.
+- Reuse existing ownership: editors see/reconcile their uploads, admins see all;
+  unknown state and other owners' uploads never release admission.
+- Validation: 466 backend/gate tests passed (1 skipped); 702 frontend tests,
+  TypeScript, production build and router regression passed. Chrome mocked-API
+  replay confirms explicit recheck, cancel-without-write and a single confirmed
+  retry; no real upload/job/data operations were performed.
+- Pending: CI and Candidate verification. No live
+  upload/job operation or Active promotion is included in this implementation.
+
 ### 2026-11-14 SC009 follow-up (validated locally)
 
 - Fix existing schema classification for optional-name variants and populated

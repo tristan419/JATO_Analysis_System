@@ -70,6 +70,26 @@ flowchart TD
 
 ## Expected Monthly Update Behavior
 
+### 2026-11-30: web recheck for JATO busy
+
+- The page's existing refresh action checks both jobs and uploads. Reuse the
+  release gate's state interpreter; RUNNING 0 alone does not mean JATO is idle.
+- Explicit recheck (editor+) may fold a matching finished digest receipt into its
+  upload state under the existing locks. Include consumed uploads: their final
+  supervisor receipt can arrive after the UI stopped polling. Retain files and
+  audit IDs; do not start/kill workers, retry jobs, clean storage or Publish.
+- Reuse upload ownership checks: editors inspect/reconcile only their uploads;
+  admins may inspect all. Other owners' busy uploads stay blocked for admin review.
+- Show file, phase, last state update and elapsed time only when attention is
+  needed. Long-running parsing is suspected stalled, not proof of safe exit.
+  Missing receipts, unreadable state or held locks remain busy/unknown.
+- Reuse explicit, confirmed abandon-upload and retry-digest actions for eligible
+  uploads. Consumed uploads cannot be abandoned; quarantined or still-live work
+  cannot be retried until the existing backend checks permit it. Job handling
+  remains in existing job details; Publish/Rollback have no force-unlock action.
+- A recheck snapshot never authorizes a later release or Publish. Existing
+  admission locks, fresh state checks and operation permissions still apply.
+
 ### 2026-11-14: SC009 follow-up and blocker audit
 
 - Reuse the schema contract for both single-country and full Review. A populated
