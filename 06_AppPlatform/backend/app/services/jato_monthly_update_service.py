@@ -5517,8 +5517,9 @@ def _reconcile_expired_upload_sessions() -> list[str]:
     return expired
 
 
-def _active_upload_session_payloads() -> list[dict[str, Any]]:
-    _reconcile_expired_upload_sessions()
+def _active_upload_session_payloads(*, reconcile_expired: bool = True) -> list[dict[str, Any]]:
+    if reconcile_expired:
+        _reconcile_expired_upload_sessions()
     active_statuses = {
         "pending",
         "uploading",
@@ -12805,6 +12806,7 @@ def _start_upload_digest_locked(state: dict[str, Any]) -> dict[str, Any]:
         attempt_number=attempt_number,
     )
     _persist_upload_session(state)
+    digest_pid: int | None = None
     try:
         digest_pid = _launch_upload_digest_process(upload_id)
         latest = _load_upload_session(upload_id)
@@ -12825,6 +12827,16 @@ def _start_upload_digest_locked(state: dict[str, Any]) -> dict[str, Any]:
         return latest
     except Exception as exc:
         state = _load_upload_session(upload_id)
+        attempt = state.get("digestAttempt")
+        if (
+            digest_pid is None
+            and not state.get("digestPid")
+            and not state.get("digestWorkerPid")
+            and isinstance(attempt, dict)
+            and not attempt.get("supervisorPid")
+            and not attempt.get("workerPid")
+        ):
+            attempt["status"] = "finished"  # Launch failed before any process was returned.
         state["status"] = "invalid"
         state["completedAt"] = _utc_now().isoformat()
         state["failureDigest"] = {
@@ -12841,9 +12853,8 @@ def _start_upload_digest_locked(state: dict[str, Any]) -> dict[str, Any]:
             },
             "nextAction": "contact_admin",
         }
-        state["digestPid"] = None
-        state["digestWorkerPid"] = None
-        state["digestProcessIdentity"] = None
+        if digest_pid is not None:
+            state["digestPid"] = digest_pid
         _persist_upload_session(state)
         return state
 
@@ -12900,6 +12911,18 @@ def complete_jato_monthly_update_upload(
                 requested_by=requested_by,
                 requested_role=requested_role,
             )
+
+
+def _inspect_monthly_update_activity() -> dict[str, Any]:
+    script_root = str(Path(__file__).resolve().parents[4] / "03_Scripts" / "deploy")
+    if script_root not in sys.path:
+        sys.path.insert(0, script_root)
+    from jato_quiescence_gate import GateError, inspect_state
+
+    try:
+        return inspect_state(MONTHLY_UPDATE_JOB_ROOT)
+    except GateError as exc:
+        raise HTTPException(409, "状态记录无法核验，门禁保持；请联系管理员。 State cannot be verified; admission remains closed.") from exc
 
 
 def _retry_jato_monthly_update_upload_digest_locked(
@@ -13012,7 +13035,9 @@ def _retry_jato_monthly_update_upload_digest_locked(
                 },
             )
 
-    _require_no_running_monthly_update_jobs()
+    activity = _inspect_monthly_update_activity()
+    if activity["busy"]:
+        raise HTTPException(409, "JATO 任务／解析尚未结束，请完成或取消后再重试。 JATO is busy; finish or cancel existing work before retrying.")
     _require_no_active_upload_sessions(action="恢复上传 digest")
 
     expected_size = int(state.get("sizeBytes") or 0)
@@ -19161,11 +19186,6 @@ def get_jato_monthly_update_job(job_id: str) -> dict[str, Any]:
 def recheck_jato_monthly_update_activity(*, triggered_by: str, triggered_role: str) -> dict[str, Any]:
     """Reconcile proven exits only; never wake, terminate or restart work."""
     require_jato_monthly_enabled()
-    script_root = str(Path(__file__).resolve().parents[4] / "03_Scripts" / "deploy")
-    if script_root not in sys.path:
-        sys.path.insert(0, script_root)
-    from jato_quiescence_gate import GateError, inspect_state
-
     repaired: list[str] = []
     uncertain: list[str] = []
     states: list[dict[str, Any]] = []
@@ -19210,18 +19230,21 @@ def recheck_jato_monthly_update_activity(*, triggered_by: str, triggered_role: s
             states.append(state)
         message = None
         try:
-            gate = inspect_state(MONTHLY_UPDATE_JOB_ROOT)
+            gate = _inspect_monthly_update_activity()
             busy: bool | None = bool(gate["busy"])
-        except GateError:
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
             gate = {"busyJobs": [], "busyUploads": [], "baselineStatus": ""}
             busy = None
-            message = "状态记录无法核验，门禁保持；请联系管理员。 State cannot be verified; admission remains closed."
+            message = str(exc.detail)
         if uncertain:
             busy = None
             message = "部分记录正在写入，请稍后核对；未解除门禁。 Records are locked; retry later."
         elif set(gate["busyUploads"]) - {str(state.get("uploadId") or "") for state in states}:
             message = "其他账号的上传需管理员核验。 Other uploads require an administrator."
 
+        retry_allowed = busy is False and not _active_upload_session_payloads(reconcile_expired=False)
         uploads = []
         busy_ids = set(gate["busyUploads"])
         for state in states:
@@ -19264,7 +19287,7 @@ def recheck_jato_monthly_update_activity(*, triggered_by: str, triggered_role: s
                 "jobId": state.get("consumedJobId"),
                 "message": failure.get("message") if failure else None,
                 "canAbandon": upload_id not in uncertain and state.get("status") in {"pending", "uploading", "assembling", "digesting", "ready"},
-                "canRetry": upload_id not in busy_ids and upload_id not in uncertain and retryable,
+                "canRetry": retry_allowed and retryable,
             })
         return {
             "checkedAt": _utc_now().isoformat(), "checkedBy": triggered_by,

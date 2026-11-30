@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
 from fastapi import HTTPException
@@ -10,6 +11,7 @@ from app.core import security
 from app.main import app
 from app.services import jato_monthly_update_service as service
 
+REAL_START_DIGEST = service._start_upload_digest_locked
 
 @pytest.fixture
 def activity_root(tmp_path, monkeypatch):
@@ -161,3 +163,62 @@ def test_editor_recheck_does_not_expose_or_mutate_other_owners_upload(activity_r
     assert result["uploads"] == []
     assert result["repairedUploads"] == []
     assert service._upload_session_state_path(state["uploadId"]).read_bytes() == before
+
+
+@pytest.mark.parametrize("other", ["job", "corrupt_job", "corrupt_upload", "quarantined", "pending", "ready"])
+def test_retry_eligibility_and_admission_both_block_other_work(activity_root, other):
+    state = upload(status="invalid", receipt=False)
+    state.update(digestPid=None, digestWorkerPid=None, failureDigest={"code": "DIGEST_WORKER_LOST", "retryable": True})
+    state["digestAttempt"].update(status="finished", supervisorPid=None, workerPid=None)
+    service._persist_upload_session(state)
+    if other in {"job", "corrupt_job"}:
+        path = service.MONTHLY_UPDATE_JOB_ROOT / "jato-update-other" / "job_state.json"
+        service._write_json(path, {"jobId": "jato-update-other", "status": "running"})
+    else:
+        path = service._upload_session_state_path("jato-upload-other")
+        service._write_json(path, {
+            "uploadId": "jato-upload-other", "status": "invalid" if other == "quarantined" else other,
+            "updatedAt": service._utc_now().isoformat(),
+            "digestAttempt": {"status": "running" if other == "quarantined" else "finished"},
+        })
+    if other.startswith("corrupt_"):
+        path.write_text("not-json")
+    checked = service.recheck_jato_monthly_update_activity(triggered_by="admin", triggered_role="admin")
+    own = next(row for row in checked["uploads"] if row["uploadId"] == state["uploadId"])
+    assert not own["canRetry"]
+    with pytest.raises(HTTPException) as exc:
+        service.retry_jato_monthly_update_upload_digest(upload_id=state["uploadId"], requested_by="admin", requested_role="admin")
+    assert exc.value.status_code == 409
+
+
+def test_finished_receipt_keeps_historical_pid_without_false_busy(activity_root):
+    state = upload()
+    state["digestPid"] = os.getpid()
+    state["digestAttempt"]["supervisorPid"] = os.getpid()
+    service._persist_upload_session(state)
+    checked = service.recheck_jato_monthly_update_activity(triggered_by="admin", triggered_role="admin")
+    assert checked["busy"] is False
+    saved = service._load_upload_session(state["uploadId"])
+    assert saved["digestPid"] is None
+    assert saved["digestAttempt"]["supervisorPid"] == os.getpid()
+    assert saved["digestAttempt"]["exit"]["status"] == "finished"
+    assert service.recheck_jato_monthly_update_activity(triggered_by="admin", triggered_role="admin")["busy"] is False
+
+
+@pytest.mark.parametrize("launched", [False, True])
+def test_launch_failure_only_finishes_an_attempt_that_never_started(activity_root, monkeypatch, launched):
+    state = upload(status="uploading", receipt=False)
+    def launch(_upload_id):
+        if not launched:
+            raise OSError("launch unavailable")
+        return 987654321
+    def identity(_pid):
+        raise OSError("identity unavailable after launch")
+    monkeypatch.setattr(service, "_launch_upload_digest_process", launch)
+    monkeypatch.setattr(service, "_read_process_identity", identity)
+    failed = REAL_START_DIGEST(state)
+    assert failed["status"] == "invalid"
+    assert failed["digestPid"] == (987654321 if launched else None)
+    assert (failed["digestAttempt"]["status"] == "finished") is not launched
+    checked = service.recheck_jato_monthly_update_activity(triggered_by="admin", triggered_role="admin")
+    assert checked["busy"] is launched

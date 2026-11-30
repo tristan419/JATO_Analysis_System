@@ -308,6 +308,19 @@ def _upload_is_busy(payload: dict[str, Any]) -> bool:
             raise GateError(
                 f"unknown JATO digest attempt status: {attempt_status}",
             )
+        receipt = attempt.get("exit")
+        if (
+            attempt_status == "finished"
+            and isinstance(receipt, dict)
+            and receipt.get("status") == "finished"
+            and payload.get("uploadId")
+            and receipt.get("uploadId") == payload["uploadId"]
+            and attempt.get("attemptId")
+            and receipt.get("attemptId") == attempt["attemptId"]
+        ):
+            # The locked receipt reconciler proved exit. These retained PIDs
+            # are historical audit IDs, and may now belong to other processes.
+            attempt_supervisor_alive = attempt_worker_alive = False
 
     return (
         status in BUSY_UPLOAD_STATUSES
