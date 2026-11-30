@@ -2732,7 +2732,7 @@ export interface JatoMonthlyUpdateActivityUpload {
   uploadId: string;
   filename: string;
   status: JatoMonthlyUpdateUploadStatus;
-  activity: "running" | "stalled" | "unknown" | "failed" | "finished";
+  activity: "running" | "stalled" | "unknown" | "failed" | "finished" | "waiting";
   updatedAt: string | null;
   elapsedSeconds: number | null;
   jobId: string | null;

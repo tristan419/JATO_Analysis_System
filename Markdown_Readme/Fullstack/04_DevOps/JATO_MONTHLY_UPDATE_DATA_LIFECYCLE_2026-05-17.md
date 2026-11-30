@@ -72,6 +72,12 @@ flowchart TD
 
 ### 2026-11-30: web recheck for JATO busy
 
+- Job selection is user-owned: list refreshes preserve it, and late details,
+  errors or loading completions cannot overwrite a different/newer selection.
+  Clear previous-job detail actions while the selected job is loading.
+- Pending/uploading/ready uploads that block retry appear in the same activity
+  table as waiting work. Show the reason and reuse confirmed cancel-upload;
+  do not label this state idle. Preserve ownership checks and release-gate rules.
 - Retry admission and its UI eligibility reuse the same state interpreter as
   recheck/release. Unreadable state and unconfirmed digest attempts block retry;
   pending/unconsumed uploads retain their existing admission checks.

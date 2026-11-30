@@ -222,3 +222,40 @@ def test_launch_failure_only_finishes_an_attempt_that_never_started(activity_roo
     assert (failed["digestAttempt"]["status"] == "finished") is not launched
     checked = service.recheck_jato_monthly_update_activity(triggered_by="admin", triggered_role="admin")
     assert checked["busy"] is launched
+
+
+@pytest.mark.parametrize("status", ["pending", "uploading", "ready"])
+def test_waiting_upload_is_visible_and_cancel_reopens_retry(activity_root, status):
+    failed = upload(status="invalid", receipt=False)
+    failed.update(digestPid=None, digestWorkerPid=None, failureDigest={"code": "DIGEST_WORKER_LOST", "retryable": True})
+    failed["digestAttempt"].update(status="finished", supervisorPid=None, workerPid=None)
+    service._persist_upload_session(failed)
+    waiting_id = "jato-upload-waiting"
+    waiting = service._prepare_upload_session_state(upload_id=waiting_id, filename="Waiting.xlsx", size_bytes=3, resume_key="waiting", triggered_by="admin")
+    waiting["status"] = status
+    service._persist_upload_session(waiting)
+    checked = service.recheck_jato_monthly_update_activity(triggered_by="admin", triggered_role="admin")
+    assert checked["busy"] is False  # Release quiescence and upload admission are distinct.
+    assert checked["message"]
+    row = next(item for item in checked["uploads"] if item["uploadId"] == waiting_id)
+    assert row["activity"] == "waiting"
+    assert row["canAbandon"] and not row["canRetry"]
+    assert not next(item for item in checked["uploads"] if item["uploadId"] == failed["uploadId"])["canRetry"]
+    service.abandon_jato_monthly_update_upload(upload_id=waiting_id, triggered_by="admin", triggered_role="admin")
+    checked = service.recheck_jato_monthly_update_activity(triggered_by="admin", triggered_role="admin")
+    assert checked["message"] is None
+    assert next(item for item in checked["uploads"] if item["uploadId"] == failed["uploadId"])["canRetry"]
+    assert service._load_upload_session(waiting_id)["status"] == "abandoned"
+
+
+def test_other_owners_waiting_upload_is_not_exposed(activity_root):
+    state = upload(status="pending", receipt=False)
+    state.update(owner="bob", digestPid=None, digestWorkerPid=None, digestAttempt=None)
+    service._persist_upload_session(state)
+    checked = service.recheck_jato_monthly_update_activity(triggered_by="alice", triggered_role="editor")
+    assert checked["busy"] is False
+    assert checked["message"] == "其他账号的上传需管理员核验。 Other uploads require an administrator."
+    assert checked["uploads"] == []
+    with pytest.raises(HTTPException) as exc:
+        service.abandon_jato_monthly_update_upload(upload_id=state["uploadId"], triggered_by="alice", triggered_role="editor")
+    assert exc.value.status_code == 403

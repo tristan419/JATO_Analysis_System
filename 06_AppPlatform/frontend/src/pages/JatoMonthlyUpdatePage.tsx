@@ -487,8 +487,8 @@ type PendingMaintenanceAction =
 
 export function JatoMonthlyUpdatePage() {
   const [jobs, setJobs] = useState<JatoMonthlyUpdateJob[]>([]);
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
-  const [selectedJob, setSelectedJob] = useState<JatoMonthlyUpdateJob | null>(null);
+  const [selectedJobId, setSelectedJobIdState] = useState<string | null>(null);
+  const [selectedJob, setSelectedJobState] = useState<JatoMonthlyUpdateJob | null>(null);
   const [jobsLoading, setJobsLoading] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -554,6 +554,25 @@ export function JatoMonthlyUpdatePage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const watchedBaselinePromotionIdRef = useRef<string | null>(null);
   const abandonedUploadIdRef = useRef<string | null>(null);
+  const selectedJobIdRef = useRef<string | null>(null);
+  const jobListRequestRef = useRef(0);
+  const jobDetailRequestRef = useRef(0);
+
+  const selectJob = useCallback((jobId: string | null): void => {
+    if (selectedJobIdRef.current === jobId) return;
+    selectedJobIdRef.current = jobId;
+    jobDetailRequestRef.current += 1;
+    setSelectedJobIdState(jobId);
+    setSelectedJobState((current) => current?.jobId === jobId ? current : null);
+    setDetailLoading(jobId !== null);
+  }, []);
+
+  const applyJob = useCallback((job: JatoMonthlyUpdateJob | null): void => {
+    if (job && job.jobId !== selectedJobIdRef.current) return;
+    jobDetailRequestRef.current += 1;
+    setSelectedJobState(job);
+    setDetailLoading(false);
+  }, []);
 
   function openConfirmation(request: JatoConfirmationRequest) {
     if (confirmationSubmittingRef.current) {
@@ -609,44 +628,41 @@ export function JatoMonthlyUpdatePage() {
   }
 
   const refreshJobs = useCallback(async (preferredJobId?: string, silent = false) => {
+    const requestId = ++jobListRequestRef.current;
     if (!silent) {
       setJobsLoading(true);
     }
     try {
       const response = await api.listJatoMonthlyUpdateJobs(30);
+      if (requestId !== jobListRequestRef.current) return;
       setJobs(response.items);
-      setSelectedJobId((current) => {
-        if (preferredJobId) {
-          return preferredJobId;
-        }
-        if (current) {
-          return current;
-        }
-        return response.items[0]?.jobId ?? null;
-      });
-      if (response.items.length === 0) {
-        setSelectedJob(null);
+      if (!selectedJobIdRef.current) {
+        selectJob(preferredJobId ?? response.items[0]?.jobId ?? null);
       }
     } catch (err) {
-      setError((err as Error).message);
+      if (requestId === jobListRequestRef.current) setError((err as Error).message);
     } finally {
-      if (!silent) {
-        setJobsLoading(false);
-      }
+      if (requestId === jobListRequestRef.current) setJobsLoading(false);
     }
-  }, []);
+  }, [selectJob]);
 
   const loadJobDetail = useCallback(async (jobId: string, silent = false) => {
+    if (jobId !== selectedJobIdRef.current) return;
+    const requestId = ++jobDetailRequestRef.current;
     if (!silent) {
       setDetailLoading(true);
     }
     try {
       const response = await api.getJatoMonthlyUpdateJob(jobId);
-      setSelectedJob(response.item);
+      if (requestId === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
+        setSelectedJobState(response.item);
+      }
     } catch (err) {
-      setError((err as Error).message);
+      if (requestId === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
+        setError((err as Error).message);
+      }
     } finally {
-      if (!silent) {
+      if (requestId === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
         setDetailLoading(false);
       }
     }
@@ -679,11 +695,11 @@ export function JatoMonthlyUpdatePage() {
 
   useEffect(() => {
     if (!selectedJobId) {
-      setSelectedJob(null);
+      applyJob(null);
       return;
     }
     void loadJobDetail(selectedJobId);
-  }, [loadJobDetail, selectedJobId]);
+  }, [applyJob, loadJobDetail, selectedJobId]);
 
   useEffect(() => {
     setReviewBundle(null);
@@ -798,8 +814,8 @@ export function JatoMonthlyUpdatePage() {
       setNotice(
         `已创建任务 ${response.item.jobId}，自动识别最新数据月 ${response.item.month || "-"}，批次 ${response.item.batchId || "-"}；系统会按国家范围选择分区 Review 或完整批次管线。`
       );
-      setSelectedJob(response.item);
-      setSelectedJobId(response.item.jobId);
+      selectJob(response.item.jobId);
+      applyJob(response.item);
       setUploadFile(null);
       setDragActive(false);
       if (fileInputRef.current) {
@@ -1065,8 +1081,7 @@ export function JatoMonthlyUpdatePage() {
     setNotice("");
     try {
       const response = await api.recheckJatoMonthlyUpdateJob(job.jobId);
-      setSelectedJob(response.item);
-      setSelectedJobId(response.item.jobId);
+      applyJob(response.item);
       const runtime = response.item.runtimeCheck;
       setNotice(
         runtime?.resolvedAs === "stale_failed"
@@ -1112,8 +1127,8 @@ export function JatoMonthlyUpdatePage() {
         setNotice("");
         try {
           const response = await api.cancelJatoMonthlyUpdateJob(job.jobId);
-          setSelectedJob(response.item);
-          setSelectedJobId(response.item.jobId);
+          selectJob(response.item.jobId);
+          applyJob(response.item);
           setNotice(`已终止任务 ${job.jobId}。`);
           await refreshJobs(response.item.jobId, true);
           await loadJobDetail(response.item.jobId, true);
@@ -1132,8 +1147,10 @@ export function JatoMonthlyUpdatePage() {
     try {
       const response = await api.retryFailedJatoMonthlyUpdateJob(job.jobId);
       setNotice(`已基于失败任务 ${job.jobId} 重新创建任务 ${response.item.jobId}，直接复用原上传副本，无需重新上传。`);
-      setSelectedJob(response.item);
-      setSelectedJobId(response.item.jobId);
+      if (selectedJobIdRef.current === job.jobId) {
+        selectJob(response.item.jobId);
+        applyJob(response.item);
+      }
       await refreshJobs(response.item.jobId, true);
       await loadJobDetail(response.item.jobId, true);
     } catch (err) {
@@ -1207,8 +1224,8 @@ export function JatoMonthlyUpdatePage() {
             expectedReportFingerprint: reportFingerprint,
             expectedResolutionFingerprint: resolutionFingerprint,
           });
-          setSelectedJob(response.item);
-          setSelectedJobId(response.item.jobId);
+          selectJob(response.item.jobId);
+          applyJob(response.item);
           setNotice(
             `任务 ${job.jobId} 已进入 Smart Merge 安全续跑队列；页面只读轮询，不会重新上传或重跑 ETL。`
           );
@@ -1226,7 +1243,7 @@ export function JatoMonthlyUpdatePage() {
               `${originalMessage}；状态回读失败，未自动重试写请求，请刷新任务状态后确认。`
             );
           }
-          setSelectedJob(jobResponse.item);
+          applyJob(jobResponse.item);
           setJobs((current) => [
             jobResponse.item,
             ...current.filter((item) => item.jobId !== jobResponse.item.jobId),
@@ -1318,7 +1335,7 @@ export function JatoMonthlyUpdatePage() {
         requestId,
         issue.candidateFingerprint,
       );
-      setSelectedJob(response.item);
+      applyJob(response.item);
       setNotice(
         `Review 已进入隔离重建队列；Candidate 与 active 均不会改变。`
       );
@@ -1328,7 +1345,7 @@ export function JatoMonthlyUpdatePage() {
       const originalMessage = err instanceof Error ? err.message : String(err);
       try {
         const jobResponse = await api.getJatoMonthlyUpdateJob(job.jobId);
-        setSelectedJob(jobResponse.item);
+        applyJob(jobResponse.item);
         setJobs((current) => [
           jobResponse.item,
           ...current.filter((item) => item.jobId !== jobResponse.item.jobId),
@@ -1489,8 +1506,8 @@ export function JatoMonthlyUpdatePage() {
             job.jobId,
             decisions,
           );
-          setSelectedJob(response.item);
-          setSelectedJobId(response.item.jobId);
+          selectJob(response.item.jobId);
+          applyJob(response.item);
           setJobs((current) => [
             response.item,
             ...current.filter((item) => item.jobId !== response.item.jobId),
@@ -1622,8 +1639,8 @@ export function JatoMonthlyUpdatePage() {
             expectedCandidateFingerprint: candidateFingerprint,
             acceptedWarningRules: Array.from(new Set(warnings.map((finding) => finding.ruleId))),
           });
-          setSelectedJob(response.item);
-          setSelectedJobId(response.item.jobId);
+          selectJob(response.item.jobId);
+          applyJob(response.item);
           const operation = response.item.pendingOperation;
           setNotice(operation?.status === "queued" || operation?.status === "running"
             ? `任务 ${job.jobId} 已进入隔离 Publish 队列；active 尚未改变，页面会自动刷新结果。`
@@ -1681,8 +1698,8 @@ export function JatoMonthlyUpdatePage() {
         setNotice("");
         try {
           const response = await api.rollbackJatoMonthlyUpdateJob(job.jobId);
-          setSelectedJob(response.item);
-          setSelectedJobId(response.item.jobId);
+          selectJob(response.item.jobId);
+          applyJob(response.item);
           const operation = response.item.pendingOperation;
           setNotice(operation?.status === "queued" || operation?.status === "running"
             ? `任务 ${job.jobId} 已进入隔离 Rollback 队列；active 尚未改变，页面会自动刷新结果。`
@@ -1764,8 +1781,8 @@ export function JatoMonthlyUpdatePage() {
         setPublishBlocker(null);
         try {
           const response = await api.smartMergeJatoMonthlyUpdateCandidate(job.jobId);
-          setSelectedJob(response.item);
-          setSelectedJobId(response.item.jobId);
+          selectJob(response.item.jobId);
+          applyJob(response.item);
           setReviewBundle(null);
           setReviewIssue(null);
           setHistoricalReclassificationDecisions({});
@@ -2164,13 +2181,14 @@ export function JatoMonthlyUpdatePage() {
         <section className="card crud-card" aria-label="JATO activity / 活动核对" aria-live="polite">
           <div className="detail-section-head">
             <strong>{activityResult.busy === null ? "Unknown / 状态未确认"
-              : activityResult.busy ? "Busy / 有任务未结束" : "Idle / 当前空闲"}</strong>
+              : activityResult.busy ? "Busy / 有任务未结束"
+                : activityResult.message ? "Action needed / 需处理" : "Idle / 当前空闲"}</strong>
             <time>{formatMonthlyUpdateTimestamp(activityResult.checkedAt)}</time>
           </div>
           {activityResult.message && <p role="alert">{activityResult.message}</p>}
           {activityResult.repairedUploads.length > 0 && <p>Reconciled finished uploads / 已收口结束记录：{activityResult.repairedUploads.length}</p>}
           {activityResult.busyJobs.map((jobId) => (
-            <button key={jobId} className="btn btn-sm btn-secondary" onClick={() => setSelectedJobId(jobId)}>{jobId} · View job / 查看任务</button>
+            <button key={jobId} className="btn btn-sm btn-secondary" onClick={() => selectJob(jobId)}>{jobId} · View job / 查看任务</button>
           ))}
           {["queued", "running"].includes(activityResult.baselineStatus) && <p>Baseline · {activityResult.baselineStatus}</p>}
           {activityResult.uploads.length > 0 && (
@@ -2179,11 +2197,11 @@ export function JatoMonthlyUpdatePage() {
               <tbody>{activityResult.uploads.map((upload) => (
                 <tr key={upload.uploadId}>
                   <td title={upload.filename}>{upload.filename}<br /><small>{upload.uploadId}</small></td>
-                  <td title={upload.message ?? undefined}>{({ running: "Parsing / 解析中", stalled: "Possibly stalled / 可能停滞", unknown: "Unknown / 待核验", failed: "Failed / 失败", finished: "Finished / 已结束" })[upload.activity]} · {upload.status}{upload.message && <p>{upload.message}</p>}</td>
+                  <td title={upload.message ?? undefined}>{({ running: "Parsing / 解析中", stalled: "Possibly stalled / 可能停滞", unknown: "Unknown / 待核验", failed: "Failed / 失败", finished: "Finished / 已结束", waiting: "Waiting / 待处理" })[upload.activity]} · {upload.status}{upload.message && <p>{upload.message}</p>}</td>
                   <td>{formatMonthlyUpdateTimestamp(upload.updatedAt)}</td>
                   <td>{upload.elapsedSeconds === null ? "—" : formatMonthlyUpdateSeconds(upload.elapsedSeconds)}</td>
                   <td>
-                    {upload.jobId && <button className="btn btn-sm btn-secondary" onClick={() => setSelectedJobId(upload.jobId)}>View job / 查看任务</button>}
+                    {upload.jobId && <button className="btn btn-sm btn-secondary" onClick={() => selectJob(upload.jobId)}>View job / 查看任务</button>}
                     {upload.canAbandon && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, false)}>Cancel upload / 取消上传</button>}
                     {upload.canRetry && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, true)}>Retry parsing / 重试解析</button>}
                   </td>
@@ -2665,7 +2683,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                           <button
                             type="button"
                             className="btn btn-sm btn-secondary"
-                            onClick={() => setSelectedJobId(job.jobId)}
+                            onClick={() => selectJob(job.jobId)}
                           >
                             详情
                           </button>
