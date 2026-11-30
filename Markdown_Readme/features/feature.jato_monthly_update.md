@@ -3,6 +3,20 @@
 ## Status
 implemented
 
+### 2026-11-30 busy stale-read closure (validated locally)
+
+- Fix only the reproduced case where a pre-refresh running-state GET replaces
+  the confirmed finished snapshot and restores the page's busy flag.
+- Reuse request AbortSignal support; replace the detail sequence with its actual
+  controller. No UI, backend gate, dependency, schema or recovery-system change.
+- Fixed acceptance: real busy stays blocked; proven finished work rechecks;
+  waiting uploads explain blocking and retain explicit cancel/retry; an old
+  detail response cannot restore busy after refresh. Validate once, then stop.
+- Candidate delivery only; no Active deployment or real monthly operation.
+- Validation: the same Chrome replay restores busy before this fix and stays
+  idle after it. Nine isolated scenarios, 714 frontend tests, 73 existing busy/
+  gate tests (1 skipped), types/style/build/router checks pass. Stop at this scope.
+
 ### 2026-11-30 selection ordering and pending uploads (validated locally)
 
 - Reuse existing selection/detail state; discard stale reads and never restore

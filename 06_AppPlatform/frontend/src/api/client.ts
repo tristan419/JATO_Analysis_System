@@ -4379,8 +4379,8 @@ export const api = {
       rows: Number(res.rows ?? res.items.length),
       items: res.items.map((item) => mapJatoMonthlyUpdateJob(item))
     })),
-  getJatoMonthlyUpdateJob: (jobId: string) =>
-    request<{ item: Record<string, unknown> }>(`/msrp/monthly-update-jobs/${jobId}`).then((res) => ({
+  getJatoMonthlyUpdateJob: (jobId: string, signal?: AbortSignal) =>
+    request<{ item: Record<string, unknown> }>(`/msrp/monthly-update-jobs/${jobId}`, { signal }).then((res) => ({
       item: mapJatoMonthlyUpdateJob(res.item)
     })),
   getJatoMonthlyUpdateReview: (jobId: string) =>
