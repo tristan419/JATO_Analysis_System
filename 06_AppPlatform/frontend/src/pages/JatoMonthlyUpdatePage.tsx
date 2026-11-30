@@ -28,6 +28,8 @@ import type {
   JatoMonthlyUpdateCleanupResult,
   JatoMonthlyUpdateJob,
   JatoMonthlyUpdateMaintenanceStatus,
+  JatoMonthlyUpdateActivityRecheck,
+  JatoMonthlyUpdateActivityUpload,
   JatoMonthlyUpdateReviewBundle,
   JatoMonthlyUpdateReviewFinding,
   JatoMonthlyUpdateReviewIssue,
@@ -55,6 +57,8 @@ type ReviewIssueState = {
 
 type JatoConfirmationAction =
   | "cancel_job"
+  | "abandon_upload"
+  | "retry_upload"
   | "resume_smart_merge"
   | "resolve_historical_reclassification"
   | "publish_candidate"
@@ -490,6 +494,9 @@ export function JatoMonthlyUpdatePage() {
   const [submitting, setSubmitting] = useState(false);
   const [cleanupRunning, setCleanupRunning] = useState(false);
   const [maintenanceLoading, setMaintenanceLoading] = useState(false);
+  const [activityLoading, setActivityLoading] = useState(false);
+  const [activityResult, setActivityResult] = useState<JatoMonthlyUpdateActivityRecheck | null>(null);
+  const [activityError, setActivityError] = useState("");
   const [retryingJobId, setRetryingJobId] = useState<string | null>(null);
   const [recheckingJobId, setRecheckingJobId] = useState<string | null>(null);
   const [cancellingJobId, setCancellingJobId] = useState<string | null>(null);
@@ -882,6 +889,49 @@ export function JatoMonthlyUpdatePage() {
       return;
     }
     applySelectedFile(files[0]);
+  }
+
+  async function handleRecheckActivity(): Promise<void> {
+    setActivityLoading(true);
+    setActivityResult(null);
+    setActivityError("");
+    try {
+      const response = await api.recheckJatoMonthlyUpdateActivity();
+      setActivityResult(response.item);
+      await refreshJobs(selectedJobId ?? undefined, true);
+      if (selectedJobId) await loadJobDetail(selectedJobId, true);
+    } catch (err) {
+      setActivityError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setActivityLoading(false);
+    }
+  }
+
+  function requestUploadAction(upload: JatoMonthlyUpdateActivityUpload, retry: boolean): void {
+    openConfirmation({
+      action: retry ? "retry_upload" : "abandon_upload",
+      title: retry ? "Retry parsing / 重试解析" : "Cancel upload / 取消上传",
+      description: retry
+        ? "重新解析保留的文件；不会创建月更任务或 Publish 数据。 Reparse the retained file only; no job creation or Publish."
+        : "停止本次上传／解析，保留审计记录；继续处理需重新上传。已发布数据不变。 Stop this upload/parser; re-upload to continue. Published data is unchanged.",
+      content: <ConfirmationFacts items={[{ label: "File / 文件", value: upload.filename }, { label: "Upload", value: upload.uploadId }]} />,
+      cancelLabel: "Back / 返回",
+      confirmLabel: retry ? "Retry parsing / 重试解析" : "Cancel upload / 取消上传",
+      loadingLabel: "Processing / 处理中…",
+      tone: retry ? undefined : "danger",
+      execute: async () => {
+        if (retry) {
+          await api.retryJatoMonthlyUpdateUploadDigest(upload.uploadId);
+        } else {
+          await api.abandonJatoMonthlyUpdateUpload(upload.uploadId);
+          if (uploadProgress?.uploadId === upload.uploadId) {
+            abandonedUploadIdRef.current = upload.uploadId;
+            setUploadProgress(null);
+          }
+        }
+        await handleRecheckActivity();
+      },
+    });
   }
 
   async function handleAbandonUpload(): Promise<void> {
@@ -2097,15 +2147,10 @@ export function JatoMonthlyUpdatePage() {
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
-                onClick={() => {
-                  void refreshJobs(selectedJobId ?? undefined);
-                  void refreshMaintenanceStatus(true);
-                  if (selectedJobId) {
-                    void loadJobDetail(selectedJobId, true);
-                  }
-                }}
+                disabled={activityLoading || confirmationSubmitting}
+                onClick={() => void handleRecheckActivity()}
               >
-                刷新任务
+                {activityLoading ? "Checking / 核对中…" : "Refresh status / 刷新状态"}
               </button>
             </div>
           </div>
@@ -2114,6 +2159,40 @@ export function JatoMonthlyUpdatePage() {
 
       {error && <div className="alert alert-error">{error}</div>}
       {notice && <div className="alert">{notice}</div>}
+      {activityError && <div className="alert alert-error" role="alert">{activityError}</div>}
+      {activityResult && (
+        <section className="card crud-card" aria-label="JATO activity / 活动核对" aria-live="polite">
+          <div className="detail-section-head">
+            <strong>{activityResult.busy === null ? "Unknown / 状态未确认"
+              : activityResult.busy ? "Busy / 有任务未结束" : "Idle / 当前空闲"}</strong>
+            <time>{formatMonthlyUpdateTimestamp(activityResult.checkedAt)}</time>
+          </div>
+          {activityResult.message && <p role="alert">{activityResult.message}</p>}
+          {activityResult.repairedUploads.length > 0 && <p>Reconciled finished uploads / 已收口结束记录：{activityResult.repairedUploads.length}</p>}
+          {activityResult.busyJobs.map((jobId) => (
+            <button key={jobId} className="btn btn-sm btn-secondary" onClick={() => setSelectedJobId(jobId)}>{jobId} · View job / 查看任务</button>
+          ))}
+          {["queued", "running"].includes(activityResult.baselineStatus) && <p>Baseline · {activityResult.baselineStatus}</p>}
+          {activityResult.uploads.length > 0 && (
+            <div className="table-wrapper"><table className="data-table">
+              <thead><tr><th>File / 文件</th><th>State / 状态</th><th>Updated / 更新</th><th>Elapsed / 耗时</th><th>Actions / 操作</th></tr></thead>
+              <tbody>{activityResult.uploads.map((upload) => (
+                <tr key={upload.uploadId}>
+                  <td title={upload.filename}>{upload.filename}<br /><small>{upload.uploadId}</small></td>
+                  <td title={upload.message ?? undefined}>{({ running: "Parsing / 解析中", stalled: "Possibly stalled / 可能停滞", unknown: "Unknown / 待核验", failed: "Failed / 失败", finished: "Finished / 已结束" })[upload.activity]} · {upload.status}{upload.message && <p>{upload.message}</p>}</td>
+                  <td>{formatMonthlyUpdateTimestamp(upload.updatedAt)}</td>
+                  <td>{upload.elapsedSeconds === null ? "—" : formatMonthlyUpdateSeconds(upload.elapsedSeconds)}</td>
+                  <td>
+                    {upload.jobId && <button className="btn btn-sm btn-secondary" onClick={() => setSelectedJobId(upload.jobId)}>View job / 查看任务</button>}
+                    {upload.canAbandon && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, false)}>Cancel upload / 取消上传</button>}
+                    {upload.canRetry && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, true)}>Retry parsing / 重试解析</button>}
+                  </td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          )}
+        </section>
+      )}
 
       <div className="card crud-card">
         <div className="detail-section-head">

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../api/client";
@@ -9,6 +9,7 @@ import type {
   JatoMonthlyUpdateBaselinePromotionResult,
   JatoMonthlyUpdateJob,
   JatoMonthlyUpdateMaintenanceStatus,
+  JatoMonthlyUpdateActivityRecheck,
 } from "../../types";
 
 vi.mock("../../api/client", () => ({
@@ -20,6 +21,8 @@ vi.mock("../../api/client", () => ({
     runJatoMonthlyUpdateCleanup: vi.fn(),
     createJatoMonthlyUpdateJob: vi.fn(),
     abandonJatoMonthlyUpdateUpload: vi.fn(),
+    recheckJatoMonthlyUpdateActivity: vi.fn(),
+    retryJatoMonthlyUpdateUploadDigest: vi.fn(),
   },
 }));
 
@@ -64,6 +67,76 @@ function makeMaintenanceStatus(
     storageMetrics: [],
   };
 }
+
+function makeActivity(overrides: Partial<JatoMonthlyUpdateActivityRecheck> = {}): JatoMonthlyUpdateActivityRecheck {
+  return {
+    checkedAt: "2026-11-30T09:00:00Z", checkedBy: "admin", busy: false,
+    busyJobs: [], busyUploads: [], baselineStatus: "", repairedUploads: [],
+    uploads: [], message: null, ...overrides,
+  };
+}
+
+describe("JATO web activity recheck", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 0, items: [] });
+    vi.mocked(api.getJatoMonthlyUpdateMaintenanceStatus).mockResolvedValue({ item: makeMaintenanceStatus(null) });
+    vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity() });
+  });
+  afterEach(cleanup);
+
+  it("rechecks only on click, reconciles exits, and does not wake maintenance", async () => {
+    vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity({ repairedUploads: ["old-upload"] }) });
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    expect(api.recheckJatoMonthlyUpdateActivity).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    expect(screen.getByText("Idle / 当前空闲")).toBeTruthy();
+    expect(screen.getByText(/已收口结束记录：1/)).toBeTruthy();
+    expect(api.getJatoMonthlyUpdateMaintenanceStatus).toHaveBeenCalledTimes(1);
+    expect(api.abandonJatoMonthlyUpdateUpload).not.toHaveBeenCalled();
+    expect(api.retryJatoMonthlyUpdateUploadDigest).not.toHaveBeenCalled();
+  });
+
+  it("never renders unknown or failed recheck as idle", async () => {
+    vi.mocked(api.recheckJatoMonthlyUpdateActivity)
+      .mockResolvedValueOnce({ item: makeActivity({ busy: null, message: "State cannot be verified" }) })
+      .mockRejectedValueOnce(new Error("network failed"));
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    const refresh = screen.getByRole("button", { name: "Refresh status / 刷新状态" });
+    await act(async () => { fireEvent.click(refresh); });
+    expect(screen.getByText("Unknown / 状态未确认")).toBeTruthy();
+    expect(screen.queryByText("Idle / 当前空闲")).toBeNull();
+    await act(async () => { fireEvent.click(refresh); });
+    expect(screen.getByText("network failed")).toBeTruthy();
+    expect(screen.queryByText("Idle / 当前空闲")).toBeNull();
+  });
+
+  it.each([false, true])("requires confirmation for upload action (retry=%s), preserves unrelated selected file", async (retry) => {
+    vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity({
+      busy: !retry, busyUploads: retry ? [] : ["old-upload"], uploads: [{
+        uploadId: "old-upload", filename: "old.xlsx", status: retry ? "invalid" : "digesting",
+        activity: retry ? "failed" : "stalled", updatedAt: null, elapsedSeconds: 3600,
+        jobId: null, message: null, canAbandon: !retry, canRetry: retry,
+      }],
+    }) });
+    await act(async () => { render(<JatoMonthlyUpdatePage />); });
+    const file = new File(["data"], "another.xlsx");
+    const input = document.querySelector<HTMLInputElement>(".monthly-update-file-input");
+    if (!input) throw new Error("file input missing");
+    await act(async () => { fireEvent.change(input, { target: { files: [file] } }); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    const label = retry ? "Retry parsing / 重试解析" : "Cancel upload / 取消上传";
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: label })); });
+    expect(api.abandonJatoMonthlyUpdateUpload).not.toHaveBeenCalled();
+    expect(api.retryJatoMonthlyUpdateUploadDigest).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog").textContent).toContain("old.xlsx");
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: label })); });
+    expect(retry ? api.retryJatoMonthlyUpdateUploadDigest : api.abandonJatoMonthlyUpdateUpload).toHaveBeenCalledWith("old-upload");
+    expect(input.files?.[0]).toBe(file);
+    expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+    expect(api.recheckJatoMonthlyUpdateActivity).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("JATO monthly update baseline promotion status", () => {
   beforeEach(() => {

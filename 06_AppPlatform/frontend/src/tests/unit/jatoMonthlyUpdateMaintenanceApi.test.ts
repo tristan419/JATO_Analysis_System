@@ -9,6 +9,17 @@ describe("JATO monthly update maintenance API", () => {
     vi.unstubAllGlobals();
   });
 
+  it("posts an explicit activity recheck and preserves unknown admission", async () => {
+    const item = { busy: null, busyJobs: [], busyUploads: [], uploads: [], message: "unknown" };
+    const fetchMock = vi.fn(async () => Response.json({ item }));
+    vi.stubGlobal("fetch", fetchMock);
+    expect((await api.recheckJatoMonthlyUpdateActivity()).item).toEqual(item);
+    expect(fetchMock.mock.calls[0]).toEqual([
+      expect.stringContaining("/msrp/monthly-update-maintenance/recheck"),
+      expect.objectContaining({ method: "POST" }),
+    ]);
+  });
+
   it("maps the asynchronous baseline promotion embedded in maintenance status", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
       item: {

@@ -19158,6 +19158,122 @@ def get_jato_monthly_update_job(job_id: str) -> dict[str, Any]:
     return _serialize_job_state(payload, include_log_tail=True)
 
 
+def recheck_jato_monthly_update_activity(*, triggered_by: str, triggered_role: str) -> dict[str, Any]:
+    """Reconcile proven exits only; never wake, terminate or restart work."""
+    require_jato_monthly_enabled()
+    script_root = str(Path(__file__).resolve().parents[4] / "03_Scripts" / "deploy")
+    if script_root not in sys.path:
+        sys.path.insert(0, script_root)
+    from jato_quiescence_gate import GateError, inspect_state
+
+    repaired: list[str] = []
+    uncertain: list[str] = []
+    states: list[dict[str, Any]] = []
+    with _exclusive_file_lock(_maintenance_coordination_lock_path(), blocking=False) as acquired:
+        if not acquired:
+            raise HTTPException(409, "维护／发布正在进行，请稍后核对。 Maintenance is busy; retry later.")
+        for state in _iter_upload_session_payloads():
+            if not isinstance(state, dict):
+                continue  # The shared gate below reports malformed records as unknown.
+            try:
+                _require_upload_session_access(state, requested_by=triggered_by, requested_role=triggered_role)
+            except HTTPException as exc:
+                if exc.status_code != 403:
+                    raise
+                continue
+            upload_id = str(state.get("uploadId") or "")
+            attempt = state.get("digestAttempt")
+            if isinstance(attempt, dict) and (
+                attempt.get("status") != "finished"
+                or state.get("digestPid") or state.get("digestWorkerPid")
+            ):
+                with _exclusive_file_lock(_upload_state_lock_path(upload_id), blocking=False) as locked:
+                    if not locked:
+                        uncertain.append(upload_id)
+                    else:
+                        state = _load_upload_session(upload_id)
+                        receipt = _upload_digest_attempt_artifact_path(state, "receiptPath")
+                        if receipt is not None and receipt.is_file():
+                            try:
+                                finished = _read_json(receipt).get("status") == "finished"
+                            except Exception:
+                                finished = False
+                            if finished:
+                                before = json.dumps(state, sort_keys=True)
+                                try:
+                                    state = _reconcile_digest_attempt_receipt_locked(state)
+                                except (OSError, ValueError, TypeError):
+                                    uncertain.append(upload_id)
+                                else:
+                                    if json.dumps(state, sort_keys=True) != before:
+                                        repaired.append(upload_id)
+            states.append(state)
+        message = None
+        try:
+            gate = inspect_state(MONTHLY_UPDATE_JOB_ROOT)
+            busy: bool | None = bool(gate["busy"])
+        except GateError:
+            gate = {"busyJobs": [], "busyUploads": [], "baselineStatus": ""}
+            busy = None
+            message = "状态记录无法核验，门禁保持；请联系管理员。 State cannot be verified; admission remains closed."
+        if uncertain:
+            busy = None
+            message = "部分记录正在写入，请稍后核对；未解除门禁。 Records are locked; retry later."
+        elif set(gate["busyUploads"]) - {str(state.get("uploadId") or "") for state in states}:
+            message = "其他账号的上传需管理员核验。 Other uploads require an administrator."
+
+        uploads = []
+        busy_ids = set(gate["busyUploads"])
+        for state in states:
+            upload_id = str(state.get("uploadId") or "")
+            failure = state.get("failureDigest")
+            failure = failure if isinstance(failure, dict) else {}
+            retryable = (
+                state.get("status") == "invalid"
+                and failure.get("retryable") is True
+                and failure.get("code") in DIGEST_RETRYABLE_FAILURE_CODES
+            )
+            if upload_id not in busy_ids and upload_id not in repaired and upload_id not in uncertain and not retryable:
+                continue
+            attempt = state.get("digestAttempt")
+            attempt = attempt if isinstance(attempt, dict) else {}
+            elapsed = None
+            try:
+                launched = datetime.fromisoformat(str(state.get("digestLaunchedAt") or attempt.get("launchedAt") or ""))
+                elapsed = max(0, int((_utc_now() - launched).total_seconds()))
+            except (ValueError, TypeError):
+                pass
+            pids = [state.get("digestPid"), state.get("digestWorkerPid"), attempt.get("supervisorPid"), attempt.get("workerPid")]
+            worker_alive = any(
+                _process_is_digest_worker_for_upload(pid, upload_id)
+                for pid in pids if isinstance(pid, int) and not isinstance(pid, bool) and pid > 1
+            )
+            activity = "finished"
+            if upload_id in uncertain:
+                activity = "unknown"
+            elif upload_id in busy_ids:
+                activity = "unknown" if not worker_alive else (
+                    "stalled" if elapsed is not None and elapsed > _digest_worker_timeout_seconds(state.get("sizeBytes")) else "running"
+                )
+            elif retryable or state.get("status") == "invalid":
+                activity = "failed"
+            uploads.append({
+                "uploadId": upload_id, "filename": str(state.get("filename") or upload_id),
+                "status": str(state.get("status") or ""), "activity": activity,
+                "updatedAt": state.get("updatedAt"), "elapsedSeconds": elapsed,
+                "jobId": state.get("consumedJobId"),
+                "message": failure.get("message") if failure else None,
+                "canAbandon": upload_id not in uncertain and state.get("status") in {"pending", "uploading", "assembling", "digesting", "ready"},
+                "canRetry": upload_id not in busy_ids and upload_id not in uncertain and retryable,
+            })
+        return {
+            "checkedAt": _utc_now().isoformat(), "checkedBy": triggered_by,
+            "busy": busy, "busyJobs": gate["busyJobs"], "busyUploads": gate["busyUploads"],
+            "baselineStatus": gate["baselineStatus"], "repairedUploads": repaired,
+            "uploads": uploads, "message": message,
+        }
+
+
 def get_jato_monthly_update_maintenance_status() -> dict[str, Any]:
     _recover_incomplete_active_transactions_if_possible()
     _reconcile_stale_baseline_promotion()

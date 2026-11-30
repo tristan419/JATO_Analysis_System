@@ -2728,6 +2728,31 @@ export interface JatoMonthlyUpdateMaintenanceStatus {
   storageMetrics: JatoMonthlyUpdateStorageMetric[];
 }
 
+export interface JatoMonthlyUpdateActivityUpload {
+  uploadId: string;
+  filename: string;
+  status: JatoMonthlyUpdateUploadStatus;
+  activity: "running" | "stalled" | "unknown" | "failed" | "finished";
+  updatedAt: string | null;
+  elapsedSeconds: number | null;
+  jobId: string | null;
+  message: string | null;
+  canAbandon: boolean;
+  canRetry: boolean;
+}
+
+export interface JatoMonthlyUpdateActivityRecheck {
+  checkedAt: string;
+  checkedBy: string;
+  busy: boolean | null;
+  busyJobs: string[];
+  busyUploads: string[];
+  baselineStatus: string;
+  repairedUploads: string[];
+  uploads: JatoMonthlyUpdateActivityUpload[];
+  message: string | null;
+}
+
 export interface JatoMonthlyUpdateBaselinePromotionResult {
   operationId: string;
   status: "queued" | "running" | "success" | "failed";

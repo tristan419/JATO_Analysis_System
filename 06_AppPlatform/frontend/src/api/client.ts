@@ -44,6 +44,7 @@ import type {
   JatoMonthlyUpdateOverlapChangeSummary,
   JatoMonthlyUpdatePendingOperation,
   JatoMonthlyUpdateMaintenanceStatus,
+  JatoMonthlyUpdateActivityRecheck,
   JatoMonthlyUpdateRawCompareSummary,
   JatoMonthlyUpdateReviewApproval,
   JatoMonthlyUpdateReviewBundle,
@@ -4370,6 +4371,7 @@ export const api = {
       clearStoredMonthlyUpdateUploadIdByUploadId(uploadId);
       return mapJatoMonthlyUpdateUploadSession(res.item);
     }),
+  retryJatoMonthlyUpdateUploadDigest,
   listJatoMonthlyUpdateJobs: (limit = 20) =>
     request<{ rows: number; items: Record<string, unknown>[] }>(
       `/msrp/monthly-update-jobs?limit=${limit}`
@@ -4471,6 +4473,10 @@ export const api = {
   ).then((res) => ({
     item: mapJatoMonthlyUpdateJob(res.item),
   })),
+  recheckJatoMonthlyUpdateActivity: () =>
+    request<{ item: JatoMonthlyUpdateActivityRecheck }>(
+      "/msrp/monthly-update-maintenance/recheck", { method: "POST" },
+    ),
   getJatoMonthlyUpdateMaintenanceStatus: () =>
     request<{ item: Record<string, unknown> }>("/msrp/monthly-update-maintenance/status").then((res) => ({
       item: mapJatoMonthlyUpdateMaintenanceStatus(res.item)

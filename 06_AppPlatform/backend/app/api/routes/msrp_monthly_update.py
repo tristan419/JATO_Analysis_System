@@ -21,6 +21,7 @@ from app.services.jato_monthly_update_service import (
     promote_current_active_to_baseline,
     publish_jato_monthly_update_job,
     recheck_jato_monthly_update_job,
+    recheck_jato_monthly_update_activity,
     recover_failed_jato_monthly_update_job,
     require_jato_monthly_enabled,
     refresh_jato_monthly_update_review,
@@ -454,6 +455,13 @@ def post_monthly_update_cleanup(
             cleanup_tier=str((payload or {}).get("cleanupTier", "safe")),
         )
     }
+
+
+@router.post("/monthly-update-maintenance/recheck")
+def post_monthly_update_activity_recheck(
+    user: UserContext = Depends(require_min_role("editor")),
+) -> dict[str, object]:
+    return {"item": recheck_jato_monthly_update_activity(triggered_by=user.name, triggered_role=user.role)}
 
 
 @router.get("/monthly-update-maintenance/status")
