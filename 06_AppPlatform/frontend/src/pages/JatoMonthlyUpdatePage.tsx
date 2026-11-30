@@ -556,12 +556,13 @@ export function JatoMonthlyUpdatePage() {
   const abandonedUploadIdRef = useRef<string | null>(null);
   const selectedJobIdRef = useRef<string | null>(null);
   const jobListRequestRef = useRef(0);
-  const jobDetailRequestRef = useRef(0);
+  const jobDetailRequestRef = useRef<AbortController | null>(null);
 
   const selectJob = useCallback((jobId: string | null): void => {
     if (selectedJobIdRef.current === jobId) return;
     selectedJobIdRef.current = jobId;
-    jobDetailRequestRef.current += 1;
+    jobDetailRequestRef.current?.abort();
+    jobDetailRequestRef.current = null;
     setSelectedJobIdState(jobId);
     setSelectedJobState((current) => current?.jobId === jobId ? current : null);
     setDetailLoading(jobId !== null);
@@ -569,7 +570,8 @@ export function JatoMonthlyUpdatePage() {
 
   const applyJob = useCallback((job: JatoMonthlyUpdateJob | null): void => {
     if (job && job.jobId !== selectedJobIdRef.current) return;
-    jobDetailRequestRef.current += 1;
+    jobDetailRequestRef.current?.abort();
+    jobDetailRequestRef.current = null;
     setSelectedJobState(job);
     setDetailLoading(false);
   }, []);
@@ -647,22 +649,24 @@ export function JatoMonthlyUpdatePage() {
   }, [selectJob]);
 
   const loadJobDetail = useCallback(async (jobId: string, silent = false) => {
-    if (jobId !== selectedJobIdRef.current) return;
-    const requestId = ++jobDetailRequestRef.current;
+    if (jobId !== selectedJobIdRef.current || jobDetailRequestRef.current) return;
+    const controller = new AbortController();
+    jobDetailRequestRef.current = controller;
     if (!silent) {
       setDetailLoading(true);
     }
     try {
-      const response = await api.getJatoMonthlyUpdateJob(jobId);
-      if (requestId === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
+      const response = await api.getJatoMonthlyUpdateJob(jobId, controller.signal);
+      if (controller === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
         setSelectedJobState(response.item);
       }
     } catch (err) {
-      if (requestId === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
+      if (!controller.signal.aborted && controller === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
         setError((err as Error).message);
       }
     } finally {
-      if (requestId === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
+      if (controller === jobDetailRequestRef.current && jobId === selectedJobIdRef.current) {
+        jobDetailRequestRef.current = null;
         setDetailLoading(false);
       }
     }
@@ -699,6 +703,10 @@ export function JatoMonthlyUpdatePage() {
       return;
     }
     void loadJobDetail(selectedJobId);
+    return () => {
+      jobDetailRequestRef.current?.abort();
+      jobDetailRequestRef.current = null;
+    };
   }, [applyJob, loadJobDetail, selectedJobId]);
 
   useEffect(() => {

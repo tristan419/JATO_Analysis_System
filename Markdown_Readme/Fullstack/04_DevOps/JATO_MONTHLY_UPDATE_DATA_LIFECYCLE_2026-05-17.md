@@ -72,6 +72,10 @@ flowchart TD
 
 ### 2026-11-30: web recheck for JATO busy
 
+- A confirmed job refresh must not be overwritten by an earlier running-state
+  read, which would restore the page's busy flag. Reuse cancellable detail reads:
+  cancel on selection/confirmed snapshot changes and unmount; coalesce ordinary
+  polling while its current read is pending. Server admission remains unchanged.
 - Job selection is user-owned: list refreshes preserve it, and late details,
   errors or loading completions cannot overwrite a different/newer selection.
   Clear previous-job detail actions while the selected job is loading.

@@ -22,6 +22,7 @@ vi.mock("../../api/client", () => ({
     createJatoMonthlyUpdateJob: vi.fn(),
     abandonJatoMonthlyUpdateUpload: vi.fn(),
     recheckJatoMonthlyUpdateActivity: vi.fn(),
+    recheckJatoMonthlyUpdateJob: vi.fn(),
     retryJatoMonthlyUpdateUploadDigest: vi.fn(),
   },
 }));
@@ -240,15 +241,45 @@ describe("JATO web activity recheck", () => {
     expect(screen.queryByText("正在加载任务")).toBeNull();
   });
 
-  it("does not replace a newer response for the same job", async () => {
-    const A = makeJob("A"), newer = { ...A, phase: "latest-phase" };
+  it("keeps one ordinary detail read pending without restarting slow polling", async () => {
+    const A = makeJob("A");
     const old = deferred<{ item: JatoMonthlyUpdateJob }>();
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 1, items: [A] });
-    vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementationOnce(() => old.promise).mockResolvedValue({ item: newer });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation(() => old.promise);
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    expect(api.getJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.getJatoMonthlyUpdateJob).mock.calls[0][1]?.aborted).toBe(false);
     await act(async () => { old.resolve({ item: A }); });
-    expect(screen.getByText("latest-phase")).toBeTruthy();
+    expect(screen.getByText("Current focus").parentElement?.textContent).toContain("A");
+  });
+
+  it("aborts pre-refresh running details so they cannot restore busy after confirmed completion", async () => {
+    vi.useFakeTimers();
+    const running: JatoMonthlyUpdateJob = { ...makeJob("A"), status: "running" };
+    const finished = { ...makeJob("A"), phase: "latest-phase" };
+    const old = deferred<{ item: JatoMonthlyUpdateJob }>();
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValueOnce({ rows: 1, items: [running] })
+      .mockResolvedValue({ rows: 1, items: [finished] });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockResolvedValueOnce({ item: running })
+      .mockImplementationOnce(() => old.promise).mockResolvedValue({ item: finished });
+    vi.mocked(api.recheckJatoMonthlyUpdateJob).mockResolvedValue({ item: finished });
+    try {
+      await act(async () => { render(<JatoMonthlyUpdatePage />); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
+      const signal = vi.mocked(api.getJatoMonthlyUpdateJob).mock.calls[1][1];
+      expect(signal?.aborted).toBe(false);
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "刷新任务状态" })); });
+      expect(signal?.aborted).toBe(true);
+      expect(screen.getByText("latest-phase", { selector: "strong" })).toBeTruthy();
+      await act(async () => { old.resolve({ item: running }); });
+      expect(screen.getByText("latest-phase", { selector: "strong" })).toBeTruthy();
+      expect(document.querySelector<HTMLInputElement>(".monthly-update-file-input")?.disabled).toBe(false);
+      expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
   });
 
   it("shows waiting work and restores retry only after explicit cancellation", async () => {

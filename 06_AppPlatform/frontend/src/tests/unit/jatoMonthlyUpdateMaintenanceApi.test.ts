@@ -20,6 +20,25 @@ describe("JATO monthly update maintenance API", () => {
     ]);
   });
 
+  it("forwards detail cancellation and does not reuse the aborted running read", async () => {
+    const first = new AbortController(), next = new AbortController();
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockImplementationOnce((_url, init) => new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+      }))
+      .mockResolvedValue(Response.json({ item: { jobId: "A", status: "success", phase: "completed" } }));
+    vi.stubGlobal("fetch", fetchMock);
+    const pending = api.getJatoMonthlyUpdateJob("A", first.signal);
+    const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    first.abort();
+    const response = await api.getJatoMonthlyUpdateJob("A", next.signal);
+    await rejected;
+    expect(response.item.status).toBe("success");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][1]?.signal).toBe(first.signal);
+    expect(fetchMock.mock.calls[1][1]?.signal).toBe(next.signal);
+  });
+
   it("maps the asynchronous baseline promotion embedded in maintenance status", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({
       item: {
