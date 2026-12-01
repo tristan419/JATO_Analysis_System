@@ -105,8 +105,14 @@ flowchart TD
   Missing receipts, unreadable state or held locks remain busy/unknown.
 - Reuse explicit, confirmed abandon-upload and retry-digest actions for eligible
   uploads. Consumed uploads cannot be abandoned; quarantined or still-live work
-  cannot be retried until the existing backend checks permit it. Job handling
-  remains in existing job details; Publish/Rollback have no force-unlock action.
+  cannot be retried until the existing backend checks permit it.
+- The existing admin Terminate action also covers queued/running Review refresh
+  and Smart Merge resume, even on a completed parent job. Stop only the verified
+  worker and recorded child; do not report success or clear their evidence if
+  exit cannot be confirmed. Publish/Rollback cannot be terminated here.
+- Once no work remains, existing admission allows a new job or explicit cleanup.
+  Safe cleanup includes cancelled jobs' upload copies, not their job records.
+  Candidate still cannot execute monthly update operations.
 - A recheck snapshot never authorizes a later release or Publish. Existing
   admission locks, fresh state checks and operation permissions still apply.
 

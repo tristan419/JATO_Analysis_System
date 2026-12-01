@@ -1106,10 +1106,14 @@ export function JatoMonthlyUpdatePage() {
   }
 
   function handleCancelJob(job: JatoMonthlyUpdateJob) {
+    const operation = job.pendingOperation;
+    const stoppingOperation = operation?.status === "queued" || operation?.status === "running";
     openConfirmation({
       action: "cancel_job",
       title: "确认终止月更任务",
-      description: "终止会停止当前后台脚本并把任务标记为 cancelled，但不会发布任何临时产物。",
+      description: stoppingOperation
+        ? "终止当前子操作，不会发布任何临时产物。"
+        : "终止会停止当前后台任务，但不会发布任何临时产物。",
       tone: "danger",
       cancelLabel: "返回",
       confirmLabel: "确认终止任务",
@@ -1119,7 +1123,7 @@ export function JatoMonthlyUpdatePage() {
           <ConfirmationFacts
             items={[
               { label: "Job", value: job.jobId },
-              { label: "当前阶段", value: formatMonthlyUpdatePhase(job.phase) },
+              { label: "当前阶段", value: formatMonthlyUpdatePhase(stoppingOperation ? operation.phase || operation.type : job.phase) },
               { label: "批次", value: job.batchId || job.plan?.batchId || "-" },
             ]}
           />
@@ -1137,9 +1141,8 @@ export function JatoMonthlyUpdatePage() {
           const response = await api.cancelJatoMonthlyUpdateJob(job.jobId);
           selectJob(response.item.jobId);
           applyJob(response.item);
-          setNotice(`已终止任务 ${job.jobId}。`);
-          await refreshJobs(response.item.jobId, true);
-          await loadJobDetail(response.item.jobId, true);
+          setNotice(stoppingOperation ? `已终止任务 ${job.jobId} 的当前子操作。` : `已终止任务 ${job.jobId}。`);
+          await handleRecheckActivity();
           await refreshMaintenanceStatus(true);
         } finally {
           setCancellingJobId(null);
@@ -1846,10 +1849,10 @@ export function JatoMonthlyUpdatePage() {
     && selectedJob.phase === "completed"
     && !isPartitionScopedReview
   );
-  const canCancelSelectedJob = Boolean(
-    selectedJob
-    && (selectedJob.status === "queued" || selectedJob.status === "running")
-  );
+  const operationToStop = selectedJob?.pendingOperation;
+  const canCancelSelectedJob = operationToStop?.status === "queued" || operationToStop?.status === "running"
+    ? operationToStop.type === "review_refresh" || operationToStop.type === "smart_merge_resume"
+    : selectedJob?.status === "queued" || selectedJob?.status === "running";
   const selectedRuntimeLog = selectedJob?.runtimeCheck?.log;
   const selectedRuntimeLogUpdatedAt = selectedRuntimeLog && typeof selectedRuntimeLog.updatedAt === "string"
     ? selectedRuntimeLog.updatedAt

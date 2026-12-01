@@ -1956,6 +1956,80 @@ def test_cancel_monthly_update_job_terminates_process_group(
     assert "Cancelled by admin during raw_compare" == result["error"]
 
 
+@pytest.mark.parametrize(
+    ("operation", "stops", "expected"),
+    [
+        (None, True, "cancelled"),
+        ("review_refresh", True, "success"),
+        ("smart_merge_resume", True, "success"),
+        (None, False, None),
+        ("review_refresh", False, None),
+        ("publish", True, None),
+        ("rollback", True, None),
+    ],
+)
+def test_busy_termination_controls_new_work_and_cleanup(
+    tmp_path: Path, monkeypatch, operation: str | None, stops: bool, expected: str | None,
+) -> None:
+    service = jato_monthly_update_service
+    project, _, _ = _configure_raw_roots(tmp_path, monkeypatch)
+    monkeypatch.setattr(service, "MONTHLY_UPDATE_JOB_ROOT", project / "jobs")
+    monkeypatch.setattr(service, "_write_jato_etl_pipeline_status", lambda _state: None)
+    job_id = "jato-update-busy"
+    upload = project / "jobs" / job_id / "uploads" / "patch.xlsx"
+    upload.parent.mkdir(parents=True)
+    upload.write_bytes(b"test upload")
+    state = service._prepare_initial_job_state(
+        job_id=job_id, month="2026-10", triggered_by="tester",
+        upload_filename="patch.xlsx", stored_upload_path=upload,
+    )
+    pid = 913424
+    live = {pid}
+    identity = {"startTimeTicks": "42", "cmdlineSha256": "a" * 64}
+    state.update(status="success" if operation else "running", workerPid=pid, workerIdentity=identity)
+    if operation:
+        state["pendingOperation"] = {"type": operation, "status": "running"}
+    service._persist_job_state(state)
+    monkeypatch.setattr(service, "_process_exists", lambda candidate: candidate in live)
+    monkeypatch.setattr(service, "_process_identity_matches", lambda **_: (True, identity))
+    stops_requested: list[int] = []
+
+    def stop(candidate, **kwargs):
+        assert kwargs == {"expected_identity": identity, "process_group": False}
+        stops_requested.append(candidate)
+        if stops:
+            live.remove(candidate)
+        return {"pid": candidate, "processAliveAfter": not stops}
+
+    monkeypatch.setattr(service, "_terminate_process_group", stop)
+    assert service._inspect_monthly_update_activity()["busy"]
+    with pytest.raises(HTTPException, match="运行中的月更任务"):
+        service.run_jato_monthly_update_cleanup(triggered_by="admin")
+    if expected is None:
+        with pytest.raises(HTTPException) as refused:
+            service.cancel_jato_monthly_update_job(job_id=job_id, triggered_by="admin")
+        assert refused.value.status_code == 409
+        assert stops_requested == ([] if operation in {"publish", "rollback"} else [pid])
+        assert service._load_job_state(job_id)["workerPid"] == pid
+        assert service._inspect_monthly_update_activity()["busy"]
+        assert upload.is_file()
+        return
+
+    result = service.cancel_jato_monthly_update_job(job_id=job_id, triggered_by="admin")
+    assert result["status"] == expected
+    assert stops_requested == [pid]
+    assert not service._inspect_monthly_update_activity()["busy"]
+    if operation:
+        assert result["pendingOperation"]["status"] == "failed"
+        assert result["pendingOperation"]["phase"] == "cancelled"
+    with service._monthly_update_worker_start_window(action="启动新任务"):
+        pass
+    cleaned = service.run_jato_monthly_update_cleanup(triggered_by="admin")
+    assert cleaned["removedJobUploadDirCount"] == 1
+    assert not upload.exists()
+    assert service._load_job_state(job_id)["status"] == expected
+
+
 def test_publish_monthly_update_job_blocks_cancelled_job(
     tmp_path: Path, monkeypatch
 ) -> None:
