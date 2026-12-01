@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -32,11 +33,19 @@ class SemanticParseResult(BaseModel):
 
 _POWERTRAIN_ALIASES: dict[str, list[str]] = {
     "BEV": ["电动车", "纯电", "纯电动", "ev", "bev", "battery electric", "电动", "电池"],
-    "PHEV": ["插混", "插电混动", "插电", "phev", "plug-in", "plug in"],
+    "PHEV": ["插混", "插电混动", "插电式混合动力", "插电混合动力", "插电", "phev", "plug-in", "plug in"],
     "HEV": ["混动", "油电混动", "全混", "hev", "hybrid", "混合动力"],
     "MHEV": ["轻混", "48v", "mhev", "mild hybrid"],
     "ICE": ["燃油", "汽油", "柴油", "内燃机", "ice", "gasoline", "diesel", "petrol"],
 }
+
+_POWERTRAIN_BY_ALIAS = {
+    alias: canonical for canonical, aliases in _POWERTRAIN_ALIASES.items() for alias in aliases
+}
+_POWERTRAIN_PATTERN = re.compile("|".join(
+    rf"(?<![a-z0-9]){re.escape(alias)}(?![a-z0-9])" if alias.isascii() else re.escape(alias)
+    for alias in sorted(_POWERTRAIN_BY_ALIAS, key=lambda value: (-len(value), value))
+), re.IGNORECASE)
 
 _SEGMENT_ALIASES: dict[str, list[str]] = {
     "SUV-A": ["suv a", "紧凑suv", "小型suv"],
@@ -63,12 +72,16 @@ _BUSINESS_GOAL_ALIASES: dict[str, list[str]] = {
 
 
 def resolve_powertrain(text: str) -> list[str]:
-    lowered = text.lower()
-    results = []
-    for canonical, aliases in _POWERTRAIN_ALIASES.items():
-        if any(alias in lowered for alias in aliases):
-            results.append(canonical)
-    return results
+    matched = {_POWERTRAIN_BY_ALIAS[match.lower()] for match in _POWERTRAIN_PATTERN.findall(text)}
+    return [powertrain for powertrain in _POWERTRAIN_ALIASES if powertrain in matched]
+
+
+def resolve_powertrain_filter(value: str) -> str | None:
+    """Resolve a single explicit filter, not a broad hybrid category."""
+    normalized = value.strip().casefold()
+    if normalized in {"混动", "混合动力", "hybrid"}:
+        return None
+    return _POWERTRAIN_BY_ALIAS.get(normalized)
 
 
 def resolve_segment(text: str) -> list[str]:

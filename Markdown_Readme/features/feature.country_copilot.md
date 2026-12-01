@@ -3,6 +3,28 @@
 ## Status
 implemented
 
+## Ojeur structured read pilot
+
+- One authenticated admin-only `POST /v1/analysis/assistant-query`: compare
+  country registrations, trend a named model, or retrieve the existing
+  `powertrain_mix` chart. Reuse Dashboard query functions and dataset version;
+  never pass model-generated column names, raw SQL, or exports to the warehouse.
+- Normalize country aliases and resolve model/powertrain/channel values against
+  actual filter options. Reject ambiguous or unavailable filters, unsupported
+  intents and dates beyond common coverage; never widen the query silently.
+  Default to the last 12 months through the latest common available month.
+- Return the effective filters, per-country latest month, dataset version,
+  query ID, data and original Dashboard request together. The source page link
+  does not automatically apply the returned filters.
+- Acceptance: Swedish/Danish comparison, Swedish Model Y trend and the
+  Dashboard powertrain chart match the existing routes on the same snapshot.
+  Rephrased/normalized filters reproduce the same result; missing fields and
+  ambiguous powertrain values do not become zero or all-market queries.
+- No external GPT enrollment, public access, separate warehouse, or change to
+  monthly update. Candidate first; Active requires separate approval.
+- Local verification: 221 tests passed. One existing Country Chat model-option
+  test also fails with the unmodified semantic module and is outside this pilot.
+
 ## Category
 backend · source: codex
 

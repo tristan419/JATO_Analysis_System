@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -13,6 +14,10 @@ from app.api.routes import assistant as assistant_routes
 from app.api.routes import market_scan as market_scan_routes
 from app.api.routes import metadata as metadata_routes
 from app.core.config import API_PREFIX
+from app.core.security import UserContext, get_authenticated_user
+from app.copilot_governance.semantic_layer import resolve_powertrain
+from app.infra import parquet_repository
+from app.services import assistant_analysis_service
 from app.services.query_service import (
     DashboardOverviewQueryResult,
     GroupedTimeSeriesQueryResult,
@@ -28,6 +33,109 @@ def client() -> Iterator[TestClient]:
     app.include_router(metadata_routes.router, prefix=API_PREFIX)
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture
+def assistant_warehouse(client: TestClient, monkeypatch, tmp_path: Path) -> TestClient:
+    dataset = tmp_path / "market.parquet"
+    pd.DataFrame({
+        "国家": ["瑞典", "瑞典", "瑞典", "丹麦", "丹麦"],
+        "Model": ["MODEL Y", "XC60", "EX30", "MODEL Y", "XC60"],
+        "车型规整": ["Model Y", "XC60", "EX30", "Model Y", "XC60"],
+        "动总规整": ["BEV", "PHEV", "BEV", "BEV", "HEV"],
+        "Registration type": ["Private", "Private", "Business", "Private", "Business"],
+        "2026 Jul": [10, 7, 2, 4, 1],
+        "2026 Aug": [13, 6, 3, 5, 2],
+        "2026 Sep": [15, 8, 2, 6, 3],
+        "2026 Oct": [16, 9, 1, None, None],
+    }).to_parquet(dataset, index=False)
+    monkeypatch.setattr(parquet_repository, "PARQUET_PATH", dataset)
+    monkeypatch.setattr(parquet_repository, "PARTITIONED_PATH", tmp_path / "no-partition")
+    monkeypatch.setattr(parquet_repository, "METADATA_PERSISTENT_CACHE_ENABLED", False)
+    monkeypatch.setattr(assistant_analysis_service.query, "GROUPED_TIME_SERIES_PERSISTENT_CACHE_ENABLED", False)
+    client.app.dependency_overrides[get_authenticated_user] = lambda: UserContext("admin", "test-admin")
+    return client
+
+
+@pytest.mark.parametrize(("body", "alternate", "count"), [
+    ({"intent": "country_comparison", "countries": ["SE", "DK"]}, {"countries": ["丹麦", "Sweden"]}, 6),
+    ({"intent": "model_trend", "countries": ["SE"], "model": "Model Y"}, {"countries": ["瑞典"], "model": " MODEL   Y "}, 4),
+    ({"intent": "existing_chart", "countries": ["SE"], "chart": "powertrain_mix"}, {"countries": ["Sweden"]}, 2),
+])
+def test_assistant_query_matches_dashboard(assistant_warehouse, body, alternate, count) -> None:
+    response = assistant_warehouse.post("/v1/analysis/assistant-query", json=body)
+    assert response.status_code == 200, response.text
+    first = response.json()
+    assert first["status"] == "ok"
+    assert len(first["data"]["items"]) == count
+    source = first["source"]
+    original = assistant_warehouse.post(source["apiPath"], json=source["request"])
+    assert original.status_code == 200
+    assert original.json() == first["data"]
+    repeat = assistant_warehouse.post("/v1/analysis/assistant-query", json={**body, **alternate})
+    assert repeat.json() == first
+    if body["intent"] == "country_comparison":
+        assert first["latestMonthByCountry"] == {"丹麦": "2026-09", "瑞典": "2026-10"}
+        assert source["request"]["time_range"]["end"] == "2026-09"
+
+
+@pytest.mark.parametrize(("extra", "code"), [
+    ({"powertrain": "混动"}, "clarify_powertrain"),
+    ({"countries": ["SE", "Unknown"]}, "country_unavailable"),
+    ({"countries": ["SE", "瑞典"]}, "country_count"),
+    ({"time_range": {"start": "2026-09", "end": "2026-10"}}, "period_unavailable"),
+    ({"intent": "model_trend", "countries": ["SE"]}, "required_filter"),
+    ({"intent": "model_trend", "countries": ["SE"], "model": "Unknown Model"}, "unavailable_value"),
+])
+def test_assistant_query_does_not_widen_filters(assistant_warehouse, extra, code) -> None:
+    response = assistant_warehouse.post(
+        "/v1/analysis/assistant-query", json={"intent": "country_comparison", "countries": ["SE", "DK"], **extra},
+    )
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == code
+
+
+def test_assistant_query_exact_powertrain_and_partial_result(assistant_warehouse) -> None:
+    body = {"intent": "country_comparison", "countries": ["SE", "DK"]}
+    response = assistant_warehouse.post("/v1/analysis/assistant-query", json={**body, "powertrain": "插混"})
+    result = response.json()
+    assert response.status_code == 200
+    assert result["status"] == "partial"
+    assert result["countriesWithoutSeries"] == ["丹麦"]
+    assert result["source"]["request"]["filters"]["动总规整"] == ["PHEV"]
+    assert [item["value"] for item in result["data"]["items"]] == [7, 6, 8]
+    assert assistant_warehouse.post("/v1/analysis/assistant-query", json={**body, "powertrain": "PHEV"}).json() == result
+    assert resolve_powertrain("比较 PHEV 和 HEV") == ["PHEV", "HEV"]
+    assert resolve_powertrain("插电式混合动力") == ["PHEV"]
+
+
+def test_assistant_query_requires_admin(client: TestClient) -> None:
+    body = {"intent": "country_comparison", "countries": ["SE", "DK"]}
+    path = "/v1/analysis/assistant-query"
+    assert client.post(path, json=body).status_code == 401
+    client.app.dependency_overrides[get_authenticated_user] = lambda: UserContext("viewer", "test-viewer")
+    assert client.post(path, json=body).status_code == 403
+
+
+def test_assistant_query_rejects_mixed_snapshot_and_arbitrary_fields(assistant_warehouse, monkeypatch) -> None:
+    path = "/v1/analysis/assistant-query"
+    body = {"intent": "country_comparison", "countries": ["SE", "DK"]}
+    assert assistant_warehouse.post(path, json={**body, "group_by": "raw_column"}).status_code == 422
+    versions = iter(["before", "after"])
+    monkeypatch.setattr(assistant_analysis_service, "current_dataset_token", lambda: next(versions))
+    changed = assistant_warehouse.post(path, json=body)
+    assert changed.status_code == 409
+    assert changed.json()["detail"]["code"] == "dataset_changed"
+
+
+def test_assistant_query_reports_absent_field(assistant_warehouse, monkeypatch) -> None:
+    columns = [col for col in parquet_repository.list_columns() if col != "Registration type"]
+    monkeypatch.setattr(assistant_analysis_service.query, "metadata_columns", lambda: columns)
+    response = assistant_warehouse.post("/v1/analysis/assistant-query", json={
+        "intent": "model_trend", "countries": ["SE"], "model": "Model Y", "registration_type": "Private",
+    })
+    assert response.status_code == 422
+    assert response.json()["detail"] == {"code": "field_unavailable", "field": "registration_type"}
 
 
 def _market_scan_contract_payload() -> dict[str, Any]:
