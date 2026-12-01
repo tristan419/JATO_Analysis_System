@@ -3,6 +3,15 @@
 ## Status
 implemented
 
+### Busy termination and cleanup closure
+
+- Reuse the current diagnostics, confirmed Terminate action and safe cleanup.
+  Validate ordinary jobs, Review/Smart Merge continuation, unconfirmed exits,
+  protected Publish/Rollback and removal of a stopped job's upload copy only.
+- No new workflow or Candidate monthly execution; verify with isolated tests.
+- Local validation: 498 backend/worker/gate tests passed (1 skipped), 718
+  frontend tests passed, and type/build/style/router checks passed.
+
 ### 2026-11-30 busy stale-read closure (validated locally)
 
 - Fix only the reproduced case where a pre-refresh running-state GET replaces

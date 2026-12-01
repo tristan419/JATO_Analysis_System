@@ -15,7 +15,7 @@ import threading
 import time
 import traceback
 import unicodedata
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -5994,6 +5994,7 @@ def _terminate_process_group(
     *,
     expected_identity: dict[str, Any] | None = None,
     required_command_tokens: tuple[str, ...] = (),
+    process_group: bool = True,
 ) -> dict[str, Any]:
     result: dict[str, Any] = {
         "pid": pid,
@@ -6018,8 +6019,9 @@ def _terminate_process_group(
             "process identity could not be verified; refused to signal reused PID"
         )
         return result
+    send_signal = os.killpg if process_group else os.kill
     try:
-        os.killpg(pid, signal.SIGTERM)
+        send_signal(pid, signal.SIGTERM)
         result["sigtermSent"] = True
     except ProcessLookupError:
         result["processAliveAfter"] = False
@@ -6051,7 +6053,7 @@ def _terminate_process_group(
             )
             return result
         try:
-            os.killpg(pid, signal.SIGKILL)
+            send_signal(pid, signal.SIGKILL)
             result["sigkillSent"] = True
         except ProcessLookupError:
             pass
@@ -11515,29 +11517,33 @@ def _run_logged_command(
     job_id: str | None = None,
 ) -> None:
     tracking_job_id = job_id or _infer_job_id_from_log_path(log_path)
-    if tracking_job_id:
-        _ensure_job_not_cancelled(tracking_job_id)
     rendered_command = " ".join(shlex.quote(arg) for arg in args)
     _append_log(log_path, f"\n=== {label} ===\n$ {rendered_command}")
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"
-    process = subprocess.Popen(
-        args,
-        cwd=PROJECT_ROOT,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-        env=env,
-        start_new_session=True,
-    )
-    if tracking_job_id:
-        _set_current_process(
-            job_id=tracking_job_id,
-            pid=process.pid,
-            label=label,
-            command=rendered_command,
+    with (
+        _exclusive_file_lock(_job_state_lock_path(tracking_job_id))
+        if tracking_job_id else nullcontext(True)
+    ):
+        if tracking_job_id:
+            _ensure_job_not_cancelled(tracking_job_id)
+        process = subprocess.Popen(
+            args,
+            cwd=PROJECT_ROOT,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env=env,
+            start_new_session=True,
         )
+        if tracking_job_id:
+            _set_current_process(
+                job_id=tracking_job_id,
+                pid=process.pid,
+                label=label,
+                command=rendered_command,
+            )
     last_heartbeat = time.monotonic()
     try:
         if process.stdout is not None:
@@ -14570,6 +14576,8 @@ def _reconcile_stale_monthly_update_jobs() -> list[str]:
                 )
             )
             if durable_completion:
+                if _process_exists(child_pid):
+                    continue
                 pending["status"] = "success"
                 if pending_type in {
                     "review_refresh",
@@ -14630,6 +14638,8 @@ def _reconcile_stale_monthly_update_jobs() -> list[str]:
                 if _process_exists(child_pid)
                 else None
             )
+            if orphan_termination and orphan_termination.get("processAliveAfter") is not False:
+                continue
             job_id = str(payload.get("jobId") or "")
             if not job_id:
                 continue
@@ -14747,6 +14757,8 @@ def _reconcile_stale_monthly_update_jobs() -> list[str]:
             if _process_exists(child_pid)
             else None
         )
+        if orphan_termination and orphan_termination.get("processAliveAfter") is not False:
+            continue
         job_id = str(payload.get("jobId") or "")
         if not job_id:
             continue
@@ -15001,9 +15013,15 @@ def run_jato_monthly_update_worker_once() -> dict[str, Any]:
             }
         state = pending_operations[0] if pending_operations else queued[0]
         job_id = str(state.get("jobId") or "")
-        state["workerPid"] = os.getpid()
-        state["workerStartedAt"] = _utc_now().isoformat()
-        _persist_job_state(state)
+        with _exclusive_file_lock(_job_state_lock_path(job_id)):
+            state = _load_job_state(job_id)
+            pending = _pending_operation(state)
+            if state.get("status") != "queued" and not (pending and pending.get("status") == "queued"):
+                return {"processedJobId": None, "reconciledJobIds": reconciled}
+            state["workerPid"] = os.getpid()
+            state["workerIdentity"] = _read_process_identity(os.getpid())
+            state["workerStartedAt"] = _utc_now().isoformat()
+            _persist_job_state(state)
         try:
             pending = _pending_operation(state)
             if (
@@ -15038,9 +15056,10 @@ def run_jato_monthly_update_worker_once() -> dict[str, Any]:
                 f"[{_utc_now().isoformat()}] Isolated worker failed: {exc}",
             )
         finally:
-            state = _load_job_state(job_id)
-            state["workerPid"] = None
-            _persist_job_state(state)
+            with _exclusive_file_lock(_job_state_lock_path(job_id)):
+                state = _load_job_state(job_id)
+                state.update(workerPid=None, workerIdentity=None)
+                _persist_job_state(state)
         return {
             "processedJobId": job_id,
             "reconciledJobIds": reconciled,
@@ -19105,25 +19124,42 @@ def cancel_jato_monthly_update_job(
     job_id: str,
     triggered_by: str,
 ) -> dict[str, Any]:
+    with _monthly_update_resource_start_locks(action="终止月更任务"):
+        with _exclusive_file_lock(_job_state_lock_path(job_id), blocking=False) as acquired:
+            if not acquired:
+                raise HTTPException(409, "任务正在更新，请刷新任务状态后再试。")
+            return _cancel_monthly_update_job_locked(job_id, triggered_by)
+
+
+def _cancel_monthly_update_job_locked(job_id: str, triggered_by: str) -> dict[str, Any]:
     payload = _load_job_state(job_id)
     status = str(payload.get("status") or "")
-    if status not in RUNNING_JOB_STATUSES:
+    pending = _pending_operation(payload)
+    stopping_operation = bool(pending and pending.get("status") in RUNNING_JOB_STATUSES)
+    if stopping_operation and pending.get("type") not in {"review_refresh", "smart_merge_resume"}:
+        raise HTTPException(409, "Publish / Rollback 不能从此处终止，请等待完成或联系管理员。")
+    if not stopping_operation and status not in RUNNING_JOB_STATUSES:
         raise HTTPException(
             status_code=409,
-            detail="只有 queued/running 的月更任务可以终止。",
+            detail="该任务没有可终止的月更操作，请刷新任务状态。",
         )
+
+    worker_pid = int(payload.get("workerPid") or 0)
+    worker_identity = payload.get("workerIdentity")
+    worker_alive = _process_exists(worker_pid)
+    if worker_alive and (
+        worker_pid == os.getpid()
+        or not _process_identity_matches(pid=worker_pid, expected_identity=worker_identity)[0]
+    ):
+        raise HTTPException(409, "无法核实月更 worker 身份，未终止；请联系管理员核验。")
 
     now = _utc_now().isoformat()
     actor = triggered_by.strip() or "anonymous"
-    phase = str(payload.get("phase") or "unknown")
-    _write_json(
-        _job_cancel_request_path(job_id),
-        {
-            "cancelledAt": now,
-            "cancelledBy": actor,
-            "phaseAtCancel": phase,
-        },
+    phase = str(
+        (pending.get("phase") or pending.get("type")) if stopping_operation
+        else payload.get("phase") or "unknown"
     )
+    cancellation = {"cancelledAt": now, "cancelledBy": actor, "phaseAtCancel": phase}
     pid = _current_process_pid(payload)
     current_process = payload.get("currentProcess")
     termination = _terminate_process_group(
@@ -19142,17 +19178,32 @@ def cancel_jato_monthly_update_job(
         "processAliveAfter": False,
         "message": "No current subprocess recorded.",
     }
-    payload["status"] = "cancelled"
-    payload["phase"] = "cancelled"
-    payload["finishedAt"] = now
-    payload["error"] = f"Cancelled by {actor} during {phase}"
-    payload["currentProcess"] = None
-    payload["cancellation"] = {
-        "cancelledAt": now,
-        "cancelledBy": actor,
-        "phaseAtCancel": phase,
-        "termination": termination,
-    }
+    if termination.get("processAliveAfter") is not False:
+        raise HTTPException(409, "尚未确认子进程停止；保留阻塞，请刷新任务状态。")
+    cancellation["termination"] = termination
+    if worker_alive:
+        worker_stop = _terminate_process_group(
+            worker_pid, expected_identity=worker_identity, process_group=False,
+        )
+        if worker_stop.get("processAliveAfter") is not False:
+            raise HTTPException(409, "尚未确认月更 worker 停止；保留阻塞，请刷新任务状态。")
+        cancellation["workerTermination"] = worker_stop
+
+    payload = _load_job_state(job_id)
+    if stopping_operation:
+        pending = _pending_operation(payload)
+        if pending and pending.get("status") in RUNNING_JOB_STATUSES:
+            pending.update(
+                status="failed", phase="cancelled", finishedAt=now,
+                error=f"Cancelled by {actor} during {phase}", failureDigest=None,
+            )
+    if not stopping_operation or payload.get("status") in RUNNING_JOB_STATUSES:
+        _write_json(_job_cancel_request_path(job_id), cancellation)
+        payload.update(
+            status="cancelled", phase="cancelled", finishedAt=now,
+            error=f"Cancelled by {actor} during {phase}",
+        )
+    payload.update(workerPid=None, workerIdentity=None, currentProcess=None, cancellation=cancellation)
     payload["runtimeCheck"] = _build_runtime_check(payload)
     _persist_job_state(payload)
     _write_jato_etl_pipeline_status(payload)
@@ -19742,10 +19793,13 @@ def run_jato_monthly_update_cleanup(*, triggered_by: str, cleanup_tier: str = SA
                 detail="JATO 上传或 baseline 操作正在准备中，请稍后再清理。",
             )
         _require_no_active_upload_sessions(action="执行一键清理")
-        return _run_jato_monthly_update_cleanup_coordinated(
-            triggered_by=triggered_by,
-            cleanup_tier=cleanup_tier,
-        )
+        with _exclusive_worker_cycle() as idle:
+            if not idle:
+                raise HTTPException(409, "月更 worker 尚未释放，暂时不能执行一键清理。")
+            return _run_jato_monthly_update_cleanup_coordinated(
+                triggered_by=triggered_by,
+                cleanup_tier=cleanup_tier,
+            )
 
 
 def _run_jato_monthly_update_cleanup_coordinated(
@@ -19782,6 +19836,8 @@ def _run_jato_monthly_update_cleanup_coordinated(
             status_code=409,
             detail="正在保存 active baseline，请等待完成后再执行一键清理。",
         )
+    if _inspect_monthly_update_activity()["busy"]:
+        raise HTTPException(409, "仍有月更任务或解析进程未退出，暂时不能执行一键清理。")
 
     baseline_files = _list_supported_excel_files(BASELINE_ROOT)
     latest_baseline = _latest_baseline_file(baseline_files)
@@ -19806,7 +19862,7 @@ def _run_jato_monthly_update_cleanup_coordinated(
     removed_job_upload_dirs: list[str] = []
     removed_job_upload_bytes = 0
     for payload in job_payloads:
-        if str(payload.get("status", "")) not in {"success", "failed"}:
+        if str(payload.get("status", "")) not in {"success", "failed", "cancelled"}:
             continue
         job_id = str(payload.get("jobId", "")).strip()
         if not job_id:

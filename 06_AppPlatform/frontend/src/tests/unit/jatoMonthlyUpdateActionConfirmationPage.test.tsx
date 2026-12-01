@@ -196,6 +196,24 @@ describe("JATO remaining action confirmation dialogs", () => {
     expectNoNativePrompt();
   });
 
+  it.each([
+    ["review_refresh", true], ["smart_merge_resume", true], ["publish", false], ["rollback", false],
+  ] as const)("shows the existing Terminate action for %s only when supported", async (type, canCancel) => {
+    await renderJob(makeJob({
+      pendingOperation: {
+        operationId: "pending", type, status: "running", requestedAt: "", requestedBy: "admin",
+        startedAt: null, finishedAt: null, error: null, failureDigest: null,
+      },
+    }));
+    const button = screen.queryByRole("button", { name: "终止任务" });
+    expect(Boolean(button)).toBe(canCancel);
+    if (button) {
+      fireEvent.click(button);
+      expect(screen.getByRole("dialog").textContent).toContain("终止当前子操作");
+      expect(api.cancelJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+    }
+  });
+
   it("confirms publish once and keeps a rejected active switch inside the dialog", async () => {
     const publishJob = makeJob();
     vi.mocked(api.publishJatoMonthlyUpdateJob).mockRejectedValue(
