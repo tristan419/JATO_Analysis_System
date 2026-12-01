@@ -23,8 +23,8 @@ from app.core.config import (
     MAX_EXPORT_ROWS,
     METADATA_PREWARM_ENABLED,
 )
-from app.core.security import UserContext, get_authenticated_user, is_admin, optional_viewer
-from app.services.assistant_analysis_service import query_assistant_analysis
+from app.core.security import UserContext, get_authenticated_user, optional_viewer
+from app.services.assistant_analysis_service import run_assistant_analysis
 from app.services.query_service import (
     export_detail_csv,
     get_data_freshness,
@@ -71,9 +71,7 @@ def assistant_query(
     payload: AssistantAnalysisRequest,
     user: UserContext = Depends(get_authenticated_user),
 ) -> dict:
-    if not is_admin(user.role):
-        raise HTTPException(403, detail="Assistant analytics pilot requires an administrator")
-    return query_assistant_analysis(**payload.model_dump(), cache_scope=user.role)
+    return run_assistant_analysis(payload, user)
 
 
 @router.post("/time-series")

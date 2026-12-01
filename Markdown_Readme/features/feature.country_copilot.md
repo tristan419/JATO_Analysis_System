@@ -20,10 +20,42 @@ implemented
   Dashboard powertrain chart match the existing routes on the same snapshot.
   Rephrased/normalized filters reproduce the same result; missing fields and
   ambiguous powertrain values do not become zero or all-market queries.
-- No external GPT enrollment, public access, separate warehouse, or change to
-  monthly update. Candidate first; Active requires separate approval.
+- No public access, separate warehouse, or change to monthly update. Candidate
+  first; Active requires separate approval.
 - Local verification: 221 tests passed. One existing Country Chat model-option
   test also fails with the unmodified semantic module and is outside this pilot.
+
+### ChatGPT MCP pilot
+
+- One read-only tool, `query_ojeur_market_data`, uses the same request schema,
+  aggregate query and dataset version as the existing Ojeur endpoint. No raw
+  data export or additional warehouse. No web session or pasted API key.
+- ChatGPT account linking requires an OAuth issuer supporting S256 PKCE, MCP
+  discovery, a ChatGPT client, and resource-bound tokens. The existing Ojeur
+  Google sign-in is an OAuth client, not this issuer. Use an established
+  provider and bind each grant to the existing immutable Ojeur account UUID;
+  never bind by editable email or by a claim the user can edit.
+- The optional server (`requirements-mcp.txt`, `python -m app.ojeur_mcp`) runs
+  on loopback for the Candidate pilot. Configure `OJEUR_MCP_ISSUER`,
+  `OJEUR_MCP_JWKS_URL`, `OJEUR_MCP_RESOURCE_URL` (ending in `/mcp`), and
+  `OJEUR_MCP_CLIENT_ID`. Use the exact issuer URL from discovery. The issuer
+  must mint RS256 JWTs for that resource with
+  `scope=analysis:assistant:read`, the signed server-managed `ojeur_user_id`
+  claim, and the configured `client_id` (or `azp`). Each tool call checks the
+  current Ojeur account status and role. Only the existing admin pilot is in
+  scope. Candidate must use its sandbox account DB and published JATO snapshot.
+- Before deployment, configure the chosen issuer, test consent and disconnect,
+  and connect privately via MCP HTTPS or Secure MCP Tunnel. A provider must
+  revoke the grant on disconnect; local JWT verification alone does not
+  guarantee immediate revocation of an already-issued access token. No new
+  profile controls or Candidate gateway changes until this is verified.
+- In ChatGPT, verify the three Dashboard parity cases above, including one
+  call per supported question and clear handling of ambiguous filters. Never
+  answer a missing or unauthorized value as zero.
+- Local contract check: from `06_AppPlatform/backend`, run
+  `python -m pytest -q tests/integration/test_api_contracts.py tests/unit/test_security.py`
+  with the optional MCP dependency installed. The test uses a synthetic signed
+  token and test dataset; it does not prove OAuth enrollment on Candidate.
 
 ## Category
 backend · source: codex

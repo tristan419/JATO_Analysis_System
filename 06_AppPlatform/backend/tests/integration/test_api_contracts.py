@@ -117,6 +117,86 @@ def test_assistant_query_requires_admin(client: TestClient) -> None:
     assert client.post(path, json=body).status_code == 403
 
 
+def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_warehouse, monkeypatch) -> None:
+    pytest.importorskip("mcp")  # Install requirements-mcp.txt for this pilot check.
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from uuid import uuid4
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from app import ojeur_mcp
+
+    issuer, resource = "https://login.example.test/", "https://ojeur.example.test/mcp"
+    server = ojeur_mcp.create_server(issuer, issuer + "jwks", resource, "test-client")
+    account = SimpleNamespace(id=uuid4(), username="test-admin", role="admin", is_active=True)
+    db = MagicMock()
+    db.__enter__.return_value = db
+    db.get.side_effect = lambda _model, target: account if target == account.id else None
+    monkeypatch.setattr(ojeur_mcp, "get_session_factory", lambda: lambda: db)
+    signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(jwt.PyJWKClient, "get_signing_key_from_jwt",
+                        lambda *_: SimpleNamespace(key=signer.public_key()))
+
+    def token(**overrides):
+        return jwt.encode({"iss": issuer, "aud": resource, "sub": "linked-identity",
+                           "ojeur_user_id": str(account.id), "client_id": "test-client",
+                           "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+                           "scope": ojeur_mcp.SCOPE, **overrides}, signer, algorithm="RS256")
+
+    with TestClient(server.streamable_http_app(), base_url="http://127.0.0.1:8765") as mcp:
+        accept = {"Accept": "application/json, text/event-stream"}
+        route = "/mcp"
+
+        def rpc(method, params=None, key=None):
+            auth = {"Authorization": f"Bearer {key}"} if key else {}
+            return mcp.post(route, headers={**accept, **auth}, json={
+                "jsonrpc": "2.0", "id": 1, "method": method, "params": params or {},
+            })
+
+        assert mcp.get("/.well-known/oauth-protected-resource/mcp").json()["resource"] == resource
+        rejected = rpc("tools/list")
+        assert rejected.status_code == 401
+        assert f'{resource.removesuffix("/mcp")}/.well-known/oauth-protected-resource/mcp' in rejected.headers["WWW-Authenticate"]
+        assert rpc("tools/list", key="not-an-oauth-token").status_code == 401
+        assert rpc("tools/list", key=token(aud="https://wrong.example/mcp")).status_code == 401
+        assert rpc("tools/list", key=token(iss="https://wrong.example/")).status_code == 401
+        assert rpc("tools/list", key=token(client_id="wrong-client")).status_code == 401
+        assert rpc("tools/list", key=token(exp=0)).status_code == 401
+        assert rpc("tools/list", key=token(scope="other")).status_code == 403
+        key = token()
+        assert rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                 "clientInfo": {"name": "test", "version": "1"}}, key).status_code == 200
+        tools = rpc("tools/list", key=key).json()["result"]["tools"]
+        assert [tool["name"] for tool in tools] == ["query_ojeur_market_data"]
+        assert tools[0]["annotations"]["readOnlyHint"] is True
+
+        def call(query):
+            return rpc("tools/call", {"name": tools[0]["name"], "arguments": {"query": query}}, key).json()["result"]
+
+        for body in (
+            {"intent": "country_comparison", "countries": ["SE", "DK"]},
+            {"intent": "model_trend", "countries": ["SE"], "model": "Model Y"},
+            {"intent": "existing_chart", "countries": ["SE"], "chart": "powertrain_mix"},
+        ):
+            existing = assistant_warehouse.post("/v1/analysis/assistant-query", json=body).json()
+            result = call(body)
+            assert not result.get("isError"), result
+            assert result["structuredContent"] == existing
+        assert call({"intent": "model_trend", "countries": ["SE"]})["isError"] is True
+        assert call({"intent": "country_comparison", "countries": ["SE", "DK"], "powertrain": "混动"})["isError"] is True
+        account.role = "viewer"
+        assert call(body)["isError"] is True
+        account.role = "admin"
+        account.is_active = False
+        assert call(body)["isError"] is True
+        account.is_active = True
+        account.id = uuid4()
+        assert call(body)["isError"] is True
+
+
 def test_assistant_query_rejects_mixed_snapshot_and_arbitrary_fields(assistant_warehouse, monkeypatch) -> None:
     path = "/v1/analysis/assistant-query"
     body = {"intent": "country_comparison", "countries": ["SE", "DK"]}
