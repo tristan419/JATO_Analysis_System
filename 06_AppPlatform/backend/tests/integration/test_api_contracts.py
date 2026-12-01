@@ -130,8 +130,13 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
     from app import ojeur_mcp
 
     issuer, resource = "https://login.example.test/", "https://ojeur.example.test/mcp"
-    server = ojeur_mcp.create_server(issuer, issuer + "jwks", resource, "test-client")
     account = SimpleNamespace(id=uuid4(), username="test-admin", role="admin", is_active=True)
+    config = (issuer, issuer + "jwks", resource, "test-client")
+    with pytest.raises(ValueError):
+        ojeur_mcp.create_server(*config, "", str(account.id))
+    with pytest.raises(ValueError):
+        ojeur_mcp.create_server(*config, "linked-identity", "")
+    server = ojeur_mcp.create_server(*config, "linked-identity", str(account.id))
     db = MagicMock()
     db.__enter__.return_value = db
     db.get.side_effect = lambda _model, target: account if target == account.id else None
@@ -142,7 +147,7 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
 
     def token(**overrides):
         return jwt.encode({"iss": issuer, "aud": resource, "sub": "linked-identity",
-                           "ojeur_user_id": str(account.id), "client_id": "test-client",
+                           "client_id": "test-client",
                            "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
                            "scope": ojeur_mcp.SCOPE, **overrides}, signer, algorithm="RS256")
 
@@ -164,6 +169,7 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
         assert rpc("tools/list", key=token(aud="https://wrong.example/mcp")).status_code == 401
         assert rpc("tools/list", key=token(iss="https://wrong.example/")).status_code == 401
         assert rpc("tools/list", key=token(client_id="wrong-client")).status_code == 401
+        assert rpc("tools/list", key=token(sub="different-admin", ojeur_user_id=str(account.id))).status_code == 401
         assert rpc("tools/list", key=token(exp=0)).status_code == 401
         assert rpc("tools/list", key=token(scope="other")).status_code == 403
         key = token()
