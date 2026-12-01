@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
@@ -58,6 +58,27 @@ class DetailCsvRequest(BaseModel):
 class DashboardTimeRange(BaseModel):
     start: str
     end: str
+
+
+AssistantMonth = Annotated[str, Field(pattern=r"^[1-9]\d{3}-(0[1-9]|1[0-2])$")]
+AssistantFilterValue = Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class AssistantAnalysisRange(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    start: AssistantMonth
+    end: AssistantMonth
+
+
+class AssistantAnalysisRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    intent: Literal["country_comparison", "model_trend", "existing_chart"]
+    countries: list[AssistantFilterValue] = Field(min_length=1, max_length=5)
+    time_range: AssistantAnalysisRange | None = None
+    model: AssistantFilterValue | None = None
+    powertrain: AssistantFilterValue | None = None
+    registration_type: AssistantFilterValue | None = None
+    chart: Literal["powertrain_mix"] | None = None
 
 
 class AdvancedChartRequest(BaseModel):

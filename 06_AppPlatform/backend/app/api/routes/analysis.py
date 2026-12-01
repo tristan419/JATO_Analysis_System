@@ -1,11 +1,12 @@
 import threading
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.api.cache_headers import set_strong_json_cache_headers
 from app.api.schemas import (
     AdvancedChartRequest,
     AnalysisRequest,
+    AssistantAnalysisRequest,
     DetailCsvRequest,
     DetailQueryRequest,
     GroupedTimeSeriesRequest,
@@ -22,7 +23,8 @@ from app.core.config import (
     MAX_EXPORT_ROWS,
     METADATA_PREWARM_ENABLED,
 )
-from app.core.security import optional_viewer
+from app.core.security import UserContext, get_authenticated_user, is_admin, optional_viewer
+from app.services.assistant_analysis_service import query_assistant_analysis
 from app.services.query_service import (
     export_detail_csv,
     get_data_freshness,
@@ -62,6 +64,16 @@ def query(
         top_n=payload.top_n,
         prefer_precomputed=payload.prefer_precomputed,
     )
+
+
+@router.post("/assistant-query")
+def assistant_query(
+    payload: AssistantAnalysisRequest,
+    user: UserContext = Depends(get_authenticated_user),
+) -> dict:
+    if not is_admin(user.role):
+        raise HTTPException(403, detail="Assistant analytics pilot requires an administrator")
+    return query_assistant_analysis(**payload.model_dump(), cache_scope=user.role)
 
 
 @router.post("/time-series")
