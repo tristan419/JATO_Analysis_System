@@ -388,6 +388,7 @@ def test_certbot_migration_preserves_tls_and_is_idempotent(
     ) == 1
     assert "upstream jato_fullstack_api" not in migrated
     assert migrated.count("location = /readyz") == 1
+    assert migrated.count(r"location ~ ^/(mcp|\.well-known/oauth-protected-resource/mcp)$") == 1
     assert "root $jato_frontend_root;" in migrated
     assert (
         "ssl_certificate /etc/letsencrypt/live/ojeur.cloud/fullchain.pem; "

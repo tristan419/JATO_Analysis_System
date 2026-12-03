@@ -23,6 +23,8 @@ from app.db.session import get_session_factory
 from app.services.assistant_analysis_service import run_assistant_analysis
 
 SCOPE = "analysis:assistant:read"
+MCP_HTTP_PATH = "/mcp"
+MCP_METADATA_PATH = f"/.well-known/oauth-protected-resource{MCP_HTTP_PATH}"
 
 
 class OjeurTokenVerifier:
@@ -71,7 +73,7 @@ def create_server(
         not client_id.strip()
         or any(parts.scheme != "https" or not parts.hostname or parts.username or parts.password
                for parts in map(urlsplit, (issuer, jwks_url, resource)))
-        or resource_url.path != "/mcp" or resource_url.query or resource_url.fragment
+        or resource_url.path != MCP_HTTP_PATH or resource_url.query or resource_url.fragment
     ):
         raise ValueError("Configure HTTPS issuer, JWKS, /mcp resource and OAuth client ID")
     if not isinstance(account_links, dict) or not account_links or any(
@@ -133,7 +135,3 @@ def create_release_server() -> FastMCP:
         os.environ["OJEUR_MCP_ISSUER"], os.environ["OJEUR_MCP_JWKS_URL"], resource,
         os.environ["OJEUR_MCP_CLIENT_ID"], json.loads(os.environ["OJEUR_MCP_ACCOUNT_LINKS"]),
     )
-
-
-if __name__ == "__main__":
-    create_release_server().run(transport="streamable-http")

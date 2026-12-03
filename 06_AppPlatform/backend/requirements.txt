@@ -1,5 +1,6 @@
 fastapi==0.116.1
 uvicorn[standard]==0.35.0
+-r requirements-mcp.txt
 pydantic==2.11.7
 pandas==2.3.3
 openpyxl>=3.1.5

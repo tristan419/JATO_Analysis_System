@@ -1,3 +1,6 @@
+import os
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -40,7 +43,30 @@ from app.core.security import get_authenticated_user
 from app.core.startup_validation import run_startup_validation
 
 run_startup_validation()
-app = FastAPI(title=APP_NAME, version=APP_VERSION)
+
+_mcp_server = None
+_mcp_paths: frozenset[str] = frozenset()
+if os.getenv("APP_RELEASE_ROLE") == "active" and os.getenv("OJEUR_MCP_ENABLE_ACTIVE") == "true":
+    from app.ojeur_mcp import MCP_HTTP_PATH, MCP_METADATA_PATH, create_release_server
+
+    _mcp_server = create_release_server()
+    _mcp_paths = frozenset({MCP_HTTP_PATH, MCP_METADATA_PATH})
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    if _mcp_server is None:
+        yield
+    else:
+        async with _mcp_server.session_manager.run():
+            yield
+
+
+app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
+if _mcp_server is not None:
+    mcp_asgi = _mcp_server.streamable_http_app()
+    for location in sorted(_mcp_paths):
+        app.add_route(location, mcp_asgi, include_in_schema=False)
 
 _AUTH_PUBLIC_PATHS = frozenset(
     {
@@ -57,6 +83,8 @@ async def enforce_required_auth(request: Request, call_next):
         AUTH_REQUIRED
         and request.method != "OPTIONS"
         and request.url.path not in _AUTH_PUBLIC_PATHS
+        # The exact MCP routes use the SDK's OAuth middleware, not site sessions.
+        and request.url.path not in _mcp_paths
     ):
         try:
             get_authenticated_user(

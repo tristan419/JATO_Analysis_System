@@ -37,13 +37,15 @@ implemented
   to existing Ojeur account UUIDs in server configuration. Do not bind by
   email, accept a caller-supplied account ID, or grant access just from a role
   claim in the token.
-- The optional server (`requirements-mcp.txt`, `python -m app.ojeur_mcp`) runs
-  on loopback. Configure `OJEUR_MCP_ISSUER`,
+- The existing FastAPI service hosts the MCP route and discovery path. It is
+  off by default, requires both `APP_RELEASE_ROLE=active` and
+  `OJEUR_MCP_ENABLE_ACTIVE=true`, and cannot be enabled on Candidate by a
+  shared environment file. The existing nginx installer forwards only `/mcp`
+  and `/.well-known/oauth-protected-resource/mcp` for this feature. Configure `OJEUR_MCP_ISSUER`,
   `OJEUR_MCP_JWKS_URL`, `OJEUR_MCP_RESOURCE_URL` (ending in `/mcp`), and
   `OJEUR_MCP_CLIENT_ID`, and `OJEUR_MCP_ACCOUNT_LINKS` (a JSON object mapping
   exact OAuth subjects to one distinct UUID each, from that environment's
-  account store). `APP_RELEASE_ROLE=active` requires `https://www.ojeur.cloud/mcp`;
-  `candidate` requires `https://candidate.ojeur.cloud/mcp`.
+  account store). Active requires the exact audience `https://www.ojeur.cloud/mcp`.
   Use the exact issuer URL from discovery. The issuer must mint RS256 access
   tokens for that resource, with `scope=analysis:assistant:read` and the
   configured `client_id` (or `azp`). No custom account claim is needed. Each
@@ -51,19 +53,19 @@ implemented
   This is market analytics, not the country/brand-scoped ordering data. The
   site's existing `assistant-query` API remains admin-only. Candidate must use
   its sandbox account DB and published JATO snapshot.
-- Before deployment, configure the chosen issuer, test consent and disconnect,
-  and connect privately via MCP HTTPS or Secure MCP Tunnel. A provider must
-  revoke the grant on disconnect; local JWT verification alone does not
-  guarantee immediate revocation of an already-issued access token. For the
-  pilot, stopping the dedicated MCP process immediately blocks
-  the connection without affecting site login or any other service. Verify
-  that old tokens are refused as part of the disconnect acceptance test.
+- Release with the existing gates and the enable flag off. Install the nginx
+  routes through the existing installer, then activate only with the scoped
+  OAuth client, a verified subject-to-account mapping, and the usual Active
+  restart approval. Verify discovery, 401 for anonymous requests, and a
+  successful linked sign-in. On disconnect a previously issued JWT may stay
+  valid until expiry; removing the account link (or disabling MCP) and
+  restarting via the approved Active workflow closes the pilot immediately.
 - In ChatGPT, verify the three Dashboard parity cases above, including one
   call per supported question and clear handling of ambiguous filters. Never
   answer a missing or unauthorized value as zero.
 - Local contract check: from `06_AppPlatform/backend`, run
   `python -m pytest -q tests/integration/test_api_contracts.py tests/unit/test_security.py`
-  with the optional MCP dependency installed. The test uses a synthetic signed
+  with the backend requirements installed. The test uses a synthetic signed
   token and test dataset; it does not prove live OAuth enrollment or deployment.
 
 ## Category

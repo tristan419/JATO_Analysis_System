@@ -233,6 +233,42 @@ def test_ojeur_mcp_release_requires_matching_resource(monkeypatch) -> None:
         ojeur_mcp.create_release_server()
 
 
+@pytest.mark.parametrize(("role", "enabled"), [("active", True), ("active", False), ("candidate", True)])
+def test_main_mounts_mcp_only_for_opted_in_active(role, enabled, monkeypatch) -> None:
+    from importlib.util import find_spec, module_from_spec, spec_from_file_location
+    from uuid import uuid4
+
+    from app.core import config, startup_validation
+
+    monkeypatch.setattr(config, "AUTH_REQUIRED", True)
+    monkeypatch.setattr(startup_validation, "run_startup_validation", lambda: None)
+    monkeypatch.setenv("APP_RELEASE_ROLE", role)
+    monkeypatch.setenv("OJEUR_MCP_ENABLE_ACTIVE", str(enabled).lower())
+    monkeypatch.setenv("OJEUR_MCP_ISSUER", "https://login.example.test/")
+    monkeypatch.setenv("OJEUR_MCP_JWKS_URL", "https://login.example.test/jwks")
+    monkeypatch.setenv("OJEUR_MCP_CLIENT_ID", "test-client")
+    monkeypatch.setenv("OJEUR_MCP_RESOURCE_URL", "https://www.ojeur.cloud/mcp")
+    monkeypatch.setenv("OJEUR_MCP_ACCOUNT_LINKS", f'{{"linked-identity":"{uuid4()}"}}')
+    spec = spec_from_file_location("mcp_main_contract", find_spec("app.main").origin)
+    main = module_from_spec(spec)
+    spec.loader.exec_module(main)
+
+    with TestClient(main.app, base_url="https://www.ojeur.cloud") as transport:
+        metadata_path = "/.well-known/oauth-protected-resource/mcp"
+        discovery = transport.get(metadata_path)
+        rejection = transport.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert rejection.status_code == 401
+        if role == "active" and enabled:
+            assert discovery.json()["resource"] == "https://www.ojeur.cloud/mcp"
+            assert metadata_path in rejection.headers["WWW-Authenticate"]
+        else:
+            assert discovery.status_code == 401
+            assert rejection.headers["WWW-Authenticate"] == "Bearer"
+        assert transport.get("/healthz").status_code == 200
+        assert transport.post("/v1/analysis/assistant-query", json={}).status_code == 401
+        assert transport.get("/mcp/unrelated").status_code == 401
+
+
 def test_assistant_query_rejects_mixed_snapshot_and_arbitrary_fields(assistant_warehouse, monkeypatch) -> None:
     path = "/v1/analysis/assistant-query"
     body = {"intent": "country_comparison", "countries": ["SE", "DK"]}
