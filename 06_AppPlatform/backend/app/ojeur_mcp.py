@@ -28,13 +28,12 @@ SCOPE = "analysis:assistant:read"
 class OjeurTokenVerifier:
     def __init__(
         self, issuer: str, jwks_url: str, resource: str, client_id: str,
-        pilot_subject: str, pilot_user_id: UUID,
+        account_links: dict[str, UUID],
     ):
         self.issuer = issuer
         self.resource = resource
         self.client_id = client_id
-        self.pilot_subject = pilot_subject
-        self.pilot_user_id = pilot_user_id
+        self.account_links = account_links
         self.jwks = jwt.PyJWKClient(jwks_url, timeout=5)
 
     async def verify_token(self, token: str) -> AccessToken | None:
@@ -49,11 +48,15 @@ class OjeurTokenVerifier:
             )
         except (jwt.PyJWTError, KeyError, ValueError, TypeError, AttributeError):
             return None
-        if claims["sub"] != self.pilot_subject or claims.get("client_id", claims.get("azp")) != self.client_id:
+        subject = claims["sub"]
+        if not isinstance(subject, str) or claims.get("client_id", claims.get("azp")) != self.client_id:
+            return None
+        account_id = self.account_links.get(subject)
+        if account_id is None:
             return None
         scope = claims.get("scope")
         return AccessToken(
-            token=token, client_id=self.client_id, subject=str(self.pilot_user_id),
+            token=token, client_id=self.client_id, subject=str(account_id),
             scopes=scope.split() if isinstance(scope, str) else [],
             expires_at=claims["exp"], resource=self.resource,
         )
@@ -61,18 +64,24 @@ class OjeurTokenVerifier:
 
 def create_server(
     issuer: str, jwks_url: str, resource: str, client_id: str,
-    pilot_subject: str, pilot_user_id: str,
+    account_links: dict[str, str],
 ) -> FastMCP:
     resource_url = urlsplit(resource)
     if (
         not client_id.strip()
-        or not pilot_subject.strip()
         or any(parts.scheme != "https" or not parts.hostname or parts.username or parts.password
                for parts in map(urlsplit, (issuer, jwks_url, resource)))
         or resource_url.path != "/mcp" or resource_url.query or resource_url.fragment
     ):
-        raise ValueError("Configure HTTPS issuer, JWKS, /mcp resource, OAuth client ID and pilot subject")
-    account_id = UUID(pilot_user_id)
+        raise ValueError("Configure HTTPS issuer, JWKS, /mcp resource and OAuth client ID")
+    if not isinstance(account_links, dict) or not account_links or any(
+        not isinstance(subject, str) or not subject.strip() or not isinstance(account_id, str)
+        for subject, account_id in account_links.items()
+    ):
+        raise ValueError("Configure OAuth subjects mapped to existing Ojeur account UUIDs")
+    account_ids = {subject: UUID(account_id) for subject, account_id in account_links.items()}
+    if len(set(account_ids.values())) != len(account_ids):
+        raise ValueError("Each Ojeur account must have a separate OAuth identity")
     auth = AuthSettings(issuer_url=issuer, resource_server_url=resource, required_scopes=[SCOPE])
     if str(auth.issuer_url) != issuer:
         raise ValueError("Use the exact canonical OAuth issuer URL, including any trailing slash")
@@ -83,7 +92,7 @@ def create_server(
             allowed_hosts=[resource_url.netloc, "127.0.0.1:*", "localhost:*"],
             allowed_origins=[f"https://{resource_url.netloc}"],
         ),
-        token_verifier=OjeurTokenVerifier(issuer, jwks_url, resource, client_id, pilot_subject, account_id),
+        token_verifier=OjeurTokenVerifier(issuer, jwks_url, resource, client_id, account_ids),
         auth=auth,
     )
 
@@ -106,16 +115,25 @@ def create_server(
                 raise ToolError("The linked Ojeur account is unavailable.")
             user = UserContext(role=account.role, name=account.username)
         try:
-            return run_assistant_analysis(query, user)
+            return run_assistant_analysis(query, user, dashboard_reader=True)
         except HTTPException as exc:
             raise ToolError(json.dumps(exc.detail, ensure_ascii=False)) from None
 
     return server
 
 
+def create_release_server() -> FastMCP:
+    resource = os.environ["OJEUR_MCP_RESOURCE_URL"]
+    release_host = {"active": "www.ojeur.cloud", "candidate": "candidate.ojeur.cloud"}.get(
+        os.getenv("APP_RELEASE_ROLE", "")
+    )
+    if urlsplit(resource).netloc != release_host:
+        raise ValueError("The Ojeur MCP resource must match the configured release environment")
+    return create_server(
+        os.environ["OJEUR_MCP_ISSUER"], os.environ["OJEUR_MCP_JWKS_URL"], resource,
+        os.environ["OJEUR_MCP_CLIENT_ID"], json.loads(os.environ["OJEUR_MCP_ACCOUNT_LINKS"]),
+    )
+
+
 if __name__ == "__main__":
-    if os.getenv("APP_RELEASE_ROLE") != "candidate":
-        raise SystemExit("The Ojeur MCP pilot is only enabled for Candidate.")
-    create_server(*(os.environ[f"OJEUR_MCP_{key}"] for key in (
-        "ISSUER", "JWKS_URL", "RESOURCE_URL", "CLIENT_ID", "PILOT_SUBJECT", "PILOT_USER_ID",
-    ))).run(transport="streamable-http")
+    create_release_server().run(transport="streamable-http")

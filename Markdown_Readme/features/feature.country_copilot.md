@@ -20,8 +20,8 @@ implemented
   Dashboard powertrain chart match the existing routes on the same snapshot.
   Rephrased/normalized filters reproduce the same result; missing fields and
   ambiguous powertrain values do not become zero or all-market queries.
-- No public access, separate warehouse, or change to monthly update. Candidate
-  first; Active requires separate approval.
+- No anonymous MCP access, separate warehouse, or change to monthly update.
+  An Active pilot requires separate approval and uses the existing release gates.
 - Local verification: 221 tests passed. One existing Country Chat model-option
   test also fails with the unmodified semantic module and is outside this pilot.
 
@@ -33,24 +33,29 @@ implemented
 - ChatGPT account linking requires an OAuth issuer supporting S256 PKCE, MCP
   discovery, a ChatGPT client, and resource-bound tokens. The existing Ojeur
   Google sign-in is an OAuth client, not this issuer. Use an established
-  provider and bind the one pilot identity (issuer and exact OAuth `sub`) to
-  one existing Ojeur account UUID in server configuration. Do not bind by
-  email, accept a caller-supplied account ID, or enable other administrators.
+  provider. Bind only enrolled pilot identities (issuer and exact OAuth `sub`)
+  to existing Ojeur account UUIDs in server configuration. Do not bind by
+  email, accept a caller-supplied account ID, or grant access just from a role
+  claim in the token.
 - The optional server (`requirements-mcp.txt`, `python -m app.ojeur_mcp`) runs
-  on loopback for the Candidate pilot. Configure `OJEUR_MCP_ISSUER`,
+  on loopback. Configure `OJEUR_MCP_ISSUER`,
   `OJEUR_MCP_JWKS_URL`, `OJEUR_MCP_RESOURCE_URL` (ending in `/mcp`), and
-  `OJEUR_MCP_CLIENT_ID`, `OJEUR_MCP_PILOT_SUBJECT`, and
-  `OJEUR_MCP_PILOT_USER_ID` (UUID from the environment's Ojeur account store).
+  `OJEUR_MCP_CLIENT_ID`, and `OJEUR_MCP_ACCOUNT_LINKS` (a JSON object mapping
+  exact OAuth subjects to one distinct UUID each, from that environment's
+  account store). `APP_RELEASE_ROLE=active` requires `https://www.ojeur.cloud/mcp`;
+  `candidate` requires `https://candidate.ojeur.cloud/mcp`.
   Use the exact issuer URL from discovery. The issuer must mint RS256 access
   tokens for that resource, with `scope=analysis:assistant:read` and the
   configured `client_id` (or `azp`). No custom account claim is needed. Each
-  tool call checks the linked account's current status and admin role.
-  Candidate must use its sandbox account DB and published JATO snapshot.
+  tool call checks the linked account's current status and Dashboard read role.
+  This is market analytics, not the country/brand-scoped ordering data. The
+  site's existing `assistant-query` API remains admin-only. Candidate must use
+  its sandbox account DB and published JATO snapshot.
 - Before deployment, configure the chosen issuer, test consent and disconnect,
   and connect privately via MCP HTTPS or Secure MCP Tunnel. A provider must
   revoke the grant on disconnect; local JWT verification alone does not
   guarantee immediate revocation of an already-issued access token. For the
-  single-account pilot, stopping the dedicated MCP process immediately blocks
+  pilot, stopping the dedicated MCP process immediately blocks
   the connection without affecting site login or any other service. Verify
   that old tokens are refused as part of the disconnect acceptance test.
 - In ChatGPT, verify the three Dashboard parity cases above, including one
@@ -59,7 +64,7 @@ implemented
 - Local contract check: from `06_AppPlatform/backend`, run
   `python -m pytest -q tests/integration/test_api_contracts.py tests/unit/test_security.py`
   with the optional MCP dependency installed. The test uses a synthetic signed
-  token and test dataset; it does not prove OAuth enrollment on Candidate.
+  token and test dataset; it does not prove live OAuth enrollment or deployment.
 
 ## Category
 backend · source: codex

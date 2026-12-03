@@ -131,15 +131,19 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
 
     issuer, resource = "https://login.example.test/", "https://ojeur.example.test/mcp"
     account = SimpleNamespace(id=uuid4(), username="test-admin", role="admin", is_active=True)
+    viewer = SimpleNamespace(id=uuid4(), username="test-viewer", role="viewer", is_active=True)
+    links = {"linked-identity": str(account.id), "linked-viewer": str(viewer.id)}
     config = (issuer, issuer + "jwks", resource, "test-client")
     with pytest.raises(ValueError):
-        ojeur_mcp.create_server(*config, "", str(account.id))
+        ojeur_mcp.create_server(*config, {})
     with pytest.raises(ValueError):
-        ojeur_mcp.create_server(*config, "linked-identity", "")
-    server = ojeur_mcp.create_server(*config, "linked-identity", str(account.id))
+        ojeur_mcp.create_server(*config, {"linked-identity": ""})
+    with pytest.raises(ValueError):
+        ojeur_mcp.create_server(*config, {**links, "another-admin": str(account.id)})
+    server = ojeur_mcp.create_server(*config, links)
     db = MagicMock()
     db.__enter__.return_value = db
-    db.get.side_effect = lambda _model, target: account if target == account.id else None
+    db.get.side_effect = lambda _model, target: next((user for user in (account, viewer) if user.id == target), None)
     monkeypatch.setattr(ojeur_mcp, "get_session_factory", lambda: lambda: db)
     signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     monkeypatch.setattr(jwt.PyJWKClient, "get_signing_key_from_jwt",
@@ -179,8 +183,8 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
         assert [tool["name"] for tool in tools] == ["query_ojeur_market_data"]
         assert tools[0]["annotations"]["readOnlyHint"] is True
 
-        def call(query):
-            return rpc("tools/call", {"name": tools[0]["name"], "arguments": {"query": query}}, key).json()["result"]
+        def call(query, bearer=key):
+            return rpc("tools/call", {"name": tools[0]["name"], "arguments": {"query": query}}, bearer).json()["result"]
 
         for body in (
             {"intent": "country_comparison", "countries": ["SE", "DK"]},
@@ -193,14 +197,40 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
             assert result["structuredContent"] == existing
         assert call({"intent": "model_trend", "countries": ["SE"]})["isError"] is True
         assert call({"intent": "country_comparison", "countries": ["SE", "DK"], "powertrain": "混动"})["isError"] is True
-        account.role = "viewer"
-        assert call(body)["isError"] is True
-        account.role = "admin"
+        viewer_key = token(sub="linked-viewer", ojeur_user_id=str(account.id))
+        for role in ("viewer", "editor", "order_filler"):
+            viewer.role = role
+            assert call(body, viewer_key)["structuredContent"] == existing
+            assert db.get.call_args.args[1] == viewer.id
+        viewer.role = "unknown"
+        assert call(body, viewer_key)["isError"] is True
+        assert not call(body).get("isError")
         account.is_active = False
         assert call(body)["isError"] is True
         account.is_active = True
         account.id = uuid4()
         assert call(body)["isError"] is True
+
+
+def test_ojeur_mcp_release_requires_matching_resource(monkeypatch) -> None:
+    pytest.importorskip("mcp")
+    from uuid import uuid4
+
+    from app import ojeur_mcp
+
+    monkeypatch.setenv("OJEUR_MCP_ISSUER", "https://login.example.test/")
+    monkeypatch.setenv("OJEUR_MCP_JWKS_URL", "https://login.example.test/jwks")
+    monkeypatch.setenv("OJEUR_MCP_CLIENT_ID", "test-client")
+    monkeypatch.setenv("OJEUR_MCP_ACCOUNT_LINKS", f'{{"linked-identity":"{uuid4()}"}}')
+    monkeypatch.setenv("APP_RELEASE_ROLE", "active")
+    monkeypatch.setenv("OJEUR_MCP_RESOURCE_URL", "https://candidate.ojeur.cloud/mcp")
+    with pytest.raises(ValueError, match="release environment"):
+        ojeur_mcp.create_release_server()
+    monkeypatch.setenv("OJEUR_MCP_RESOURCE_URL", "https://www.ojeur.cloud/mcp")
+    assert ojeur_mcp.create_release_server() is not None
+    monkeypatch.delenv("APP_RELEASE_ROLE")
+    with pytest.raises(ValueError, match="release environment"):
+        ojeur_mcp.create_release_server()
 
 
 def test_assistant_query_rejects_mixed_snapshot_and_arbitrary_fields(assistant_warehouse, monkeypatch) -> None:
