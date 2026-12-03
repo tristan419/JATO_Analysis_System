@@ -117,6 +117,158 @@ def test_assistant_query_requires_admin(client: TestClient) -> None:
     assert client.post(path, json=body).status_code == 403
 
 
+def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_warehouse, monkeypatch) -> None:
+    pytest.importorskip("mcp")  # Install requirements-mcp.txt for this pilot check.
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from uuid import uuid4
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from app import ojeur_mcp
+
+    issuer, resource = "https://login.example.test/", "https://ojeur.example.test/mcp"
+    account = SimpleNamespace(id=uuid4(), username="test-admin", role="admin", is_active=True)
+    viewer = SimpleNamespace(id=uuid4(), username="test-viewer", role="viewer", is_active=True)
+    links = {"linked-identity": str(account.id), "linked-viewer": str(viewer.id)}
+    config = (issuer, issuer + "jwks", resource, "test-client")
+    with pytest.raises(ValueError):
+        ojeur_mcp.create_server(*config, {})
+    with pytest.raises(ValueError):
+        ojeur_mcp.create_server(*config, {"linked-identity": ""})
+    with pytest.raises(ValueError):
+        ojeur_mcp.create_server(*config, {**links, "another-admin": str(account.id)})
+    server = ojeur_mcp.create_server(*config, links)
+    db = MagicMock()
+    db.__enter__.return_value = db
+    db.get.side_effect = lambda _model, target: next((user for user in (account, viewer) if user.id == target), None)
+    monkeypatch.setattr(ojeur_mcp, "get_session_factory", lambda: lambda: db)
+    signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(jwt.PyJWKClient, "get_signing_key_from_jwt",
+                        lambda *_: SimpleNamespace(key=signer.public_key()))
+
+    def token(**overrides):
+        return jwt.encode({"iss": issuer, "aud": resource, "sub": "linked-identity",
+                           "client_id": "test-client",
+                           "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+                           "scope": ojeur_mcp.SCOPE, **overrides}, signer, algorithm="RS256")
+
+    with TestClient(server.streamable_http_app(), base_url="http://127.0.0.1:8765") as mcp:
+        accept = {"Accept": "application/json, text/event-stream"}
+        route = "/mcp"
+
+        def rpc(method, params=None, key=None):
+            auth = {"Authorization": f"Bearer {key}"} if key else {}
+            return mcp.post(route, headers={**accept, **auth}, json={
+                "jsonrpc": "2.0", "id": 1, "method": method, "params": params or {},
+            })
+
+        assert mcp.get("/.well-known/oauth-protected-resource/mcp").json()["resource"] == resource
+        rejected = rpc("tools/list")
+        assert rejected.status_code == 401
+        assert f'{resource.removesuffix("/mcp")}/.well-known/oauth-protected-resource/mcp' in rejected.headers["WWW-Authenticate"]
+        assert rpc("tools/list", key="not-an-oauth-token").status_code == 401
+        assert rpc("tools/list", key=token(aud="https://wrong.example/mcp")).status_code == 401
+        assert rpc("tools/list", key=token(iss="https://wrong.example/")).status_code == 401
+        assert rpc("tools/list", key=token(client_id="wrong-client")).status_code == 401
+        assert rpc("tools/list", key=token(sub="different-admin", ojeur_user_id=str(account.id))).status_code == 401
+        assert rpc("tools/list", key=token(exp=0)).status_code == 401
+        assert rpc("tools/list", key=token(scope="other")).status_code == 403
+        key = token()
+        assert rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
+                                 "clientInfo": {"name": "test", "version": "1"}}, key).status_code == 200
+        tools = rpc("tools/list", key=key).json()["result"]["tools"]
+        assert [tool["name"] for tool in tools] == ["query_ojeur_market_data"]
+        assert tools[0]["annotations"]["readOnlyHint"] is True
+
+        def call(query, bearer=key):
+            return rpc("tools/call", {"name": tools[0]["name"], "arguments": {"query": query}}, bearer).json()["result"]
+
+        for body in (
+            {"intent": "country_comparison", "countries": ["SE", "DK"]},
+            {"intent": "model_trend", "countries": ["SE"], "model": "Model Y"},
+            {"intent": "existing_chart", "countries": ["SE"], "chart": "powertrain_mix"},
+        ):
+            existing = assistant_warehouse.post("/v1/analysis/assistant-query", json=body).json()
+            result = call(body)
+            assert not result.get("isError"), result
+            assert result["structuredContent"] == existing
+        assert call({"intent": "model_trend", "countries": ["SE"]})["isError"] is True
+        assert call({"intent": "country_comparison", "countries": ["SE", "DK"], "powertrain": "混动"})["isError"] is True
+        viewer_key = token(sub="linked-viewer", ojeur_user_id=str(account.id))
+        for role in ("viewer", "editor", "order_filler"):
+            viewer.role = role
+            assert call(body, viewer_key)["structuredContent"] == existing
+            assert db.get.call_args.args[1] == viewer.id
+        viewer.role = "unknown"
+        assert call(body, viewer_key)["isError"] is True
+        assert not call(body).get("isError")
+        account.is_active = False
+        assert call(body)["isError"] is True
+        account.is_active = True
+        account.id = uuid4()
+        assert call(body)["isError"] is True
+
+
+def test_ojeur_mcp_release_requires_matching_resource(monkeypatch) -> None:
+    pytest.importorskip("mcp")
+    from uuid import uuid4
+
+    from app import ojeur_mcp
+
+    monkeypatch.setenv("OJEUR_MCP_ISSUER", "https://login.example.test/")
+    monkeypatch.setenv("OJEUR_MCP_JWKS_URL", "https://login.example.test/jwks")
+    monkeypatch.setenv("OJEUR_MCP_CLIENT_ID", "test-client")
+    monkeypatch.setenv("OJEUR_MCP_ACCOUNT_LINKS", f'{{"linked-identity":"{uuid4()}"}}')
+    monkeypatch.setenv("APP_RELEASE_ROLE", "active")
+    monkeypatch.setenv("OJEUR_MCP_RESOURCE_URL", "https://candidate.ojeur.cloud/mcp")
+    with pytest.raises(ValueError, match="release environment"):
+        ojeur_mcp.create_release_server()
+    monkeypatch.setenv("OJEUR_MCP_RESOURCE_URL", "https://www.ojeur.cloud/mcp")
+    assert ojeur_mcp.create_release_server() is not None
+    monkeypatch.delenv("APP_RELEASE_ROLE")
+    with pytest.raises(ValueError, match="release environment"):
+        ojeur_mcp.create_release_server()
+
+
+@pytest.mark.parametrize(("role", "enabled"), [("active", True), ("active", False), ("candidate", True)])
+def test_main_mounts_mcp_only_for_opted_in_active(role, enabled, monkeypatch) -> None:
+    from importlib.util import find_spec, module_from_spec, spec_from_file_location
+    from uuid import uuid4
+
+    from app.core import config, startup_validation
+
+    monkeypatch.setattr(config, "AUTH_REQUIRED", True)
+    monkeypatch.setattr(startup_validation, "run_startup_validation", lambda: None)
+    monkeypatch.setenv("APP_RELEASE_ROLE", role)
+    monkeypatch.setenv("OJEUR_MCP_ENABLE_ACTIVE", str(enabled).lower())
+    monkeypatch.setenv("OJEUR_MCP_ISSUER", "https://login.example.test/")
+    monkeypatch.setenv("OJEUR_MCP_JWKS_URL", "https://login.example.test/jwks")
+    monkeypatch.setenv("OJEUR_MCP_CLIENT_ID", "test-client")
+    monkeypatch.setenv("OJEUR_MCP_RESOURCE_URL", "https://www.ojeur.cloud/mcp")
+    monkeypatch.setenv("OJEUR_MCP_ACCOUNT_LINKS", f'{{"linked-identity":"{uuid4()}"}}')
+    spec = spec_from_file_location("mcp_main_contract", find_spec("app.main").origin)
+    main = module_from_spec(spec)
+    spec.loader.exec_module(main)
+
+    with TestClient(main.app, base_url="https://www.ojeur.cloud") as transport:
+        metadata_path = "/.well-known/oauth-protected-resource/mcp"
+        discovery = transport.get(metadata_path)
+        rejection = transport.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        assert rejection.status_code == 401
+        if role == "active" and enabled:
+            assert discovery.json()["resource"] == "https://www.ojeur.cloud/mcp"
+            assert metadata_path in rejection.headers["WWW-Authenticate"]
+        else:
+            assert discovery.status_code == 401
+            assert rejection.headers["WWW-Authenticate"] == "Bearer"
+        assert transport.get("/healthz").status_code == 200
+        assert transport.post("/v1/analysis/assistant-query", json={}).status_code == 401
+        assert transport.get("/mcp/unrelated").status_code == 401
+
+
 def test_assistant_query_rejects_mixed_snapshot_and_arbitrary_fields(assistant_warehouse, monkeypatch) -> None:
     path = "/v1/analysis/assistant-query"
     body = {"intent": "country_comparison", "countries": ["SE", "DK"]}

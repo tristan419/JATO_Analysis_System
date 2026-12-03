@@ -196,7 +196,7 @@ PY
 }
 
 migrate_certbot_site_candidate() {
-  python3 - "$TARGET_CONF" "$SITE_CANDIDATE" <<'PY'
+  python3 - "$TARGET_CONF" "$SITE_CANDIDATE" "$NGINX_TEMPLATE" <<'PY'
 from __future__ import annotations
 
 import re
@@ -312,6 +312,15 @@ def add_monthly_deployment_gate(block: str) -> str:
     return block[: api_match.start()] + gate + block[api_match.start() :]
 
 
+mcp_location = r"location ~ ^/(mcp|\.well-known/oauth-protected-resource/mcp)$"
+mcp_pattern = r"(?m)^[ \t]*" + re.escape(mcp_location) + r"[ \t]*\{"
+template = Path(sys.argv[3]).read_text(encoding="utf-8")
+mcp_spans = named_block_spans(template, mcp_pattern)
+if len(mcp_spans) != 1:
+    raise SystemExit("[ERROR] Nginx template must provide one exact Ojeur MCP location")
+mcp_start, mcp_end = mcp_spans[0]
+
+
 server_spans = named_block_spans(text, r"(?m)^[ \t]*server[ \t]*\{")
 parts: list[str] = []
 cursor = 0
@@ -331,6 +340,8 @@ for start, end in server_spans:
         )
         next_block = add_ready_location(next_block)
         next_block = add_monthly_deployment_gate(next_block)
+        if not named_block_spans(next_block, mcp_pattern):
+            next_block = next_block[:-1] + "\n" + template[mcp_start:mcp_end] + "\n}"
     parts.append(next_block)
     cursor = end
 parts.append(text[cursor:])

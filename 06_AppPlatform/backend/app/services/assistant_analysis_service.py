@@ -5,6 +5,8 @@ import json
 
 from fastapi import HTTPException
 
+from app.api.schemas import AssistantAnalysisRequest
+from app.core.security import ROLE_LEVEL, UserContext, is_admin
 from app.copilot_governance.semantic_layer import resolve_powertrain_filter
 from app.infra.parquet_repository import current_dataset_token
 from app.services import query_service as query
@@ -44,6 +46,17 @@ def _field(field: str, candidates: list[str], columns: list[str]) -> str:
     if column is None:
         raise _invalid("field_unavailable", field)
     return column
+
+
+def run_assistant_analysis(
+    payload: AssistantAnalysisRequest, user: UserContext, *, dashboard_reader: bool = False,
+) -> dict:
+    if dashboard_reader:
+        if user.role not in ROLE_LEVEL:
+            raise HTTPException(403, detail="The linked Ojeur account cannot read Dashboard analytics")
+    elif not is_admin(user.role):
+        raise HTTPException(403, detail="Assistant analytics pilot requires an administrator")
+    return query_assistant_analysis(**payload.model_dump(), cache_scope=user.role)
 
 
 def query_assistant_analysis(

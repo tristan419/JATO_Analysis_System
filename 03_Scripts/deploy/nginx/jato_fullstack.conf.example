@@ -61,6 +61,15 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
+    location ~ ^/(mcp|\.well-known/oauth-protected-resource/mcp)$ {
+        proxy_pass http://jato_fullstack_api;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        add_header Cache-Control "no-store" always;
+    }
+
     location ^~ /v1/ {
         proxy_pass http://jato_fullstack_api;
         proxy_http_version 1.1;
