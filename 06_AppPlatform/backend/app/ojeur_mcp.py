@@ -1,7 +1,9 @@
 """Optional Ojeur MCP resource server. It does not issue credentials."""
 
+import base64
 import json
 import os
+from typing import Annotated
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -14,17 +16,44 @@ from mcp.server.auth.settings import AuthSettings
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.types import ToolAnnotations
+from mcp.types import BlobResourceContents, CallToolResult, EmbeddedResource, ToolAnnotations
+from pydantic import Field
 
+from app.api.market_query_schemas import MarketExport, MarketFilters, MarketQuery, Name
 from app.api.schemas import AssistantAnalysisRequest
-from app.core.security import UserContext
+from app.core.security import UserContext, is_admin
 from app.db.models import User
 from app.db.session import get_session_factory
 from app.services.assistant_analysis_service import run_assistant_analysis
+from app.services import market_query_service as market
+from app.services.market_query_export import export_market_query
 
 SCOPE = "analysis:assistant:read"
 MCP_HTTP_PATH = "/mcp"
 MCP_METADATA_PATH = f"/.well-known/oauth-protected-resource{MCP_HTTP_PATH}"
+READ_TOOL = {
+    "annotations": ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
+    "meta": {"securitySchemes": [{"type": "oauth2", "scopes": [SCOPE]}]},
+    "structured_output": True,
+}
+
+
+def _linked_account() -> UserContext:
+    token = get_access_token()
+    if not token or not token.subject or SCOPE not in token.scopes:
+        raise ToolError("Connect your Ojeur account to query market data.")
+    with get_session_factory()() as db:
+        account = db.get(User, UUID(token.subject))
+        if not account or not account.is_active:
+            raise ToolError("The linked Ojeur account is unavailable.")
+        return UserContext(role=account.role, name=account.username)
+
+
+def _run(func, *args, **kwargs):
+    try:
+        return func(*args, **kwargs)
+    except HTTPException as exc:
+        raise ToolError(json.dumps(exc.detail, ensure_ascii=False)) from None
 
 
 class OjeurTokenVerifier:
@@ -67,6 +96,8 @@ class OjeurTokenVerifier:
 def create_server(
     issuer: str, jwks_url: str, resource: str, client_id: str,
     account_links: dict[str, str],
+    *,
+    enable_v2: bool = False,
 ) -> FastMCP:
     resource_url = urlsplit(resource)
     if (
@@ -98,30 +129,90 @@ def create_server(
         auth=auth,
     )
 
-    @server.tool(
-        annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False),
-        meta={"securitySchemes": [{"type": "oauth2", "scopes": [SCOPE]}]},
-        structured_output=True,
-    )
+    @server.tool(**READ_TOOL)
     def query_ojeur_market_data(query: AssistantAnalysisRequest) -> dict[str, object]:
         """Read Ojeur registration totals: compare 2–5 countries, trend a model,
         or retrieve the existing powertrain mix chart. Query once per question.
         Use the returned figures and effective filters; missing data is not zero.
         """
-        token = get_access_token()
-        if not token or not token.subject or SCOPE not in token.scopes:
-            raise ToolError("Connect your Ojeur account to query market data.")
-        with get_session_factory()() as db:
-            account = db.get(User, UUID(token.subject))
-            if not account or not account.is_active:
-                raise ToolError("The linked Ojeur account is unavailable.")
-            user = UserContext(role=account.role, name=account.username)
-        try:
-            return run_assistant_analysis(query, user, dashboard_reader=True)
-        except HTTPException as exc:
-            raise ToolError(json.dumps(exc.detail, ensure_ascii=False)) from None
+        return _run(run_assistant_analysis, query, _linked_account(), dashboard_reader=True)
 
+    if enable_v2:
+        _register_v2(server)
     return server
+
+
+def _register_v2(server: FastMCP) -> None:
+    def read(func, *args):
+        if not is_admin(_linked_account().role):
+            raise ToolError("Market Query V2 is limited to administrators during the pilot.")
+        return _run(func, *args)
+
+    @server.tool(**READ_TOOL)
+    def list_datasets() -> dict[str, object]:
+        """Discover authorized published datasets. Start here if the dataset is unknown."""
+        return read(market.list_datasets)
+
+    @server.tool(**READ_TOOL)
+    def list_countries(dataset: Name = market.DATASET) -> dict[str, object]:
+        """Read actual markets and observed months, including reported zero months."""
+        return read(market.list_countries, dataset)
+
+    @server.tool(**READ_TOOL)
+    def describe_schema(dataset: Name = market.DATASET) -> dict[str, object]:
+        """Discover valid field IDs, types, metrics and existing chart IDs. Do not guess fields."""
+        return read(market.describe_schema, dataset)
+
+    @server.tool(**READ_TOOL)
+    def get_field_values(
+        field: Name, dataset: Name = market.DATASET, filters: MarketFilters | None = None,
+        search: Annotated[str, Field(max_length=200)] = "",
+        limit: Annotated[int, Field(ge=1, le=200)] = 50,
+        offset: Annotated[int, Field(ge=0, le=100_000)] = 0,
+    ) -> dict[str, object]:
+        """Find actual field values under current filters. Reuse returned values in query_data."""
+        return read(market.get_field_values, dataset, field, filters or MarketFilters(), search, limit, offset)
+
+    @server.tool(**READ_TOOL)
+    def query_data(query: MarketQuery) -> dict[str, object]:
+        """Read registrations, rankings or market shares grouped by actual fields. Null countries means all markets.
+        Use columns instead of group_by for raw vehicle configuration rows. Pass datasetVersion as
+        dataset_version and nextOffset as offset to continue the same result. Null is unknown, not zero.
+        """
+        return read(market.market_query, query)
+
+    @server.tool(**READ_TOOL)
+    def compare_data(query: MarketQuery) -> dict[str, object]:
+        """Compare markets, models or time periods. Set comparisons to MoM, YoY, YTD or R12 as needed.
+        Monthly comparison rows need complete source windows; unavailable comparisons return null.
+        """
+        return read(market.market_query, query)
+
+    @server.tool(**READ_TOOL)
+    def get_chart_data(
+        group: Name, chart: Name, dataset: Name = market.DATASET, filters: MarketFilters | None = None,
+        limit: Annotated[int, Field(ge=1, le=100)] = 20,
+    ) -> dict[str, object]:
+        """Run an existing Dashboard chart using its exact group and chart IDs from describe_schema."""
+        return read(market.get_chart_data, dataset, group, chart, filters or MarketFilters(), limit)
+
+    @server.tool(**READ_TOOL)
+    def export_data(request: MarketExport) -> CallToolResult:
+        """Export an authorized query to CSV, JSON or XLSX. Use the same query and dataset version.
+        Large files must use the authenticated POST /v1/analysis/market-query/export endpoint.
+        """
+        content, metadata = read(export_market_query, request)
+        if len(content) > 750_000:
+            raise ToolError("Export too large for MCP. Use the authenticated export endpoint or narrow the query.")
+        return CallToolResult(
+            structuredContent=metadata,
+            content=[EmbeddedResource(
+                type="resource", resource=BlobResourceContents(
+                    uri=f"ojeur://exports/{metadata['filename']}", mimeType=metadata["mimeType"],
+                    blob=base64.b64encode(content).decode("ascii"),
+                ),
+            )],
+        )
 
 
 def create_release_server() -> FastMCP:
@@ -134,4 +225,5 @@ def create_release_server() -> FastMCP:
     return create_server(
         os.environ["OJEUR_MCP_ISSUER"], os.environ["OJEUR_MCP_JWKS_URL"], resource,
         os.environ["OJEUR_MCP_CLIENT_ID"], json.loads(os.environ["OJEUR_MCP_ACCOUNT_LINKS"]),
+        enable_v2=os.environ.get("OJEUR_MCP_ENABLE_V2") == "true",
     )

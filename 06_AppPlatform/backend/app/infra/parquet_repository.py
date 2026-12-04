@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pandas as pd
+import pyarrow as pa
 import pyarrow.dataset as ds
 import pyarrow.compute as pc
 
@@ -333,6 +334,43 @@ def _build_filter_expression(
     return expr
 
 
+def list_schema() -> pa.Schema:
+    """Types from the same published snapshot used by the Dashboard."""
+    return _open_dataset().schema
+
+
+def projected_batches(columns: list[str]):
+    """Stream a projection of the published dataset for coverage metadata."""
+    return _open_dataset().to_batches(columns=columns, batch_size=16_384)
+
+
+def read_projected_frame(
+    columns: list[str],
+    values: dict[str, list],
+    ranges: dict[str, tuple[object, object]],
+    limit: int,
+) -> pd.DataFrame:
+    """Read a bounded projection with typed filters; no caller-provided SQL or paths."""
+    dataset = _open_dataset()
+    predicates = []
+    for column, choices in values.items():
+        field = ds.field(column)
+        non_null = [choice for choice in choices if choice is not None]
+        match = field.is_null() if not non_null else field.isin(
+            pa.array(non_null, type=dataset.schema.field(column).type)
+        )
+        predicates.append(match | field.is_null() if non_null and None in choices else match)
+    for column, (lower, upper) in ranges.items():
+        if lower is not None:
+            predicates.append(ds.field(column) >= lower)
+        if upper is not None:
+            predicates.append(ds.field(column) <= upper)
+    expression = None
+    for predicate in predicates:
+        expression = predicate if expression is None else expression & predicate
+    return _scan_frame(dataset, columns, expression, limit)
+
+
 def list_columns() -> list[str]:
     global _columns_cache
     now = time.monotonic()
@@ -444,10 +482,19 @@ def load_slice(
     limit: int | None = MAX_RAW_ROWS,
     offset: int = 0,
 ) -> pd.DataFrame:
-    dataset = _open_dataset()
+    return _scan_frame(_open_dataset(), columns, _build_filter_expression(filters), limit, offset)
+
+
+def _scan_frame(
+    dataset: ds.Dataset,
+    columns: list[str] | None,
+    expression: ds.Expression | None,
+    limit: int | None,
+    offset: int = 0,
+) -> pd.DataFrame:
     scanner = dataset.scanner(
         columns=columns,
-        filter=_build_filter_expression(filters),
+        filter=expression,
     )
     if limit is None:
         table = scanner.to_table()
