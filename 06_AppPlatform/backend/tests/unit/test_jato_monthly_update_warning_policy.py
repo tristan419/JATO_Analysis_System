@@ -74,8 +74,33 @@ def test_final_confirmation_does_not_approve_a_new_unseen_candidate(review_state
     assert not saved.get("reviewApproval") and not saved.get("pendingOperation")
 
 
+def test_sc004_is_display_only_and_requires_no_acknowledgment(review_state):
+    state, review = review_state
+    review["reviewFindings"] = [{"ruleId": "SC004", "severity": "info", "target": "奥地利"}]
+    queued = service.publish_jato_monthly_update_job(
+        job_id=state["jobId"], triggered_by="admin",
+        expected_candidate_fingerprint="b" * 64, accepted_warning_rules=[],
+    )
+    assert queued["pendingOperation"]["status"] == "queued"
+    assert service._load_job_state(state["jobId"])["reviewApproval"]["acceptedWarnings"] == []
+
+
+def test_only_old_sc004_blocker_bundles_need_review_refresh():
+    version = service.CANDIDATE_ARTIFACT_STAT_SIGNATURE_VERSION
+    bundle = {
+        "reviewBundleSchemaVersion": service.REVIEW_BUNDLE_SCHEMA_VERSION,
+        "candidateArtifactStatSignatureVersion": version,
+        "candidateArtifactStatSignature": f"v{version}:" + "b" * 64,
+    }
+    assert service._review_bundle_contract_error(bundle) is None
+    bundle["reviewFindings"] = [{"ruleId": "SC004", "severity": "info"}]
+    assert service._review_bundle_contract_error(bundle) is None
+    bundle["reviewFindings"][0]["severity"] = "blocker"
+    assert service._review_bundle_contract_error(bundle) == "legacy_sc004_blocker"
+
+
 @pytest.mark.parametrize("rule", [
-    "SC001", "SC002", "SC003", "SC004", "SC005", "SC007", "SC009", "SC011",
+    "SC001", "SC002", "SC003", "SC005", "SC007", "SC009", "SC011",
     "R002", "R003", "R004", "R005",
 ])
 def test_warning_acceptance_cannot_bypass_blockers(review_state, rule):
@@ -135,7 +160,7 @@ def test_same_month_streaming_merge_preserves_missing_months(tmp_path, decision,
     assert pd.read_parquet(active_path)["2026 Sep"].sum() == 10
 
 
-def test_optional_warning_survives_raw_review_merge_and_complete_review(tmp_path, monkeypatch):
+def test_source_findings_survive_raw_review_merge_and_complete_review(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "PROJECT_ROOT", tmp_path)
     processed = tmp_path / "04_Processed_data"
     processed.mkdir()
@@ -143,23 +168,30 @@ def test_optional_warning_survives_raw_review_merge_and_complete_review(tmp_path
     raw_path, merged_path = processed / "raw.parquet", processed / "merged.parquet"
     base = {"Country": "Denmark", "Make": "BRAND", "Model": "MODEL", "Version name": "VERSION"}
     pd.DataFrame([{**base, "Maximum power hp/PS": 150, "2026 Aug": 10}]).to_parquet(active_path, index=False)
-    pd.DataFrame([{**base, "2026 Aug": 10, "2026 Sep": 12}]).to_parquet(raw_path, index=False)
+    pd.DataFrame([
+        {**base, "2026 Aug": 10, "2026 Sep": 12},
+        {**base, "2026 Aug": 0, "2026 Sep": 0},
+    ]).to_parquet(raw_path, index=False)
     payload = {
         "jobId": "jato-optional-roundtrip", "country": "Denmark",
         "artifacts": {"candidateScope": "target_country_partition_only", "stagingOutputPath": str(raw_path)},
     }
     raw = service._build_single_country_review(payload, candidate_fingerprint="a" * 64)
-    warnings = [item for item in raw["reviewFindings"] if item["ruleId"] == "SC014"]
-    assert len(warnings) == 1 and warnings[0]["severity"] == "review"
+    source_rules = {"SC004", "SC014"}
+    warnings = [item for item in raw["reviewFindings"] if item["ruleId"] in source_rules]
+    assert {(item["ruleId"], item["severity"]) for item in warnings} == {
+        ("SC004", "info"), ("SC014", "review"),
+    }
     service._smart_merge_parquet_streaming(
         active_path=active_path, candidate_path=raw_path, output_path=merged_path, regressed_countries=[],
+        historical_reclassification_decisions={"Denmark": "keep_active"},
     )
     payload["artifacts"] = {
         "candidateScope": "full_smart_merge", "stagingOutputPath": str(merged_path),
         "sourceReviewWarnings": warnings,
     }
     complete = service._build_single_country_review(payload, candidate_fingerprint="b" * 64)
-    assert [item for item in complete["reviewFindings"] if item["ruleId"] == "SC014"] == warnings
+    assert [item for item in complete["reviewFindings"] if item["ruleId"] in source_rules] == warnings
     assert pd.read_parquet(merged_path)["2026 Sep"].sum() == 12
     assert pd.read_parquet(merged_path)["Maximum power hp/PS"].dropna().eq(150).all()
 

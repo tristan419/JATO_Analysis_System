@@ -1974,7 +1974,7 @@ def test_keep_active_history_slices_months_without_accumulation() -> None:
     )
 
 
-def test_keep_active_rejects_normalized_duplicates_before_sum() -> None:
+def test_keep_active_retains_normalized_candidate_collisions_separately() -> None:
     active = pd.DataFrame(
         [
             {
@@ -2007,18 +2007,20 @@ def test_keep_active_rejects_normalized_duplicates_before_sum() -> None:
         ]
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    merged, summary = (
         jato_monthly_update_service._keep_active_history_country_frame(
             active_frame=active,
             candidate_frame=candidate,
         )
+    )
 
-    assert exc_info.value.detail["blockerType"] == "duplicate_configurations"
-    assert exc_info.value.detail["source"] == "candidate_future"
-    assert exc_info.value.detail["duplicateRows"] == 2
+    assert summary["monthBoundaryCheck"] == "pass"
+    assert merged[["2026 Jan", "2026 Feb"]].values.tolist() == [
+        [10, 0], [0, 5], [0, 7],
+    ]
 
 
-def test_keep_active_rejects_duplicate_active_source() -> None:
+def test_keep_active_retains_colliding_active_history_without_pairing() -> None:
     active = pd.DataFrame(
         [
             {
@@ -2043,21 +2045,24 @@ def test_keep_active_rejects_duplicate_active_source() -> None:
                 "国家": "捷克",
                 "Make": "BRAND",
                 "Model": "MODEL",
-                "Version name": "New",
+                "Version name": "Old",
                 "2026 Jan": 10,
                 "2026 Feb": 12,
             }
         ]
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    merged, summary = (
         jato_monthly_update_service._keep_active_history_country_frame(
             active_frame=active,
             candidate_frame=candidate,
         )
+    )
 
-    assert exc_info.value.detail["source"] == "active"
-    assert exc_info.value.detail["duplicateGroupCount"] == 1
+    assert summary["monthBoundaryCheck"] == "pass"
+    assert merged[["2026 Jan", "2026 Feb"]].values.tolist() == [
+        [6, 0], [4, 0], [0, 12],
+    ]
 
 
 def test_historical_reclassification_resolution_rejects_other_blockers(

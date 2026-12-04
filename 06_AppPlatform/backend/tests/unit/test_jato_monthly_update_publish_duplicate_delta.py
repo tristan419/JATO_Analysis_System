@@ -262,7 +262,7 @@ def test_untouched_raw_label_case_or_whitespace_change_is_blocked(
     )
 
 
-def test_target_country_duplicate_stays_blocked_even_if_active_had_it(
+def test_target_country_collision_is_advisory_even_if_active_had_it(
     tmp_path: Path,
 ) -> None:
     rows = [
@@ -280,7 +280,9 @@ def test_target_country_duplicate_stays_blocked_even_if_active_had_it(
     )
 
     assert result["inherited"] == []
-    assert result["blocking"][0]["duplicateStatus"] == (
+    assert result["blocking"] == []
+    assert result["guard"]["status"] == "pass"
+    assert result["warnings"][0]["duplicateStatus"] == (
         "target_country_duplicate"
     )
 
@@ -313,10 +315,11 @@ def test_target_normalized_duplicate_cannot_hide_with_case_or_whitespace(
     )
 
     assert result["inherited"] == []
-    blocker = result["blocking"][0]
-    assert blocker["country"] == "Germany"
-    assert blocker["duplicateRows"] == 2
-    assert blocker["duplicateStatus"] == "target_country_duplicate"
+    assert result["blocking"] == []
+    warning = result["warnings"][0]
+    assert warning["country"] == "Germany"
+    assert warning["duplicateRows"] == 2
+    assert warning["duplicateStatus"] == "target_country_duplicate"
 
 
 @pytest.mark.parametrize(
@@ -542,7 +545,7 @@ def test_candidate_only_non_null_column_blocks_untouched_country(
     "candidate_scope",
     ["full_archive", "full_smart_merge"],
 )
-def test_full_batch_duplicates_keep_the_absolute_zero_duplicate_gate(
+def test_full_batch_configuration_collisions_are_advisory(
     tmp_path: Path,
     candidate_scope: str,
 ) -> None:
@@ -566,8 +569,9 @@ def test_full_batch_duplicates_keep_the_absolute_zero_duplicate_gate(
     )
 
     assert result["inherited"] == []
-    assert result["blocking"][0]["duplicateStatus"] == "candidate_duplicate"
-    assert result["guard"]["policy"] == "full_candidate_zero_duplicates"
+    assert result["blocking"] == []
+    assert result["warnings"][0]["duplicateStatus"] == "candidate_duplicate"
+    assert result["guard"]["policy"] == "full_candidate_duplicate_warnings"
 
 
 def test_full_batch_smart_merge_without_duplicates_is_not_blocked(
@@ -595,7 +599,8 @@ def test_full_batch_smart_merge_without_duplicates_is_not_blocked(
 
     assert result["blocking"] == []
     assert result["inherited"] == []
+    assert result["warnings"] == []
     assert result["guard"] == {
         "status": "not_applicable",
-        "policy": "full_candidate_zero_duplicates",
+        "policy": "full_candidate_duplicate_warnings",
     }

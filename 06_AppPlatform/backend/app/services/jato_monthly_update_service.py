@@ -1540,6 +1540,13 @@ def _review_bundle_contract_error(
         or schema_version != REVIEW_BUNDLE_SCHEMA_VERSION
     ):
         return "legacy_review_bundle_schema"
+    findings = review_bundle.get("reviewFindings")
+    if isinstance(findings, list) and any(
+        finding.get("ruleId") == "SC004" and finding.get("severity") == "blocker"
+        for finding in findings
+        if isinstance(finding, dict)
+    ):
+        return "legacy_sc004_blocker"
     signature_metadata_version = review_bundle.get(
         "candidateArtifactStatSignatureVersion"
     )
@@ -4575,7 +4582,7 @@ def _publish_duplicate_configuration_assessment(
     candidate_parquet_path: Path,
     refresh_report_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Separate new duplicates from unchanged active legacy duplicates."""
+    """Report target configuration collisions; enforce untouched country integrity."""
     candidate_duplicates = _find_candidate_duplicate_configurations(
         candidate_parquet_path
     )
@@ -4592,14 +4599,15 @@ def _publish_duplicate_configuration_assessment(
     )
     if not scoped_smart_merge_claim:
         return {
-            "blocking": [
+            "blocking": [],
+            "warnings": [
                 {**entry, "duplicateStatus": "candidate_duplicate"}
                 for entry in candidate_duplicates
             ],
             "inherited": [],
             "guard": {
                 "status": "not_applicable",
-                "policy": "full_candidate_zero_duplicates",
+                "policy": "full_candidate_duplicate_warnings",
             },
         }
 
@@ -4641,11 +4649,8 @@ def _publish_duplicate_configuration_assessment(
                     "duplicateStatus": "duplicate_guard_scope_invalid",
                     "scopeErrors": scope_contract["errors"],
                 },
-                *[
-                    {**entry, "duplicateStatus": "candidate_duplicate"}
-                    for entry in candidate_duplicates
-                ],
             ],
+            "warnings": candidate_duplicates,
             "inherited": [],
             "guard": scope_contract,
         }
@@ -4676,7 +4681,7 @@ def _publish_duplicate_configuration_assessment(
         str(entry.get("country") or "").strip().casefold(): entry
         for entry in active_duplicates
     }
-    blocking = list(target_duplicates)
+    blocking: list[dict[str, Any]] = []
     inherited: list[dict[str, Any]] = []
     content_evidence: list[dict[str, Any]] = []
     stored_checks = scope_contract["storedUntouchedChecks"]
@@ -4791,6 +4796,7 @@ def _publish_duplicate_configuration_assessment(
     guard.pop("storedUntouchedChecks", None)
     return {
         "blocking": blocking,
+        "warnings": target_duplicates,
         "inherited": inherited,
         "guard": guard,
     }
@@ -8515,12 +8521,6 @@ def _build_single_country_review(
     if not month_columns:
         add_finding("blocker", "SC001", "candidate 缺少月份列。", {})
     findings.extend(_schema_contract_review_findings(country, schema_contract))
-    if artifacts.get("candidateScope") == "full_smart_merge":
-        findings.extend(
-            item for item in artifacts.get("sourceReviewWarnings", [])
-            if item.get("target") == country
-            and not any(current.get("ruleId") == item.get("ruleId") for current in findings)
-        )
     if schema_contract["missingDerivedYtd"]:
         add_finding("review", "SC013", "目标国家 candidate 缺少旧月份 YTD 派生列：" + "、".join(schema_contract["missingDerivedYtd"]) + "。", {
             "missingDerivedYtdColumns": schema_contract["missingDerivedYtd"],
@@ -8545,7 +8545,7 @@ def _build_single_country_review(
     if active_latest and candidate_latest and _time_sort_key(candidate_latest) < _time_sort_key(active_latest):
         add_finding("blocker", "SC003", "目标国家最新月份发生回退。", {"active": active_latest, "candidate": candidate_latest})
     if duplicate_count:
-        add_finding("blocker", "SC004", "目标国家 candidate 存在完全相同的配置指纹。", {
+        add_finding("info", "SC004", "发现相同的配置指纹；保留各条记录，不阻止发布。 / Matching configuration keys; rows retained.", {
             "duplicateRows": duplicate_count,
             "keyColumnCount": len(key_columns),
             "sampleMonths": month_columns[-6:],
@@ -8553,6 +8553,12 @@ def _build_single_country_review(
                 candidate_frame, duplicate_mask, month_columns,
             ),
         })
+    if artifacts.get("candidateScope") == "full_smart_merge":
+        findings.extend(
+            item for item in artifacts.get("sourceReviewWarnings", [])
+            if item.get("target") == country
+            and not any(current.get("ruleId") == item.get("ruleId") for current in findings)
+        )
     if negative_sales_count:
         add_finding("blocker", "SC005", "目标国家 candidate 存在负销量。", {"negativeSalesCells": negative_sales_count})
     if len(doubled_months) >= SALES_DOUBLING_MIN_MONTH_COUNT:
@@ -9077,7 +9083,7 @@ def get_jato_monthly_update_review(
                     blocker_type="review_bundle_stale",
                     reason=contract_error,
                     message=(
-                        "Review bundle 使用旧版或缺失的 schema / 候选签名；"
+                        "Review bundle 使用旧版规则或缺少有效 schema / 候选签名；"
                         "请在隔离 worker 中重建 Review。"
                     ),
                     cached_candidate_fingerprint=(
@@ -9279,7 +9285,7 @@ def get_jato_monthly_update_review(
     existing_warning_keys = {(item.get("ruleId"), item.get("target")) for item in findings}
     findings.extend(
         item for item in artifacts.get("sourceReviewWarnings", [])
-        if isinstance(item, dict) and item.get("ruleId") == "SC014"
+        if isinstance(item, dict) and item.get("ruleId") in {"SC004", "SC014"}
         and (item.get("ruleId"), item.get("target")) not in existing_warning_keys
     )
     if (
@@ -10882,53 +10888,33 @@ def _publish_jato_monthly_update_job_locked(
         candidate_parquet_path=source_paths["parquet"],
         refresh_report_path=source_paths["refreshReport"],
     )
-    duplicate_configurations = duplicate_assessment["blocking"]
+    partition_integrity_blockers = duplicate_assessment["blocking"]
+    configuration_warnings = duplicate_assessment.get("warnings", [])
     inherited_duplicate_configurations = duplicate_assessment["inherited"]
-    if duplicate_configurations:
-        platform_guard_failure = any(
-            entry.get("duplicateStatus")
-            in {
-                "duplicate_guard_scope_invalid",
-                "untouched_country_content_changed",
-                "untouched_country_duplicate_changed",
-            }
-            for entry in duplicate_configurations
-        )
-        rendered = "；".join(
-            (
-                f"{entry.get('country') or '范围证明'} "
-                f"({entry['duplicateRows']} 行/"
-                f"{entry['duplicateGroupCount']} 组)"
-            )
-            for entry in duplicate_configurations[:5]
-        )
+    if partition_integrity_blockers:
         raise HTTPException(
             status_code=409,
             detail={
                 "blockerType": "duplicate_configurations",
-                "message": (
-                    "candidate 存在完全相同的静态配置行，可能只在新月份"
-                    f"造成销量重复累加，拒绝 Publish：{rendered}。"
-                ),
+                "message": "未上传国家的完整内容或范围证明与 active 不一致，拒绝 Publish。",
                 "sourceFeedback": (
-                    (
-                        "未上传国家的完整内容或范围证明与 active 不一致；"
-                        "这不是本批源文件"
-                        "可修复的范围。请平台管理员检查 Smart Merge 与未触碰"
-                        "国家分区，禁止让洗数人员修改未上传国家。"
-                    )
-                    if platform_guard_failure
-                    else (
-                        "请洗数人员按全部非月份业务字段去除真正重复的配置行；"
-                        "价格、Registration type、动力、车身或版本不同的记录"
-                        "不能合并。请同时提供去重前后行数。"
-                    )
+                    "请平台管理员检查 Smart Merge 与未触碰国家分区，"
+                    "禁止让洗数人员修改未上传国家。"
                 ),
-                "countries": duplicate_configurations,
+                "countries": partition_integrity_blockers,
                 "duplicateConfigurationGuard": (
                     duplicate_assessment.get("guard")
                 ),
             },
+        )
+    if configuration_warnings:
+        rendered = "；".join(
+            f"{entry['country']} ({entry['duplicateRows']} 行/{entry['duplicateGroupCount']} 组)"
+            for entry in configuration_warnings
+        )
+        _append_log(
+            _job_log_path(job_id),
+            f"[{_utc_now().isoformat()}] Publish: SC004 配置指纹相同，保留各条记录：{rendered}。",
         )
     if inherited_duplicate_configurations:
         inherited_rendered = "；".join(
@@ -16896,9 +16882,9 @@ def _keep_active_history_country_frame(
 ) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Use active history and candidate afterwards, or preserve selected months.
 
-    Rows are combined only when every normalized static configuration field is
-    exactly equal. Explicit use_latest can preserve just the months absent from
-    the upload. Similar model/version labels are never guessed or merged.
+    Merge only unambiguous one-to-one static keys; keep colliding source rows
+    separate. Explicit use_latest can preserve just the months absent from
+    the upload.
     """
     active_latest = active_latest_month or _latest_month_from_frame(
         active_frame
@@ -16969,51 +16955,6 @@ def _keep_active_history_country_frame(
         candidate_future_sales.ne(0).any(axis=1)
     ].copy()
 
-    for source_name, source_frame in (
-        ("active", active),
-        ("candidate_future", candidate),
-    ):
-        source_keys = _normalized_static_key_frame(
-            source_frame,
-            key_columns,
-        )
-        duplicate_mask = source_keys.duplicated(keep=False)
-        if bool(duplicate_mask.any()):
-            duplicate_group_count = int(
-                source_keys.loc[duplicate_mask]
-                .drop_duplicates()
-                .shape[0]
-            )
-            country_column = _find_country_column(list(source_frame.columns))
-            country = (
-                str(source_frame[country_column].iloc[0]) if country_column else "unknown"
-            )
-            sample_months = historical_months if source_name == "active" else future_months
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "blockerType": "duplicate_configurations",
-                    "message": (
-                        f"keep_active 检测到 {source_name} 内部存在"
-                        "归一化后完全相同的静态配置；"
-                        "拒绝自动相加。"
-                    ),
-                    "source": source_name,
-                    "country": country,
-                    "duplicateRows": int(duplicate_mask.sum()),
-                    "duplicateGroupCount": duplicate_group_count,
-                    "keyColumnCount": len(key_columns),
-                    "sampleMonths": sample_months[-6:],
-                    "samples": _duplicate_configuration_samples(
-                        source_frame, duplicate_mask, sample_months,
-                    ),
-                    "sourceFeedback": _single_country_source_feedback(
-                        rule_id="SC004", country=country,
-                        metrics={"duplicateRows": int(duplicate_mask.sum())},
-                    ),
-                },
-            )
-
     if not future_months:
         return active.reset_index(drop=True), {
             "policy": "keep_active",
@@ -17046,10 +16987,21 @@ def _keep_active_history_country_frame(
         combined,
         key_columns,
     )
-    group_codes, _unique_keys = pd.factorize(
+    group_codes, unique_keys = pd.factorize(
         pd.MultiIndex.from_frame(normalized_keys),
         sort=False,
     )
+    duplicate_in_source = pd.concat([
+        normalized_keys.iloc[:len(active)].duplicated(keep=False),
+        normalized_keys.iloc[len(active):].duplicated(keep=False),
+    ]).to_numpy()
+    if duplicate_in_source.any():
+        # A duplicate in either source makes every row for that key ambiguous.
+        # Give each its own group instead of summing or pairing source records.
+        separate_rows = pd.Series(group_codes).isin(
+            group_codes[duplicate_in_source]
+        ).to_numpy().nonzero()[0]
+        group_codes[separate_rows] = len(unique_keys) + separate_rows
     grouped_static = combined.groupby(
         group_codes,
         sort=False,
@@ -17082,21 +17034,6 @@ def _keep_active_history_country_frame(
                     merged[included].apply(pd.to_numeric, errors="coerce")
                     .fillna(0).sum(axis=1)
                 )
-    merged_keys = _normalized_static_key_frame(merged, key_columns)
-    duplicate_rows = int(merged_keys.duplicated(keep=False).sum())
-    if duplicate_rows:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "blockerType": "duplicate_configurations",
-                "message": (
-                    "keep_active 仅允许完整静态键精确合并；"
-                    "结果仍有重复配置，拒绝继续。"
-                ),
-                "duplicateRows": duplicate_rows,
-            },
-        )
-
     merged_numeric = (
         merged[month_columns]
         .apply(pd.to_numeric, errors="coerce")
@@ -18934,8 +18871,9 @@ def _create_smart_merge_candidate_locked(
     historical_report = review.get("historicalReclassificationReport")
     artifacts["sourceReviewWarnings"] = [
         item for item in review.get("reviewFindings", [])
-        if isinstance(item, dict) and item.get("ruleId") == "SC014"
-        and item.get("severity") == "review"
+        if isinstance(item, dict)
+        and (item.get("ruleId"), item.get("severity"))
+        in {("SC004", "info"), ("SC014", "review")}
     ]
     resolution = _historical_reclassification_resolution(payload)
     if (
