@@ -28,8 +28,9 @@ implemented
 ### ChatGPT MCP pilot
 
 - One read-only tool, `query_ojeur_market_data`, uses the same request schema,
-  aggregate query and dataset version as the existing Ojeur endpoint. No raw
-  data export or additional warehouse. No web session or pasted API key.
+  aggregate query and dataset version as the existing Ojeur endpoint. This
+  V1 tool does not export raw data. No additional warehouse, web session, or
+  pasted API key.
 - ChatGPT account linking requires an OAuth issuer supporting S256 PKCE, MCP
   discovery, a ChatGPT client, and resource-bound tokens. The existing Ojeur
   Google sign-in is an OAuth client, not this issuer. Use an established
@@ -67,6 +68,55 @@ implemented
   `python -m pytest -q tests/integration/test_api_contracts.py tests/unit/test_security.py`
   with the backend requirements installed. The test uses a synthetic signed
   token and test dataset; it does not prove live OAuth enrollment or deployment.
+
+### Market Query V2
+
+- `list_datasets`, `list_countries`, `describe_schema` and
+  `get_field_values` discover the published JATO registrations snapshot.
+  Field IDs and types come from Parquet. Country/month coverage comes from
+  observed numeric cells; a true zero counts and a blank does not. Past
+  source-level zero imputation cannot be undone without source coverage data.
+  Country-specific fields can be grouped or filtered where they exist.
+- `query_data` and `compare_data` use the same service as
+  `POST /v1/analysis/market-query`. Null `filters.countries` means all
+  published markets. Use exact discovered field IDs under `fields` for typed
+  membership or `ranges` for inclusive numeric/date ranges. Select either
+  `group_by` with optional Month/Quarter/Year, or `columns` for paginated
+  raw configuration rows; there is no arbitrary SQL. Use `datasetVersion`
+  and `nextOffset` for a stable continuation, and retry on version conflict.
+- Registration volume is summed from monthly values, not configuration
+  counts or annual columns. Numeric field metrics are unweighted avg/min/max
+  of matching configurations with observed registrations data in the bucket.
+  Market share is a percentage within the selected markets and period
+  (split by country if grouped); other criteria do not narrow the denominator
+  unless explicitly listed in `share_base_filters`. Rank is by registrations
+  within each output period. MoM/YoY return percent change; YTD/R12 return
+  cumulative registrations; a missing window or zero comparison denominator
+  yields null. Comparisons use monthly rows (Month is added when no time
+  grouping was selected). A cross-market comparison requires the complete
+  window in every selected country so its market footprint cannot change.
+  Current-period and comparison-window coverage gaps are returned separately
+  even if the remaining markets have usable totals.
+- `get_chart_data` calls the existing Dashboard chart dispatcher with the
+  same group, chart and effective request. `export_data` runs the same query
+  without the page offset, creates CSV/JSON/XLSX, and returns a bounded MCP
+  file resource. Authenticated clients can download larger results through
+  `POST /v1/analysis/market-query/export` with `{query, format, max_rows}`.
+  Exports do not create public links or store files. The export fails rather
+  than truncating when rows/size exceed the limit. ChatGPT file rendering must
+  be verified in the personal plugin.
+- The V2 pilot is restricted to linked admins and exposes only the published
+  market dataset, not the database schema at large, protected fields, PI/FOB,
+  or files. Newly published months, countries, and fields in that snapshot
+  are picked up automatically. Independent data sources still need an
+  approved published dataset and modelled permissions; no cross-source joins
+  are enabled. No new dependencies or tables.
+- V1 and its permissions are unchanged. On Active, V2 tool registration is
+  opt-in via `OJEUR_MCP_ENABLE_V2=true` alongside the existing MCP flag,
+  after review and normal release approval. Candidate can validate the
+  authenticated site API against the sandbox; its public MCP stays disabled.
+  Refresh the plugin tool list after enabling V2 and verify the cross-market,
+  model-trend, and existing chart samples against the same Dashboard snapshot.
 
 ## Category
 backend · source: codex

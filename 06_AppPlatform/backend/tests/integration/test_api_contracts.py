@@ -117,7 +117,8 @@ def test_assistant_query_requires_admin(client: TestClient) -> None:
     assert client.post(path, json=body).status_code == 403
 
 
-def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_warehouse, monkeypatch) -> None:
+@pytest.mark.parametrize("enable_v2", [False, True])
+def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_warehouse, monkeypatch, enable_v2) -> None:
     pytest.importorskip("mcp")  # Install requirements-mcp.txt for this pilot check.
     from datetime import datetime, timedelta, timezone
     from types import SimpleNamespace
@@ -140,7 +141,7 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
         ojeur_mcp.create_server(*config, {"linked-identity": ""})
     with pytest.raises(ValueError):
         ojeur_mcp.create_server(*config, {**links, "another-admin": str(account.id)})
-    server = ojeur_mcp.create_server(*config, links)
+    server = ojeur_mcp.create_server(*config, links, enable_v2=enable_v2)
     db = MagicMock()
     db.__enter__.return_value = db
     db.get.side_effect = lambda _model, target: next((user for user in (account, viewer) if user.id == target), None)
@@ -180,11 +181,42 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
         assert rpc("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                                  "clientInfo": {"name": "test", "version": "1"}}, key).status_code == 200
         tools = rpc("tools/list", key=key).json()["result"]["tools"]
-        assert [tool["name"] for tool in tools] == ["query_ojeur_market_data"]
-        assert tools[0]["annotations"]["readOnlyHint"] is True
+        expected_tools = {"query_ojeur_market_data"}
+        if enable_v2:
+            expected_tools.update({"list_datasets", "list_countries", "describe_schema", "get_field_values",
+                                   "query_data", "compare_data", "get_chart_data", "export_data"})
+        assert {tool["name"] for tool in tools} == expected_tools
+        assert all(tool["annotations"]["readOnlyHint"] is True for tool in tools)
+
+        if enable_v2:
+            def v2(name, arguments=None, bearer=key):
+                return rpc("tools/call", {"name": name, "arguments": arguments or {}}, bearer).json()["result"]
+
+            date_range = {"start": "2026-08", "end": "2026-08"}
+            filters = {"countries": ["SE"], "time_range": date_range}
+            data_query = {"filters": filters, "group_by": ["Country", "Month"]}
+            assert v2("list_datasets")["structuredContent"]["datasets"][0]["id"] == "registrations"
+            assert len(v2("list_countries")["structuredContent"]["countries"]) == 2
+            assert "Month" in v2("describe_schema")["structuredContent"]["timeDimensions"]
+            assert v2("get_field_values", {"field": "动总规整", "filters": filters})["structuredContent"]["values"] == ["BEV", "PHEV"]
+            v2_result = v2("query_data", {"query": data_query})
+            website = assistant_warehouse.post("/v1/analysis/market-query", json=data_query)
+            assert website.status_code == 200, website.text
+            assert v2_result["structuredContent"] == website.json()
+            comparison = v2("compare_data", {"query": {**data_query, "comparisons": ["MoM"]}})
+            assert comparison["structuredContent"]["items"][0]["MoM"] == pytest.approx((22 / 19 - 1) * 100)
+            chart = v2("get_chart_data", {"group": "market_structure", "chart": "powertrain_mix", "filters": filters})
+            assert chart["structuredContent"]["data"]["rows"] == 2
+            export = v2("export_data", {"request": {"query": data_query, "format": "xlsx"}})
+            assert export["structuredContent"]["rows"] == 1
+            assert export["content"][0]["resource"]["blob"].startswith("UEs")
+            assert v2("describe_schema", bearer=token(sub="linked-viewer"))["isError"] is True
+            account.is_active = False
+            assert v2("list_datasets")["isError"] is True
+            account.is_active = True
 
         def call(query, bearer=key):
-            return rpc("tools/call", {"name": tools[0]["name"], "arguments": {"query": query}}, bearer).json()["result"]
+            return rpc("tools/call", {"name": "query_ojeur_market_data", "arguments": {"query": query}}, bearer).json()["result"]
 
         for body in (
             {"intent": "country_comparison", "countries": ["SE", "DK"]},

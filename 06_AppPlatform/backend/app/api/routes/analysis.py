@@ -3,6 +3,7 @@ import threading
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.api.cache_headers import set_strong_json_cache_headers
+from app.api.market_query_schemas import MarketExport, MarketQuery
 from app.api.schemas import (
     AdvancedChartRequest,
     AnalysisRequest,
@@ -23,8 +24,10 @@ from app.core.config import (
     MAX_EXPORT_ROWS,
     METADATA_PREWARM_ENABLED,
 )
-from app.core.security import UserContext, get_authenticated_user, optional_viewer
+from app.core.security import UserContext, get_authenticated_user, is_admin, optional_viewer
 from app.services.assistant_analysis_service import run_assistant_analysis
+from app.services.market_query_export import export_market_query
+from app.services.market_query_service import market_query
 from app.services.query_service import (
     export_detail_csv,
     get_data_freshness,
@@ -72,6 +75,26 @@ def assistant_query(
     user: UserContext = Depends(get_authenticated_user),
 ) -> dict:
     return run_assistant_analysis(payload, user)
+
+
+@router.post("/market-query")
+def market_query_v2(payload: MarketQuery, user: UserContext = Depends(get_authenticated_user)) -> dict:
+    if not is_admin(user.role):
+        raise HTTPException(403, "Market Query V2 is limited to administrators during the pilot")
+    return market_query(payload)
+
+
+@router.post("/market-query/export")
+def export_market_query_v2(payload: MarketExport, user: UserContext = Depends(get_authenticated_user)) -> Response:
+    if not is_admin(user.role):
+        raise HTTPException(403, "Market Query V2 is limited to administrators during the pilot")
+    content, metadata = export_market_query(payload)
+    return Response(content, media_type=metadata["mimeType"], headers={
+        "Content-Disposition": f'attachment; filename="{metadata["filename"]}"',
+        "Cache-Control": "private, no-store",
+        "X-Ojeur-Dataset-Version": metadata["datasetVersion"],
+        "X-Ojeur-Query-ID": metadata["queryId"],
+    })
 
 
 @router.post("/time-series")
