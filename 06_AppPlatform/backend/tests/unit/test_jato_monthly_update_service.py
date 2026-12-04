@@ -2470,7 +2470,7 @@ def test_publish_worker_duplicate_guard_blocks_before_active_switch(
     assert not list(backup_root.glob(f"manual-promote-{job_id}-*"))
 
 
-def test_publish_worker_records_inherited_duplicate_and_guard_evidence(
+def test_publish_worker_keeps_configuration_warnings_nonblocking(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -2501,6 +2501,9 @@ def test_publish_worker_records_inherited_duplicate_and_guard_evidence(
         "_publish_duplicate_configuration_assessment",
         lambda **_kwargs: {
             "blocking": [],
+            "warnings": [{
+                "country": "德国", "duplicateRows": 2, "duplicateGroupCount": 1,
+            }],
             "inherited": [inherited],
             "guard": guard,
         },
@@ -2540,6 +2543,9 @@ def test_publish_worker_records_inherited_duplicate_and_guard_evidence(
     publication = published["publication"]
     assert publication["duplicateConfigurationGuard"] == guard
     assert publication["inheritedDuplicateConfigurations"] == [inherited]
+    assert "Publish: SC004 配置指纹相同，保留各条记录：德国" in (
+        jato_monthly_update_service._job_log_path(job_id).read_text()
+    )
     assert pd.read_parquet(
         processed_root / "jato_full_archive.parquet"
     )["2026 Jun"].tolist() == [0, 0]
@@ -3184,7 +3190,8 @@ def test_review_reports_normalized_duplicates_with_original_sales_samples(
     }, candidate_fingerprint="a" * 64)
 
     finding = next(item for item in review["reviewFindings"] if item["ruleId"] == "SC004")
-    assert finding["severity"] == "blocker"
+    assert finding["severity"] == "info"
+    assert review["decisionSuggestion"] == "manual_review_required"
     assert finding["metrics"]["duplicateRows"] == 2
     assert [row["2026 Jul"] for row in finding["metrics"]["samples"]] == [2, 3]
     assert "不要直接删行或相加" in finding["sourceFeedback"]

@@ -302,12 +302,13 @@ def test_four_country_september_patch_passes_complete_review_after_merge(
     assert _sha256(active_path) == active_hash
 
 
-def test_cross_batch_normalized_duplicate_blocks_without_replacing_candidate(
+def test_cross_batch_normalized_collisions_keep_source_rows_separate(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     active_path = tmp_path / "active.parquet"
     candidate_path = tmp_path / "candidate.parquet"
+    output_path = tmp_path / "merged.parquet"
     pd.DataFrame(
         [
             {
@@ -346,24 +347,16 @@ def test_cross_batch_normalized_duplicate_blocks_without_replacing_candidate(
         1,
     )
 
-    with pytest.raises(HTTPException) as exc_info:
-        jato_monthly_update_service._smart_merge_parquet_streaming(
-            active_path=active_path,
-            candidate_path=candidate_path,
-            regressed_countries=[],
-            historical_reclassification_decisions={
-                "Germany": "keep_active"
-            },
-        )
+    jato_monthly_update_service._smart_merge_parquet_streaming(
+        active_path=active_path,
+        candidate_path=candidate_path,
+        output_path=output_path,
+        regressed_countries=[],
+        historical_reclassification_decisions={"Germany": "keep_active"},
+    )
 
-    assert exc_info.value.status_code == 409
-    assert exc_info.value.detail["blockerType"] == "duplicate_configurations"
-    assert exc_info.value.detail["source"] == "candidate_future"
-    assert exc_info.value.detail["duplicateRows"] == 2
-    assert exc_info.value.detail["country"] == "Germany"
-    assert exc_info.value.detail["samples"][0]["2026 Jun"] == 3
-    assert exc_info.value.detail["samples"][1]["2026 Jun"] == 4
-    assert "Germany" in exc_info.value.detail["sourceFeedback"]
+    merged = pd.read_parquet(output_path)
+    assert merged[["2026 May", "2026 Jun"]].values.tolist() == [[10, 0], [0, 3], [0, 4]]
     assert _sha256(candidate_path) == candidate_sha_before
     assert list(
         tmp_path.glob(f".{candidate_path.name}.*.smart-merge*")
