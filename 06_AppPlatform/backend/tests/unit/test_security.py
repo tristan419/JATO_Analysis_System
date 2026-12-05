@@ -1,10 +1,12 @@
 from collections.abc import Callable
+from unittest.mock import Mock
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app import main as app_main
+from app.api.routes import auth
 from app.core import security
 from app.core.security import UserContext
 from app.services.auth_service import SessionToken
@@ -135,6 +137,37 @@ def test_editor_endpoint_rejects_anonymous_viewer() -> None:
         dependency(UserContext(role="viewer", name="anonymous"))
 
     assert exc_info.value.status_code == 403
+
+
+def test_profile_session_check_rejects_expired_session_without_changing_guest_access(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(auth, "AUTH_ENABLED", True)
+    monkeypatch.setattr(security, "AUTH_ENABLED", True)
+    monkeypatch.setattr(security, "AUTH_REQUIRED", False)
+    monkeypatch.setattr(
+        security.session_store,
+        "lookup",
+        lambda token: SessionToken(username="session-check-user", role="viewer")
+        if token == "valid-session" else None,
+    )
+    app = FastAPI()
+    app.include_router(auth.router)
+    db = Mock()
+    db.query.return_value.filter.return_value.first.return_value = None
+    app.dependency_overrides[auth.get_db_session] = lambda: db
+    client = TestClient(app)
+
+    assert client.get("/auth/me").json()["role"] == "viewer"
+    assert client.get("/auth/me?requireSession=true").status_code == 401
+    assert client.get(
+        "/auth/me?requireSession=true", headers={"X-Auth-Token": "expired-session"}
+    ).status_code == 401
+    session = client.get(
+        "/auth/me?requireSession=true", headers={"X-Auth-Token": "valid-session"}
+    )
+    assert session.status_code == 200
+    assert session.json()["username"] == "session-check-user"
 
 
 def test_candidate_readiness_reports_disabled_monthly_with_auth_required(

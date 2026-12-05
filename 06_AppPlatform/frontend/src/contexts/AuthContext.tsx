@@ -69,6 +69,7 @@ interface AuthContextValue {
 
 export interface AuthRefreshOptions {
   preserveSession?: boolean;
+  requireSession?: boolean;
 }
 
 export interface UserProfileUpdate {
@@ -211,10 +212,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshUser = useCallback(async (options: AuthRefreshOptions = {}): Promise<boolean> => {
     const candidateOrigin = isCandidatePreviewOrigin(window.location);
     const preserveSession = options.preserveSession === true;
+    const storedToken = localStorage.getItem(STORAGE_TOKEN);
     const currentToken = candidateOrigin
-      ? (localStorage.getItem(STORAGE_TOKEN) || "").trim()
+      ? (storedToken || "").trim()
       : (
-        localStorage.getItem(STORAGE_TOKEN)
+        storedToken
         || import.meta.env.VITE_AUTH_TOKEN
         || ""
       ).trim();
@@ -225,7 +227,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const username = localStorage.getItem(STORAGE_USER) || import.meta.env.VITE_USER_NAME || "anonymous";
     let res: Response;
     try {
-      res = await fetchAuthEndpoint("/auth/me", {
+      res = await fetchAuthEndpoint(options.requireSession ? "/auth/me?requireSession=true" : "/auth/me", {
+        cache: options.requireSession ? "no-store" : undefined,
         headers: {
           "X-Auth-Token": currentToken,
           "X-User-Name": username,
@@ -235,6 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfileLoaded(true);
       throw error;
     }
+    if (storedToken !== localStorage.getItem(STORAGE_TOKEN)) return false;
     if (!res.ok) {
       const authenticationRejected = res.status === 401 || res.status === 403;
       if (candidateOrigin && authenticationRejected && !preserveSession) {
@@ -247,6 +251,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       throw new Error(`Auth profile request failed (${res.status})`);
     }
     const data = await res.json();
+    if (storedToken !== localStorage.getItem(STORAGE_TOKEN)) return false;
     applyUser(normalizeUserPayload(data as Record<string, unknown>));
     setProfileLoaded(true);
     return true;

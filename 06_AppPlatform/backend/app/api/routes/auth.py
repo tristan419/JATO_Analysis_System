@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.config import (
     APP_FRONTEND_ORIGIN,
     AUTH_ENABLED,
+    AUTH_REQUIRED,
     FEISHU_ENABLED,
     FEISHU_REDIRECT_URI,
     FRONTEND_ORIGINS,
@@ -26,6 +27,7 @@ from app.core.config import (
 from app.core.security import (
     ROLE_LEVEL,
     UserContext,
+    get_authenticated_user,
     get_current_user,
     require_min_role,
     is_admin,
@@ -313,10 +315,20 @@ def register(
     }
 
 
+def _profile_user(
+    require_session: bool = Query(default=False, alias="requireSession"),
+    x_auth_token: str | None = Header(default=None),
+    x_user_name: str = Header(default="anonymous"),
+) -> UserContext:
+    if require_session and (AUTH_ENABLED or AUTH_REQUIRED):
+        return get_authenticated_user(x_auth_token, x_user_name)
+    return get_current_user(x_auth_token, x_user_name)
+
+
 @router.get("/me")
 def me(
     db: Session = Depends(get_db_session),
-    user: UserContext = Depends(get_current_user),
+    user: UserContext = Depends(_profile_user),
 ) -> dict:
     """Return the current authenticated user."""
     cached_payload = _get_cached_me_payload(user.name)

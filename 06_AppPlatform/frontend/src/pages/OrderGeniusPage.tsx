@@ -628,6 +628,13 @@ function buildMaterialDrafts(form: AddMaterialFormState): {
   };
 }
 
+const ORDER_AUTH_NOTICES = {
+  expired: { message: "Your session has expired. Sign in again and retry. Your unsaved changes are still here.", requiresLogin: true },
+  forbidden: { message: "You do not have permission for this action. If needed, contact your administrator. Your unsaved changes are still here.", requiresLogin: false },
+  unavailable: { message: "Could not check your session. Check your connection and try again. Your unsaved changes are still here.", requiresLogin: false },
+  renewed: { message: "You are signed in again. Retry your last action when ready.", requiresLogin: false },
+};
+
 export function OrderGeniusPage() {
   const { user, refreshUser } = useAuth();
   const { allCountriesISO } = useResolvedCountry("iso");
@@ -732,30 +739,42 @@ export function OrderGeniusPage() {
     message: string;
     requiresLogin: boolean;
   } | null>(null);
-  const authFailureProbeRef = useRef<Promise<boolean> | null>(null);
+  const authFailureProbeRef = useRef<{ token: string | null; promise: Promise<boolean> } | null>(null);
   const authFailureTokenRef = useRef<string | null>(null);
+  const verifyOrderSession = useCallback((): Promise<boolean> => {
+    const token = localStorage.getItem("jato_auth_token");
+    const pending = authFailureProbeRef.current;
+    if (pending && pending.token === token) return pending.promise;
+
+    const promise = refreshUser({ preserveSession: true, requireSession: true }).finally(() => {
+      if (authFailureProbeRef.current?.promise === promise) authFailureProbeRef.current = null;
+    });
+    authFailureProbeRef.current = { token, promise };
+    return promise;
+  }, [refreshUser]);
 
   useEffect(() => {
     const handleAuthFailure = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: string; status?: number }>).detail;
       const status = Number(detail?.status);
       if (status !== 401 && status !== 403) return;
-      authFailureTokenRef.current = localStorage.getItem("jato_auth_token");
+      const token = localStorage.getItem("jato_auth_token");
+      authFailureTokenRef.current = token;
       if (status === 401) {
-        setAuthFailureNotice({
-          message: "登录已失效，未保存的 BOM/订单输入仍保留在当前页面；请重新登录后再重试。",
-          requiresLogin: true,
-        });
+        setAuthFailureNotice(ORDER_AUTH_NOTICES.expired);
         return;
       }
-      setAuthFailureNotice({
-        message: "请求被拒绝（403），请先重新登录后重试；若仍失败，请联系管理员核对国家、品牌及操作权限。当前输入未清除。",
-        requiresLogin: true,
+      void verifyOrderSession().then((valid) => {
+        if (localStorage.getItem("jato_auth_token") !== token) return;
+        setAuthFailureNotice(valid ? ORDER_AUTH_NOTICES.forbidden : ORDER_AUTH_NOTICES.expired);
+      }).catch(() => {
+        if (localStorage.getItem("jato_auth_token") !== token) return;
+        setAuthFailureNotice(ORDER_AUTH_NOTICES.unavailable);
       });
     };
     window.addEventListener(AUTH_FAILURE_EVENT, handleAuthFailure);
     return () => window.removeEventListener(AUTH_FAILURE_EVENT, handleAuthFailure);
-  }, []);
+  }, [verifyOrderSession]);
 
   useEffect(() => {
     if (!authFailureNotice?.requiresLogin) return undefined;
@@ -763,29 +782,19 @@ export function OrderGeniusPage() {
       const failedToken = authFailureTokenRef.current;
       const currentToken = localStorage.getItem("jato_auth_token");
       if (!currentToken || currentToken === failedToken) return;
-      const probe = authFailureProbeRef.current || refreshUser({ preserveSession: true });
-      authFailureProbeRef.current = probe;
-      void probe
+      void verifyOrderSession()
         .then((isValid) => {
-          if (!isValid || authFailureTokenRef.current !== failedToken) return;
-          setAuthFailureNotice({
-            message: "登录身份已更新，请主动重试刚才的操作；若仍提示403，请联系管理员核对权限。",
-            requiresLogin: false,
-          });
+          if (!isValid || authFailureTokenRef.current !== failedToken || localStorage.getItem("jato_auth_token") !== currentToken) return;
+          setAuthFailureNotice(ORDER_AUTH_NOTICES.renewed);
         })
         .catch(() => {
-          setAuthFailureNotice({
-            message: "无法核验登录状态；输入未清除，请检查网络后重试。",
-            requiresLogin: true,
-          });
-        })
-        .finally(() => {
-          if (authFailureProbeRef.current === probe) authFailureProbeRef.current = null;
+          if (authFailureTokenRef.current !== failedToken || localStorage.getItem("jato_auth_token") !== currentToken) return;
+          setAuthFailureNotice(ORDER_AUTH_NOTICES.unavailable);
         });
     };
     window.addEventListener("focus", handleWindowFocus);
     return () => window.removeEventListener("focus", handleWindowFocus);
-  }, [authFailureNotice?.requiresLogin, refreshUser]);
+  }, [authFailureNotice?.requiresLogin, verifyOrderSession]);
 
   // ── Upload state ──────────────────────────────────────────────────
   const [showUpload, setShowUpload] = useState(false);
@@ -2375,8 +2384,23 @@ export function OrderGeniusPage() {
   const missingFobCountryLabels = missingFobCountryCodes.map((countryCode) =>
     formatOrderGeniusCountryOptionLabel(countryCode, countryNameByCode.get(countryCode)),
   );
-  const openBomAdminPanel = () => {
+  const openBomAdminPanel = async (initialSearch?: string): Promise<void> => {
     if (!canMaintainBom) return;
+    const token = localStorage.getItem("jato_auth_token");
+    try {
+      const valid = await verifyOrderSession();
+      if (localStorage.getItem("jato_auth_token") !== token) return;
+      if (!valid) {
+        authFailureTokenRef.current = token;
+        setAuthFailureNotice(ORDER_AUTH_NOTICES.expired);
+        return;
+      }
+    } catch {
+      if (localStorage.getItem("jato_auth_token") === token) setAuthFailureNotice(ORDER_AUTH_NOTICES.unavailable);
+      return;
+    }
+    setAuthFailureNotice(null);
+    if (initialSearch !== undefined) setBomIssueSearch(initialSearch);
     const targetCountry = missingFobCountryCodes[0] ?? null;
     setBomAdminCopyTargetCountry(targetCountry);
     setAssetRequest(null);
@@ -2393,7 +2417,7 @@ export function OrderGeniusPage() {
     setAssetRequest(request);
   };
   const openBomAdminForMissingFob = () => {
-    openBomAdminPanel();
+    void openBomAdminPanel();
   };
   const removeMissingFobCountries = () => {
     const missing = new Set(missingFobCountryCodes);
@@ -2448,7 +2472,7 @@ export function OrderGeniusPage() {
         {" · "}Month total / 月总量 {piPlanLoading ? "—" : piPlanTotals.selectedQuantity} · Zero pending is blank; saved PIs remain / 余量0显示空白，历史PI保留。</p> : null}
       {quantityIssue ? <div role="alert" className="alert alert-error">{quantityIssue.message} {quantityIssue.suggestion}
         <button type="button" onClick={() => locateOrderIssue(quantityIssue)}>Locate quantity / 定位数量格</button>
-        {canMaintainBom && quantityIssue.code === "material_unavailable" ? <button type="button" onClick={() => { setBomIssueSearch(quantityIssue.materialCode ?? ""); setShowBomAdmin(true); }}>Review BOM / 定位BOM</button> : null}
+        {canMaintainBom && quantityIssue.code === "material_unavailable" ? <button type="button" onClick={() => void openBomAdminPanel(quantityIssue.materialCode ?? "")}>Review BOM / 定位BOM</button> : null}
       </div> : null}
       {authFailureNotice ? (
         <div
@@ -2476,9 +2500,9 @@ export function OrderGeniusPage() {
                 href={`/login?redirect=${encodeURIComponent(`${window.location.pathname}${window.location.search}${window.location.hash}`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-              >Re-login / 重新登录</a>
+              >Sign in again</a>
             ) : null}
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAuthFailureNotice(null)}>知道了</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAuthFailureNotice(null)}>Dismiss</button>
           </span>
         </div>
       ) : null}
@@ -2717,7 +2741,7 @@ export function OrderGeniusPage() {
                       setShowBomAdmin(false);
                       return;
                     }
-                    openBomAdminPanel();
+                    void openBomAdminPanel();
                   }}
                   style={showBomAdmin ? { background: "#b45309", color: "#fff" } : undefined}>
             {showBomAdmin ? "Hide BOM Admin" : "BOM Admin"}
@@ -2805,7 +2829,7 @@ export function OrderGeniusPage() {
                 你正在为历史物料创建 PI；这不会重新启用该物料。<br />
                 You are creating a PI for a historical material. This will not reactivate the material.
               </span>
-              {canMaintainBom ? <button type="button" className="btn btn-sm btn-ghost" onClick={openBomAdminPanel}>
+              {canMaintainBom ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => void openBomAdminPanel()}>
                 Open BOM Admin
               </button> : null}
             </div>
@@ -2817,7 +2841,7 @@ export function OrderGeniusPage() {
                 请先在 BOM Admin 延长模板最终截止日期。<br />
                 Extend the BOM template final order date before creating this future PI.
               </span>
-              {canMaintainBom ? <button type="button" className="btn btn-sm btn-ghost" onClick={openBomAdminPanel}>
+              {canMaintainBom ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => void openBomAdminPanel()}>
                 Open BOM Admin
               </button> : null}
             </div>
@@ -3037,7 +3061,7 @@ export function OrderGeniusPage() {
           {piBatchError ? (
             <div role="alert" className="alert alert-error">{piBatchError}
               {piBatchIssue ? <><p>{piBatchIssue.suggestion}</p><button type="button" onClick={() => locateOrderIssue(piBatchIssue)}>Locate material / 定位问题物料</button>
-                {canMaintainBom && piBatchIssue.code === "material_unavailable" ? <button type="button" onClick={() => { setBomIssueSearch(piBatchIssue.materialCode ?? ""); setShowBomAdmin(true); }}>Review BOM / 定位BOM</button> : null}
+                {canMaintainBom && piBatchIssue.code === "material_unavailable" ? <button type="button" onClick={() => void openBomAdminPanel(piBatchIssue.materialCode ?? "")}>Review BOM / 定位BOM</button> : null}
                 <button type="button" onClick={() => document.querySelector<HTMLElement>('.og-pi-batch-panel input[type="date"]')?.focus()}>Review order date / 定位下单日</button></> : null}
             </div>
           ) : null}
@@ -3397,7 +3421,7 @@ export function OrderGeniusPage() {
 
       {/* ── Payment Terms Admin ────────────────────────────────────── */}
       {showPtAdmin && <PaymentTermAdminPanel />}
-      {showBomAdmin && !assetRequest && (
+      {showBomAdmin && canMaintainBom && !assetRequest && (
         <OrderGeniusWorkspacePanel label="BOM Admin" onClose={() => setShowBomAdmin(false)}>
             <BomAdminPanel
               key={authorizationKey}
