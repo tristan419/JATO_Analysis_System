@@ -628,12 +628,13 @@ function buildMaterialDrafts(form: AddMaterialFormState): {
   };
 }
 
-const ORDER_AUTH_NOTICES = {
-  expired: { message: "Your session has expired. Sign in again and retry. Your unsaved changes are still here.", requiresLogin: true },
-  forbidden: { message: "You do not have permission for this action. If needed, contact your administrator. Your unsaved changes are still here.", requiresLogin: false },
-  unavailable: { message: "Could not check your session. Check your connection and try again. Your unsaved changes are still here.", requiresLogin: false },
-  renewed: { message: "You are signed in again. Retry your last action when ready.", requiresLogin: false },
+const ORDER_AUTH_STATUS = {
+  expired: "Session expired",
+  forbidden: "Access denied",
+  unavailable: "Couldn't check sign-in",
+  renewed: "Signed in",
 };
+type OrderAuthNotice = keyof typeof ORDER_AUTH_STATUS;
 
 export function OrderGeniusPage() {
   const { user, refreshUser } = useAuth();
@@ -735,10 +736,8 @@ export function OrderGeniusPage() {
   const [bomIssueSearch, setBomIssueSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [authFailureNotice, setAuthFailureNotice] = useState<{
-    message: string;
-    requiresLogin: boolean;
-  } | null>(null);
+  const [authFailureNotice, setAuthFailureNotice] = useState<OrderAuthNotice | null>(null);
+  const needsOrderSignIn = authFailureNotice === "expired";
   const authFailureProbeRef = useRef<{ token: string | null; promise: Promise<boolean> } | null>(null);
   const authFailureTokenRef = useRef<string | null>(null);
   const verifyOrderSession = useCallback((): Promise<boolean> => {
@@ -761,40 +760,45 @@ export function OrderGeniusPage() {
       const token = localStorage.getItem("jato_auth_token");
       authFailureTokenRef.current = token;
       if (status === 401) {
-        setAuthFailureNotice(ORDER_AUTH_NOTICES.expired);
+        setAuthFailureNotice("expired");
         return;
       }
       void verifyOrderSession().then((valid) => {
         if (localStorage.getItem("jato_auth_token") !== token) return;
-        setAuthFailureNotice(valid ? ORDER_AUTH_NOTICES.forbidden : ORDER_AUTH_NOTICES.expired);
+        setAuthFailureNotice(valid ? "forbidden" : "expired");
       }).catch(() => {
         if (localStorage.getItem("jato_auth_token") !== token) return;
-        setAuthFailureNotice(ORDER_AUTH_NOTICES.unavailable);
+        setAuthFailureNotice("unavailable");
       });
     };
     window.addEventListener(AUTH_FAILURE_EVENT, handleAuthFailure);
     return () => window.removeEventListener(AUTH_FAILURE_EVENT, handleAuthFailure);
   }, [verifyOrderSession]);
 
+  const recheckOrderSession = useCallback(async (): Promise<void> => {
+    const failedToken = authFailureTokenRef.current;
+    const token = localStorage.getItem("jato_auth_token");
+    const stillCurrent = () => authFailureTokenRef.current === failedToken
+      && localStorage.getItem("jato_auth_token") === token;
+    try {
+      const valid = await verifyOrderSession();
+      if (!stillCurrent()) return;
+      authFailureTokenRef.current = token;
+      setAuthFailureNotice(valid ? "renewed" : "expired");
+    } catch {
+      if (stillCurrent()) setAuthFailureNotice("unavailable");
+    }
+  }, [verifyOrderSession]);
+
   useEffect(() => {
-    if (!authFailureNotice?.requiresLogin) return undefined;
+    if (!needsOrderSignIn) return undefined;
     const handleWindowFocus = () => {
-      const failedToken = authFailureTokenRef.current;
-      const currentToken = localStorage.getItem("jato_auth_token");
-      if (!currentToken || currentToken === failedToken) return;
-      void verifyOrderSession()
-        .then((isValid) => {
-          if (!isValid || authFailureTokenRef.current !== failedToken || localStorage.getItem("jato_auth_token") !== currentToken) return;
-          setAuthFailureNotice(ORDER_AUTH_NOTICES.renewed);
-        })
-        .catch(() => {
-          if (authFailureTokenRef.current !== failedToken || localStorage.getItem("jato_auth_token") !== currentToken) return;
-          setAuthFailureNotice(ORDER_AUTH_NOTICES.unavailable);
-        });
+      const token = localStorage.getItem("jato_auth_token");
+      if (token && token !== authFailureTokenRef.current) void recheckOrderSession();
     };
     window.addEventListener("focus", handleWindowFocus);
     return () => window.removeEventListener("focus", handleWindowFocus);
-  }, [authFailureNotice?.requiresLogin, verifyOrderSession]);
+  }, [needsOrderSignIn, recheckOrderSession]);
 
   // ── Upload state ──────────────────────────────────────────────────
   const [showUpload, setShowUpload] = useState(false);
@@ -2392,11 +2396,11 @@ export function OrderGeniusPage() {
       if (localStorage.getItem("jato_auth_token") !== token) return;
       if (!valid) {
         authFailureTokenRef.current = token;
-        setAuthFailureNotice(ORDER_AUTH_NOTICES.expired);
+        setAuthFailureNotice("expired");
         return;
       }
     } catch {
-      if (localStorage.getItem("jato_auth_token") === token) setAuthFailureNotice(ORDER_AUTH_NOTICES.unavailable);
+      if (localStorage.getItem("jato_auth_token") === token) setAuthFailureNotice("unavailable");
       return;
     }
     setAuthFailureNotice(null);
@@ -2485,25 +2489,30 @@ export function OrderGeniusPage() {
             flexWrap: "wrap",
             margin: "10px 0 14px",
             padding: "10px 12px",
-            border: `1px solid ${authFailureNotice.requiresLogin ? "#fbbf24" : "#bfdbfe"}`,
-            background: authFailureNotice.requiresLogin ? "#fffbeb" : "#eff6ff",
-            color: authFailureNotice.requiresLogin ? "#92400e" : "#1e3a8a",
+            border: `1px solid ${needsOrderSignIn ? "#fbbf24" : "#bfdbfe"}`,
+            background: needsOrderSignIn ? "#fffbeb" : "#eff6ff",
+            color: needsOrderSignIn ? "#92400e" : "#1e3a8a",
             fontSize: 12,
             fontWeight: 700,
           }}
         >
-          <span>{authFailureNotice.message}</span>
-          <span style={{ display: "inline-flex", gap: 8 }}>
-            {authFailureNotice.requiresLogin ? (
-              <a
-                className="btn btn-sm btn-primary"
-                href={`/login?redirect=${encodeURIComponent(`${window.location.pathname}${window.location.search}${window.location.hash}`)}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >Sign in again</a>
-            ) : null}
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAuthFailureNotice(null)}>Dismiss</button>
-          </span>
+          <span>{ORDER_AUTH_STATUS[authFailureNotice]}</span>
+          {needsOrderSignIn ? (
+            <a
+              className="btn btn-sm btn-primary"
+              href={`/login?redirect=${encodeURIComponent(`${window.location.pathname}${window.location.search}${window.location.hash}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >Sign in again</a>
+          ) : authFailureNotice === "unavailable" ? (
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => void recheckOrderSession()}>
+              Retry session check
+            </button>
+          ) : (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setAuthFailureNotice(null)}>
+              {authFailureNotice === "renewed" ? "Continue editing" : "Dismiss"}
+            </button>
+          )}
         </div>
       ) : null}
 

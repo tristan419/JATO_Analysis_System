@@ -205,12 +205,12 @@ describe("quantity save → PI readiness", () => {
     expect(authState.refreshUser).toHaveBeenCalledTimes(status === 401 ? 0 : 1);
     expect(localStorage.getItem("jato_auth_token")).toBe("failed-session");
     expect(screen.getByTestId("eligible-rows").textContent).toBe("0");
-    expect(screen.getByText(/Your session has expired/)).toBeTruthy();
+    expect(screen.getByText("Session expired")).toBeTruthy();
     fireEvent(window, new Event("focus"));
     expect(authState.refreshUser).toHaveBeenCalledTimes(status === 401 ? 0 : 1);
     localStorage.setItem("jato_auth_token", "renewed-session");
     await act(async () => { fireEvent(window, new Event("focus")); });
-    await screen.findByText(/You are signed in again/);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
     expect(authState.refreshUser).toHaveBeenCalledWith({ preserveSession: true, requireSession: true });
     expect(save).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("eligible-rows").textContent).toBe("0");
@@ -227,7 +227,7 @@ describe("quantity save → PI readiness", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "Forbidden" }, { status: 403 })));
     const save = vi.spyOn(api, "updateQuantityCell");
     fireEvent.click(screen.getByText("Save 15"));
-    expect(await screen.findByText(/You do not have permission/)).toBeTruthy();
+    expect(await screen.findByText("Access denied")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
     expect(save).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("display-quantity").textContent).toBe("15");
@@ -237,6 +237,7 @@ describe("quantity save → PI readiness", () => {
     localStorage.setItem("jato_auth_token", "failed-session");
     await openOctober();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "Authentication required" }, { status: 401 })));
+    const save = vi.spyOn(api, "updateQuantityCell");
     await act(async () => { fireEvent.click(screen.getByText("Save 15")); });
     await screen.findByRole("link", { name: "Sign in again" });
     await screen.findByText("Quantity not saved: 401 Authentication required");
@@ -246,12 +247,18 @@ describe("quantity save → PI readiness", () => {
     await act(async () => { fireEvent(window, new Event("focus")); });
     await waitFor(() => expect(authState.refreshUser).toHaveBeenCalledTimes(1));
     if (result === "network") {
-      expect(await screen.findByText(/Could not check your session/)).toBeTruthy();
+      expect(await screen.findByText("Couldn't check sign-in")).toBeTruthy();
       expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
+      authState.refreshUser.mockResolvedValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Retry session check" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
+      expect(screen.queryByText("Signed in")).toBeNull();
+      expect(authState.refreshUser).toHaveBeenCalledTimes(2);
     } else {
       expect(screen.getByRole("link", { name: "Sign in again" })).toBeTruthy();
     }
-    expect(screen.queryByText(/You are signed in again/)).toBeNull();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("display-quantity").textContent).toBe("15");
   });
 
   it("checks the session before the first BOM Admin request and opens after a new sign-in", async () => {

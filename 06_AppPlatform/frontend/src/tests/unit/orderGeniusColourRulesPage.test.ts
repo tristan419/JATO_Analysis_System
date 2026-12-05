@@ -97,10 +97,10 @@ describe("Order Genius colour rule page contract", () => {
 
   it("surfaces protected-request auth failures without discarding quantity drafts", () => {
     expect(pageSource).toContain("AUTH_FAILURE_EVENT");
-    expect(pageSource).toContain("Your session has expired.");
-    expect(pageSource).toContain("You do not have permission for this action.");
+    expect(pageSource).toContain("Session expired");
+    expect(pageSource).toContain("Access denied");
     expect(pageSource).toContain("refreshUser({ preserveSession: true, requireSession: true })");
-    expect(pageSource).toContain("You are signed in again.");
+    expect(pageSource).toContain("Continue editing");
     expect(pageSource).toContain("Sign in again</a>");
     expect(pageSource).toContain("const authStatus = getErrorStatus(err)");
     expect(pageSource).toContain("if (authStatus === 401 || authStatus === 403)");
