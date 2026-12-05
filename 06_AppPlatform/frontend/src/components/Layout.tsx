@@ -5,9 +5,6 @@ import { MegaMenu } from "./MegaMenu";
 const PresenceWidget = lazy(() =>
   import("./PresenceWidget").then((module) => ({ default: module.PresenceWidget }))
 );
-const CountryChatWidgetHost = lazy(() =>
-  import("./CountryChatWidgetHost").then((module) => ({ default: module.CountryChatWidgetHost }))
-);
 
 export const AUXILIARY_WIDGET_DELAY_MS = 30_000;
 export const AUXILIARY_WIDGET_IDLE_TIMEOUT_MS = 8_000;
@@ -63,7 +60,6 @@ export function Layout() {
       {showAuxiliaryWidgets && (
         <Suspense fallback={null}>
           <PresenceWidget />
-          <CountryChatWidgetHost />
         </Suspense>
       )}
     </div>
