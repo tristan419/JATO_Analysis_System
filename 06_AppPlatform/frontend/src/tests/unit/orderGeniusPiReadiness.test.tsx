@@ -189,32 +189,29 @@ describe("quantity save → PI readiness", () => {
     expect(api.getOrderGeniusMatrixBatch).not.toHaveBeenCalled();
   });
 
-  it.each([401, 403])("offers a new-tab re-login immediately after %s and preserves the failed quantity for manual retry", async (status) => {
+  it.each([401, 403])("offers a new-tab sign-in on confirmed session expiry (%s) and preserves the failed quantity", async (status) => {
     localStorage.setItem("jato_auth_token", "failed-session");
+    if (status === 403) authState.refreshUser.mockResolvedValueOnce(false);
     await openOctober();
     const fetch = vi.fn(async () => Response.json({ detail: status === 401 ? "Authentication required" : "Forbidden" }, { status }));
     vi.stubGlobal("fetch", fetch);
     const save = vi.spyOn(api, "updateQuantityCell");
     fireEvent.click(screen.getByText("Save 15"));
-    const login = await screen.findByRole("link", { name: "Re-login / 重新登录" });
+    const login = await screen.findByRole("link", { name: "Sign in again" });
     expect(login.getAttribute("target")).toBe("_blank");
     expect(login.getAttribute("rel")).toBe("noopener noreferrer");
     expect(login.getAttribute("href")).toContain("/login?redirect=");
     expect(save).toHaveBeenCalledTimes(1);
-    expect(authState.refreshUser).not.toHaveBeenCalled();
+    expect(authState.refreshUser).toHaveBeenCalledTimes(status === 401 ? 0 : 1);
     expect(localStorage.getItem("jato_auth_token")).toBe("failed-session");
     expect(screen.getByTestId("eligible-rows").textContent).toBe("0");
-    if (status === 403) {
-      expect(screen.getByText(/请求被拒绝（403）/).textContent).toContain("核对国家、品牌及操作权限");
-      expect(screen.queryByText(/当前账号没有执行此 BOM 操作的权限/)).toBeNull();
-      expect(screen.queryByText(/登录已失效/)).toBeNull();
-    }
+    expect(screen.getByText("Session expired")).toBeTruthy();
     fireEvent(window, new Event("focus"));
-    expect(authState.refreshUser).not.toHaveBeenCalled();
+    expect(authState.refreshUser).toHaveBeenCalledTimes(status === 401 ? 0 : 1);
     localStorage.setItem("jato_auth_token", "renewed-session");
     await act(async () => { fireEvent(window, new Event("focus")); });
-    await screen.findByText(/登录身份已更新，请主动重试刚才的操作/);
-    expect(authState.refreshUser).toHaveBeenCalledWith({ preserveSession: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
+    expect(authState.refreshUser).toHaveBeenCalledWith({ preserveSession: true, requireSession: true });
     expect(save).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("eligible-rows").textContent).toBe("0");
     save.mockResolvedValue(savedQuantity);
@@ -224,21 +221,59 @@ describe("quantity save → PI readiness", () => {
     expect(save.mock.calls[1][0].quantity).toBe(15);
   });
 
-  it.each([false, "network"])("keeps re-login available when the renewed-session check returns %s", async (result) => {
-    localStorage.setItem("jato_auth_token", "failed-session");
+  it("does not demand another sign-in for a 403 with a valid session", async () => {
+    localStorage.setItem("jato_auth_token", "valid-session");
     await openOctober();
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "Forbidden" }, { status: 403 })));
+    const save = vi.spyOn(api, "updateQuantityCell");
+    fireEvent.click(screen.getByText("Save 15"));
+    expect(await screen.findByText("Access denied")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("display-quantity").textContent).toBe("15");
+  });
+
+  it.each([false, "network"])("distinguishes a rejected new session from a network error (%s)", async (result) => {
+    localStorage.setItem("jato_auth_token", "failed-session");
+    await openOctober();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ detail: "Authentication required" }, { status: 401 })));
+    const save = vi.spyOn(api, "updateQuantityCell");
     await act(async () => { fireEvent.click(screen.getByText("Save 15")); });
-    await screen.findByRole("link", { name: "Re-login / 重新登录" });
-    await screen.findByText("Quantity not saved: 403 Forbidden");
+    await screen.findByRole("link", { name: "Sign in again" });
+    await screen.findByText("Quantity not saved: 401 Authentication required");
     if (result === false) authState.refreshUser.mockResolvedValue(false);
     else authState.refreshUser.mockRejectedValue(new Error("Offline"));
     localStorage.setItem("jato_auth_token", "renewed-session");
     await act(async () => { fireEvent(window, new Event("focus")); });
     await waitFor(() => expect(authState.refreshUser).toHaveBeenCalledTimes(1));
-    if (result === "network") await screen.findByText(/无法核验登录状态/);
-    expect(screen.getByRole("link", { name: "Re-login / 重新登录" })).toBeTruthy();
-    expect(screen.queryByText(/登录身份已更新/)).toBeNull();
+    if (result === "network") {
+      expect(await screen.findByText("Couldn't check sign-in")).toBeTruthy();
+      expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
+      authState.refreshUser.mockResolvedValue(true);
+      fireEvent.click(screen.getByRole("button", { name: "Retry session check" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
+      expect(screen.queryByText("Signed in")).toBeNull();
+      expect(authState.refreshUser).toHaveBeenCalledTimes(2);
+    } else {
+      expect(screen.getByRole("link", { name: "Sign in again" })).toBeTruthy();
+    }
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("display-quantity").textContent).toBe("15");
+  });
+
+  it("checks the session before the first BOM Admin request and opens after a new sign-in", async () => {
+    localStorage.setItem("jato_auth_token", "expired-session");
+    authState.refreshUser.mockResolvedValueOnce(false);
+    const loadBom = vi.spyOn(api, "getBomAdmin").mockResolvedValue({ items: [], countries: [] });
+    await openOctober();
+    fireEvent.click(screen.getByRole("tab", { name: /BOM \/ Assets/i }));
+    fireEvent.click(screen.getByRole("button", { name: "BOM Admin" }));
+    expect(await screen.findByRole("link", { name: "Sign in again" })).toBeTruthy();
+    expect(loadBom).not.toHaveBeenCalled();
+    localStorage.setItem("jato_auth_token", "renewed-session");
+    fireEvent.click(screen.getByRole("button", { name: "BOM Admin" }));
+    await waitFor(() => expect(loadBom).toHaveBeenCalled());
+    expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
   });
 
   it("no saved PI guides directly to PI Batch without changing the month or creating automatically", async () => {

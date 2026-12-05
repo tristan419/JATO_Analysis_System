@@ -45,7 +45,7 @@ function AuthState(): React.ReactElement {
   );
 }
 
-function RefreshProbe(): React.ReactElement {
+function RefreshProbe({ requireSession = false }: { requireSession?: boolean }): React.ReactElement {
   const { refreshUser } = useAuth();
   const [result, setResult] = useState("idle");
   return (
@@ -55,7 +55,7 @@ function RefreshProbe(): React.ReactElement {
         type="button"
         onClick={() => {
           setResult("pending");
-          void refreshUser({ preserveSession: true })
+          void refreshUser({ preserveSession: true, requireSession })
             .then((isValid) => setResult(isValid ? "valid" : "invalid"))
             .catch(() => setResult("error"));
         }}
@@ -213,6 +213,21 @@ describe("Candidate auth bootstrap", () => {
     expect(screen.getByTestId("username").textContent).toBe("active-user");
     expect(screen.getByTestId("role").textContent).toBe("editor");
     expect(fetchAuthEndpoint).not.toHaveBeenCalled();
+  });
+
+  it("asks Active to verify the real session without clearing cached drafts or redirecting", async () => {
+    useOrigin("www.ojeur.cloud", "");
+    localStorage.setItem("jato_auth_token", "expired-token");
+    localStorage.setItem("jato_user_name", "admin");
+    vi.mocked(fetchAuthEndpoint).mockResolvedValueOnce(new Response(null, { status: 401 }));
+
+    render(<AuthProvider><AuthState /><RefreshProbe requireSession /></AuthProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Probe auth" }));
+
+    await waitFor(() => expect(screen.getByTestId("refresh-result").textContent).toBe("invalid"));
+    expect(fetchAuthEndpoint).toHaveBeenCalledWith("/auth/me?requireSession=true", expect.objectContaining({ cache: "no-store" }));
+    expect(localStorage.getItem("jato_auth_token")).toBe("expired-token");
+    expect(screen.getByTestId("username").textContent).toBe("admin");
   });
 
   it("returns an invalid result without probing when Candidate has no token", async () => {
