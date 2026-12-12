@@ -779,7 +779,7 @@ export function OrderGeniusGrid({
     localGridApiRef.current.refreshHeader();
   }, [selectedRowIds, selectableRowIds, piSelectionSummary]);
 
-  useEffect(() => { localGridApiRef.current?.refreshCells({ force: true, columns: ["modelName"] }); }, [rows, comparisonMaterials]);
+  useEffect(() => { localGridApiRef.current?.refreshCells({ force: true, columns: ["modelName"] }); }, [rows, comparisonMaterials, onToggleComparison]);
 
   const gridContext = useMemo<OrderGeniusGridContext>(
     () => ({ onToggleGroup, comparisonMaterials, onToggleComparison }),

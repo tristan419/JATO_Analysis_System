@@ -26,6 +26,7 @@ export interface AssetBinding {
 }
 export interface AssetCatalog {
   today: string; materials: AssetMaterial[]; bindings: AssetBinding[]; groups: AssetGroup[]; versions: AssetVersion[];
+  usedBytes: number; trashCapacity: AssetCapacity | null;
 }
 export interface AssetLinkChange {
   materialKey: string; kind: AssetKind; colourKey: string; groupId: string | null; versionId: string | null; rowVersion: number;
@@ -48,7 +49,8 @@ export interface ConfigComparison {
 export interface AssetUploadTarget { materialKey: string; kind: AssetKind; colourKey: string; groupId: string | null; rowVersion: number }
 export interface AssetUploadState { uploadId: string; chunkSize: number; totalChunks: number; receivedChunks: number[]; uploadedBytes: number }
 export interface AssetTrashEntry extends AssetFile { folder: "photos" | "configurations"; modelName: string; label: string; bytes: number; deletedAt: string; deletedBy: string }
-export interface AssetTrash { usedBytes: number; maxBytes: number; entries: AssetTrashEntry[] }
+export interface AssetCapacity { usedBytes: number; maxBytes: number }
+export interface AssetTrash extends AssetCapacity { entries: AssetTrashEntry[] }
 export interface AssetDownloadGroup {
   key: string; kind: AssetKind; label: string; colourKey: string; bindingVersion: number; sourceId: string | null;
   files: Array<AssetFile & { path: string; bytes: number }>;

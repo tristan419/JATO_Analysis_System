@@ -14,7 +14,7 @@ vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: { usernam
 const t = (en: string): string => en;
 const base = (key: string, model = "J7", historical = false): AssetMaterial => ({ key, brand: "JAECOO", modelName: model, bomTemplate: `T7150D**${key}`, version: "Large battery FWD", powertrain: "PHEV", effectiveFrom: "2026-01-01", effectiveTo: null, historical, colours: [{ key: "code:CL", code: "CL", name: "Black", hex: "#000000" }], interiors: [{ key: "name:BLACK", code: null, name: "Black", hex: null }], notes: [], issues: [] });
 function catalog(): AssetCatalog {
-  return { today: "2026-10-31", materials: [base("A"), base("B"), base("C", "J8"), base("H", "J7", true)], bindings: [{ id: "link", materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", versionId: null, rowVersion: 1 }], groups: [{ id: "album", brand: "JAECOO", modelName: "J7", kind: "exterior", colourKey: "code:CL", name: "Shared black", rowVersion: 1, references: ["A"], files: [{ id: "photo", filename: "black.png", contentType: "image/png", sha256: "hash" }] }], versions: [] };
+  return { today: "2026-10-31", usedBytes: 8e6, trashCapacity: { usedBytes: 5e8, maxBytes: 2e9 }, materials: [base("A"), base("B"), base("C", "J8"), base("H", "J7", true)], bindings: [{ id: "link", materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", versionId: null, rowVersion: 1 }], groups: [{ id: "album", brand: "JAECOO", modelName: "J7", kind: "exterior", colourKey: "code:CL", name: "Shared black", rowVersion: 1, references: ["A"], files: [{ id: "photo", filename: "black.png", contentType: "image/png", sha256: "hash" }] }], versions: [] };
 }
 const blobArrayBuffer = Object.getOwnPropertyDescriptor(Blob.prototype, "arrayBuffer");
 function downloadPreview(month = "2026-10"): AssetDownloadPreview {
@@ -45,6 +45,7 @@ describe("Material Assets", () => {
   });
   it("exposes monthly downloads to Order Filler without adding write permissions", async () => {
     auth.role = "order_filler";
+    vi.mocked(materialAssets.catalog).mockResolvedValue({ ...catalog(), trashCapacity: null });
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
     render(<MemoryRouter><MaterialAssetsPage /></MemoryRouter>);
     await screen.findByRole("heading", { name: "T7150D**A" });
@@ -52,7 +53,24 @@ describe("Material Assets", () => {
     await screen.findByRole("button", { name: "Download all 2" });
     expect(screen.queryByRole("button", { name: "Upload" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Recycle bin" })).toBeNull();
+    expect(screen.queryByRole("progressbar", { name: "Recycle bin" })).toBeNull();
     expect(materialAssets.downloadPreview).toHaveBeenCalledWith("2026-10", expect.any(AbortSignal));
+  });
+  it("labels in-use storage separately from the shared recycle limit", async () => {
+    render(<MemoryRouter><MaterialAssetsPage /></MemoryRouter>);
+    const meter = await screen.findByRole("progressbar", { name: "Recycle bin" });
+    expect(meter.getAttribute("aria-valuetext")).toBe("500.0 MB / 2.0 GB");
+    expect(screen.getByText("In use · 8.0 MB")).toBeTruthy();
+  });
+  it("selects all materials in the current download month and can clear the explicit selection", async () => {
+    vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
+    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    await screen.findByRole("button", { name: "Download all 2" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all materials" }));
+    for (const base of ["A", "B"]) expect(screen.getByLabelText<HTMLInputElement>(`Select material T7150D**${base}`).checked).toBe(true);
+    expect(screen.getByRole("button", { name: "Download selected 2" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all materials" }));
+    expect(screen.getByRole("button", { name: "Download all 2" })).toBeTruthy();
   });
   it("downloads all with zero selection and only explicit material groups when selected", async () => {
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
@@ -147,6 +165,9 @@ describe("Material Assets", () => {
     const data = catalog(); render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor t={t} scope="s" onReload={async () => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "Reuse…" }));
     const dialog = screen.getByRole("dialog"); expect(dialog.textContent).not.toContain("T7150D**C");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all compatible materials" }));
+    expect(screen.getByRole("button", { name: "Apply to 3" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all compatible materials" }));
     const labels = [...dialog.querySelectorAll("label")]; const target = labels.find(l => l.textContent?.includes("T7150D**B"))?.querySelector("input"); expect(target).toBeTruthy();
     if (target) fireEvent.click(target); expect(bind).not.toHaveBeenCalled(); fireEvent.click(screen.getByRole("button", { name: "Apply to 1" }));
     await waitFor(() => expect(bind).toHaveBeenCalledWith([{ materialKey: "B", kind: "exterior", colourKey: "code:CL", groupId: "album", versionId: null, rowVersion: 0 }]));

@@ -259,8 +259,14 @@ def read_catalog(session: Session, materials: dict, *, editor: bool) -> dict:
     versions = [v for v in session.execute(select(ConfigVersion).where(ConfigVersion.values_snapshot_json.is_not(None), ConfigVersion.deleted_at_utc.is_(None))).scalars()
                 if v.version_id in linked_versions or any(m["brand"] == v.brand and m["modelName"] == v.model_name and m["bomTemplate"] == v.material_no for m in materials.values())]
     group_ids, version_ids = {g.asset_group_id for g in groups}, {v.version_id for v in versions}
-    files = list(session.execute(select(MaterialAssetFile).where(MaterialAssetFile.deleted_at_utc.is_(None), or_(MaterialAssetFile.asset_group_id.in_(group_ids), MaterialAssetFile.config_version_id.in_(version_ids))).order_by(MaterialAssetFile.created_at_utc, MaterialAssetFile.asset_file_id)).scalars())
+    file_sizes = session.execute(select(MaterialAssetFile, stored_bytes()).where(
+        MaterialAssetFile.deleted_at_utc.is_(None),
+        or_(MaterialAssetFile.asset_group_id.in_(group_ids), MaterialAssetFile.config_version_id.in_(version_ids)),
+    ).order_by(MaterialAssetFile.created_at_utc, MaterialAssetFile.asset_file_id)).all()
+    files = [file for file, _ in file_sizes]
     return {"today": date.today().isoformat(), "materials": [{**m, "colours": list(m["colours"].values()), "interiors": list(m["interiors"].values())} for m in materials.values()],
+        "usedBytes": sum(size for _, size in file_sizes),
+        "trashCapacity": trash_capacity(session) if editor else None,
         "bindings": [{"id": str(b.binding_id), "materialKey": binding_material(b), "kind": b.kind, "colourKey": b.colour_key,
                       "groupId": str(b.asset_group_id) if b.asset_group_id else None, "versionId": str(b.config_version_id) if b.config_version_id else None, "rowVersion": b.row_version} for b in bindings],
         "groups": [{"id": str(g.asset_group_id), "brand": g.brand, "modelName": g.model_name, "kind": g.kind, "colourKey": g.colour_key, "name": g.name, "rowVersion": g.row_version,
@@ -551,6 +557,10 @@ def trash_usage(session: Session) -> int:
     return session.scalar(select(func.coalesce(func.sum(stored_bytes()), 0)).where(MaterialAssetFile.deleted_at_utc.is_not(None))) or 0
 
 
+def trash_capacity(session: Session) -> dict:
+    return {"usedBytes": trash_usage(session), "maxBytes": TRASH_MAX_BYTES}
+
+
 def move_to_trash(session: Session, files: list[MaterialAssetFile], username: str) -> None:
     # One shared quota across both folders, serialized even when the bin is empty.
     if session.bind.dialect.name == "postgresql":
@@ -601,4 +611,4 @@ def read_trash(session: Session, materials: dict) -> dict:
             folder, label = "configurations", owner.material_no
         entries.append({**file_metadata(file), "folder": folder, "modelName": owner.model_name, "label": label,
                         "bytes": size, "deletedAt": file.deleted_at_utc.isoformat(), "deletedBy": file.deleted_by})
-    return {"usedBytes": trash_usage(session), "maxBytes": TRASH_MAX_BYTES, "entries": entries}
+    return {**trash_capacity(session), "entries": entries}

@@ -53,6 +53,7 @@ export function MaterialAssetDownload({ initialMonth, t, onClose }: Props): Reac
     error={error ? { title: t("Not downloaded", "未下载"), message: error, actions: [{ label: t("Reload preview", "重读预览"), onClick: () => setRevision(v => v + 1) }] } : null}
     onCancel={onClose} onConfirm={() => void save()}>
     <div className="mw-toolbar"><label>{t("Month", "月份")} <input type="month" aria-label={t("Month", "月份")} value={month} disabled={busy} onChange={event => { setData(null); setSelected([]); setMonth(event.target.value); }} /></label>
+      <label>{checkbox(allGroups.map(group => group.key), t("Select all materials", "全选物料"))} {t("Select all", "全选")}</label>
       {selected.length ? <button type="button" disabled={busy} onClick={() => setSelected([])} title={t("No selection downloads all in this month", "未勾选时下载本月范围全部资料")}>{t("Clear selection", "清空勾选")}</button> : null}</div>
     {tooLarge ? <p role="alert">{t(`Package limit ${(current.maxBytes / 1024 / 1024).toFixed(0)} MiB. Select fewer models/materials.`, `单包上限${(current.maxBytes / 1024 / 1024).toFixed(0)}MiB，请按车型或物料分批勾选。`)}</p> : null}
     {!current && !error && month ? <div role="status">{t("Loading…", "读取中…")}</div> : null}

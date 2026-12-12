@@ -380,7 +380,7 @@ describe("quantity save → PI readiness", () => {
     expect(screen.getByRole("tab", { name: /Filters/i })).toBeTruthy();
   });
   it("opens Assets in place and preserves the month, new-batch mode and quantity on close", async () => {
-    vi.spyOn(materialAssets, "catalog").mockResolvedValue({ today: "2026-10-31", materials: [], bindings: [], groups: [], versions: [] });
+    vi.spyOn(materialAssets, "catalog").mockResolvedValue({ today: "2026-10-31", usedBytes: 0, trashCapacity: null, materials: [], bindings: [], groups: [], versions: [] });
     await openOctober(); fireEvent.click(screen.getByLabelText("Enter new batch"));
     const quantity = screen.getByTestId("display-quantity").textContent;
     fireEvent.click(screen.getByRole("tab", { name: /BOM \/ Assets/ }));
@@ -400,9 +400,13 @@ describe("quantity save → PI readiness", () => {
       lifecycleStatus: "active", effectiveFrom: "2026-10-01", effectiveTo: null, notes: [], issues: [],
       quoteDate: "2026-10-01", quotedSkuCount: 0, quoteReasons: [],
     })) });
-    vi.spyOn(materialAssets, "catalog").mockResolvedValue({ today: "2026-10-31", materials: [], bindings: [], groups: [], versions: [] });
+    vi.spyOn(materialAssets, "catalog").mockResolvedValue({ today: "2026-10-31", usedBytes: 0, trashCapacity: null, materials: [], bindings: [], groups: [], versions: [] });
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const page = render(<OrderGeniusPage />);
+    const mode = screen.getByRole<HTMLInputElement>("checkbox", { name: "Compare mode" });
+    expect(mode.checked).toBe(false);
+    expect(screen.queryByLabelText("Compare OLD** CH")).toBeNull();
+    fireEvent.click(mode);
     await screen.findByLabelText("Compare OLD** CH");
     fireEvent.click(screen.getByLabelText("Compare OLD** CH"));
     fireEvent.click(screen.getByLabelText("Compare NEW** CH"));

@@ -727,6 +727,10 @@ def test_same_model_bases_can_explicitly_share_one_configuration_not_interior_li
     assert svc.version_access(db, version.version_id, {two["key"]: two}) == version
     catalog = svc.read_catalog(db, {two["key"]: two}, editor=False)
     assert len(catalog["versions"]) == 1 and catalog["materials"][0]["interiors"][0]["name"] == "Brown"
+    assert catalog["usedBytes"] == len(data) and catalog["trashCapacity"] is None
+    editor_catalog = svc.read_catalog(db, mats, editor=True)
+    assert editor_catalog["usedBytes"] == len(data)
+    assert editor_catalog["trashCapacity"] == {"usedBytes": 0, "maxBytes": 2_000_000_000}
     newer = svc.create_configuration(db, one, svc.parse_configuration(data, "new.xlsx", 3), data, "new.xlsx", "e")
     svc.replace_bindings(db, mats, [{**config_link(one), "versionId": str(newer.version_id), "rowVersion": 1}], "e"); db.commit()
     assert db.scalar(select(MaterialAssetBinding).where(MaterialAssetBinding.bom_template == two["bomTemplate"])).config_version_id == version.version_id
