@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { MaterialAssetRequest, MaterialIdentity } from "../../types/materialAssets";
 import { comparisonIndex, MaterialCompareLabel } from "./materialComparison";
-import type { MaterialSkuMatrixRow, MaterialTimelineNode, MaterialTimelineResponse } from "../../types/orderGenius";
+import type { MaterialNotice, MaterialSkuMatrixRow, MaterialTimelineNode, MaterialTimelineResponse } from "../../types/orderGenius";
 import { orderGeniusPowertrainColor } from "../../utils/orderGeniusBomAdmin";
 import { MaterialNotices } from "./MaterialNotices";
 import { WvtaReferenceUpload } from "./WvtaReferenceUpload";
@@ -10,14 +10,14 @@ import { useAssetLanguage } from "./materialAssetUi";
 import "./MaterialWorkspace.css";
 
 interface Props {
-  countries: string[]; noticeCountries?: string[]; authorizationKey: string;
-  selectionRows: Array<MaterialSkuMatrixRow & { _countryCode?: string }>; selectionComplete: boolean;
+  countries: string[]; authorizationKey: string;
+  selectionRows?: Array<MaterialSkuMatrixRow & { _countryCode?: string }>;
   bomEditing?: boolean; canManageReference?: boolean; canMaintainRelations?: boolean;
   onViewModel: (brand: string, model: string, country?: string) => void;
   onOpenAssets: (request: MaterialAssetRequest) => void;
   comparisonMaterials: MaterialIdentity[];
-  onToggleComparison: (material: MaterialIdentity) => void;
-  onCompare: (materials: MaterialIdentity[]) => void;
+  onToggleComparison?: (material: MaterialIdentity) => void;
+  onCompare?: (materials: MaterialIdentity[]) => void;
 }
 interface TimelineRow { id: string; node: MaterialTimelineNode; countries: string[]; target?: string }
 interface ReplacementChain { brand: string; model: string; materials: string[]; countries: string[]; notes: string[] }
@@ -64,19 +64,17 @@ export function timelineBar(node: MaterialTimelineNode, from: number, to: number
   const end = Math.min(right, node.effectiveTo ? day(node.effectiveTo) + 86400000 : right);
   return end <= start ? null : { left: `${100 * (start - left) / (right - left)}%`, width: `${100 * (end - start) / (right - left)}%` };
 }
-export function MaterialTimelineBoard({ countries, noticeCountries = countries, authorizationKey, selectionRows, selectionComplete, bomEditing = false, canManageReference = false, onOpenAssets, comparisonMaterials, onToggleComparison, onCompare }: Props) {
+export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
   const { language, setLanguage, t } = useAssetLanguage();
   const [expanded, setExpanded] = useState(true);
-  const [onlySelection, setOnlySelection] = useState(false);
   const [showWvta, setShowWvta] = useState(false);
   const [revision, setRevision] = useState(0);
   const [range, setRange] = useState<{ anchor: string; from: number; to: number } | null>(null);
-  const [focus, setFocus] = useState<string | null>(null);
   const countryKey = [...new Set(countries)].sort().join(",");
   const scope = `${authorizationKey}|${countryKey}|${showWvta}`;
   const [load, setLoad] = useState<{ scope: string; data: MaterialTimelineResponse[]; error: boolean }>({ scope: "", data: [], error: false });
   useEffect(() => {
-    let current = true; setFocus(null);
+    let current = true;
     if (bomEditing) return;
     const requested = countryKey ? countryKey.split(",") : [];
     void Promise.all(requested.map(country => api.getMaterialTimeline(country, showWvta))).then(data => {
@@ -94,8 +92,11 @@ export function MaterialTimelineBoard({ countries, noticeCountries = countries, 
   const setWindow = (left: number, right: number): void => setRange({ anchor: today, from: left, to: right });
   const rows: TimelineRow[] = [];
   for (const response of data) {
-    const visible = new Set(response.nodes.filter(n => !onlySelection || (selectionComplete && selectionRows.some(row => row._countryCode === response.countryCode && (row.bomTemplate === n.bomTemplate || n.materialCodes.includes(row.materialCode))))).map(n => n.bomTemplate));
-    if (onlySelection) {
+    const visible = new Set(response.nodes.filter(n => !selectionRows || selectionRows.some(row =>
+      row._countryCode === response.countryCode && row.brand === n.brand && row.modelName === n.modelName
+      && (row.bomTemplate === n.bomTemplate || n.materialCodes.includes(row.materialCode)),
+    )).map(n => n.bomTemplate));
+    if (selectionRows) {
       let changed = true;
       while (changed) { changed = false; for (const link of response.links) {
         if ((visible.has(link.from) || visible.has(link.to)) && (!visible.has(link.from) || !visible.has(link.to))) { visible.add(link.from); visible.add(link.to); changed = true; }
@@ -109,6 +110,10 @@ export function MaterialTimelineBoard({ countries, noticeCountries = countries, 
     }
   }
   rows.sort((a, b) => a.node.brand.localeCompare(b.node.brand) || a.node.modelName.localeCompare(b.node.modelName) || a.node.version.localeCompare(b.node.version) || (a.node.effectiveFrom ?? "9999").localeCompare(b.node.effectiveFrom ?? "9999") || a.node.bomTemplate.localeCompare(b.node.bomTemplate));
+  const showNotice = (notice: MaterialNotice): boolean => !selectionRows || rows.some(({ node, countries }) =>
+    countries.includes(notice.countryCode) && node.brand === notice.brand && node.modelName === notice.modelName
+    && (node.bomTemplate === notice.bomTemplate || node.bomTemplate === notice.target),
+  );
   const chains = replacementChains(data);
   const lanes: Array<{ key: string; members: TimelineRow[]; countries: string[] }> = [];
   const linked = new Set<string>();
@@ -137,20 +142,20 @@ export function MaterialTimelineBoard({ countries, noticeCountries = countries, 
       <button type="button" onClick={() => setLanguage(language === "en" ? "zh" : "en")}>{language === "en" ? "中文" : "EN"}</button>
     </header>
     {ready && load.error ? <p role="alert">{t("Unable to load this scope. Retry or sign in again.", "当前范围读取失败，请重试或重新登录。")}</p> : null}
-    {!bomEditing ? <MaterialNotices compact={!expanded} countries={noticeCountries} authorizationKey={authorizationKey} revision={revision} language={language} onViewModel={(brand, model) => { setExpanded(true); setOnlySelection(false); setFocus(`${brand}|${model}`); }} /> : null}
+    {!bomEditing ? <MaterialNotices compact={!expanded} countries={countries} authorizationKey={authorizationKey} revision={revision} language={language}
+      showNotice={showNotice} onViewModel={(brand, model, country) => { setExpanded(true); onViewModel(brand, model, country); }} /> : null}
     {expanded ? <>
       <div className="mw-toolbar mw-calendar-tools"><button type="button" aria-label={t("Previous window", "上一窗口")} disabled={from === minimum} onClick={() => pan(-1)}>←</button>
         <input type="month" aria-label={t("Window start", "窗口开始")} value={monthIso(from)} min={monthIso(minimum)} max={monthIso(to)} onChange={e => { if (e.target.value) setWindow(Math.max(minimum, Math.min(to, monthIndex(e.target.value))), to); }} />
         <span>—</span><input type="month" aria-label={t("Window end", "窗口结束")} value={monthIso(to)} min={monthIso(from)} max={monthIso(maximum)} onChange={e => { if (e.target.value) setWindow(from, Math.min(maximum, Math.max(from, monthIndex(e.target.value)))); }} />
         <button type="button" aria-label={t("Next window", "下一窗口")} disabled={to === maximum} onClick={() => pan(1)}>→</button><button type="button" onClick={() => setWindow(now - 3, now)}>{t("Today", "今天")}</button>
-        <span className="mw-spacer" /><label><input type="checkbox" checked={onlySelection} disabled={!selectionComplete && !onlySelection} onChange={e => { setOnlySelection(e.target.checked); setFocus(null); }} /> {t("Selection", "当前选品")}</label>
-        {focus ? <button type="button" onClick={() => setFocus(null)}>{t("All models", "全部车型")}</button> : null}
-        {comparisonMaterials.length >= 2 ? <button type="button" className="mw-primary" onClick={() => onCompare(comparisonMaterials)}>{t("Compare", "对比")} {comparisonMaterials.length}</button> : null}
+        <span className="mw-spacer" />
+        {onCompare && comparisonMaterials.length >= 2 ? <button type="button" className="mw-primary" onClick={() => onCompare(comparisonMaterials)}>{t("Compare", "对比")} {comparisonMaterials.length}</button> : null}
       </div>
       <div className="mw-range"><input type="range" aria-label={t("Start handle", "开始滑柄")} min={minimum} max={maximum} value={from} onChange={e => setWindow(Math.min(Number(e.target.value), to), to)} /><input type="range" aria-label={t("End handle", "结束滑柄")} min={minimum} max={maximum} value={to} onChange={e => setWindow(from, Math.max(Number(e.target.value), from))} /></div>
       <div className="mw-calendar" style={{ "--mw-months": months.length } as CSSProperties}>
         <div className="mw-calendar-head"><span>{t("Model / Trim / Material", "车型 / 版本 / 基准物料")}</span><div>{months.map(m => <span key={m}>{new Date(`${monthIso(m)}-01T00:00:00Z`).toLocaleDateString(language === "en" ? "en-GB" : "zh-CN", { year: "2-digit", month: "short", timeZone: "UTC" })}</span>)}</div></div>
-        {lanes.filter(lane => !focus || `${lane.members[0].node.brand}|${lane.members[0].node.modelName}` === focus).map((lane, index, visible) => {
+        {lanes.map((lane, index, visible) => {
           const n = lane.members[0].node, previous = visible[index - 1]?.members[0].node;
           const ends: number[] = [];
           const bars = lane.members.map(row => {
@@ -167,9 +172,9 @@ export function MaterialTimelineBoard({ countries, noticeCountries = countries, 
               {lane.members.map((row, memberIndex) => {
                 const material = row.node, selectedIndex = comparisonIndex(material, comparisonMaterials);
                 return <span className="mw-chain-member" key={row.id}>{memberIndex ? <span aria-hidden="true">→</span> : null}
-                  <input type="checkbox" aria-label={`${t("Compare", "对比")} ${material.bomTemplate} ${lane.countries.join(",")}`} checked={selectedIndex >= 0} disabled={selectedIndex < 0 && comparisonMaterials.length >= 8} onChange={() => onToggleComparison(material)} />
+                  {onToggleComparison ? <input type="checkbox" aria-label={`${t("Compare", "对比")} ${material.bomTemplate} ${lane.countries.join(",")}`} checked={selectedIndex >= 0} disabled={selectedIndex < 0 && comparisonMaterials.length >= 8} onChange={() => onToggleComparison(material)} /> : null}
                   <button type="button" className="mw-link mw-material-code" onClick={() => openAssets([material])}><MaterialCompareLabel index={selectedIndex}>{material.bomTemplate}</MaterialCompareLabel></button>
-                  {memberIndex ? <button type="button" className="mw-pair-compare" aria-label={`${t("Compare", "对比")} ${lane.members[memberIndex - 1].node.bomTemplate} → ${material.bomTemplate}`} onClick={() => onCompare([lane.members[memberIndex - 1].node, material])}>Compare</button> : null}
+                  {onCompare && memberIndex > 0 ? <button type="button" className="mw-pair-compare" aria-label={`${t("Compare", "对比")} ${lane.members[memberIndex - 1].node.bomTemplate} → ${material.bomTemplate}`} onClick={() => onCompare([lane.members[memberIndex - 1].node, material])}>{t("Compare", "对比")}</button> : null}
                   {material.issues.length ? <span title={material.issues.join("\n")} aria-label={t("Review required", "待核对")}>⚠</span> : null}
                 </span>;
               })}<small title={lane.countries.join(", ")}>{lane.countries.join(" · ")}</small>

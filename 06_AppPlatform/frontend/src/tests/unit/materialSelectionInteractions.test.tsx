@@ -15,7 +15,7 @@ const comparison: ConfigComparison = {
   rows: [{ category: "Safety", featureName: "Same", values: [cell("6"), cell("6")] }, { category: "Safety", featureName: "Airbags", values: [cell("8"), cell("6", "AA")] }, { category: "Other", featureName: "Missing vs unavailable", values: [null, { ...cell("Not equipped"), availability: "unavailable" }] }],
 };
 function catalog(): AssetCatalog {
-  return { today: "2026-10-31", materials: [base("A"), base("B")],
+  return { today: "2026-10-31", usedBytes: 0, trashCapacity: null, materials: [base("A"), base("B")],
     bindings: [{ id: "link", materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "photos", versionId: null, rowVersion: 1 }],
     groups: [{ id: "photos", brand: "JAECOO", modelName: "J7", kind: "exterior", colourKey: "code:CL", name: "Black views", rowVersion: 1, references: ["A"], files: ["front", "rear"].map(id => ({ id, filename: `${id}.png`, contentType: "image/png", sha256: id })) }],
     versions: ["A", "B"].map(key => ({ id: `uuid-${key}`, brand: "JAECOO", modelName: base(key).modelName, bomTemplate: `${key}**`, number: 1, parentId: null, createdBy: "editor", createdAt: "2026-10-01", source: "matrix.xlsx", references: [key], files: [{ id: `source-${key}`, filename: "matrix.xlsx", contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", sha256: key }] })),

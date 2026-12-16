@@ -704,9 +704,10 @@ export function OrderGeniusPage() {
   const [showPtAdmin, setShowPtAdmin] = useState(false);
   const [showBomAdmin, setShowBomAdmin] = useState(false);
   const [assetRequest, setAssetRequest] = useState<MaterialAssetRequest | null>(null);
+  const [compareMode, setCompareMode] = useState(false);
   const [comparisonSelection, setComparisonSelection] = useState<{ scope: string; materials: MaterialIdentity[] }>({ scope: "", materials: [] });
   const [comparisonRequest, setComparisonRequest] = useState<{ scope: string; materials: MaterialIdentity[] } | null>(null);
-  const comparisonMaterials = comparisonSelection.scope === authorizationKey ? comparisonSelection.materials : EMPTY_COMPARISON;
+  const comparisonMaterials = compareMode && comparisonSelection.scope === authorizationKey ? comparisonSelection.materials : EMPTY_COMPARISON;
   const photoCatalog = useRef<{ scope: string; promise: Promise<AssetCatalog> } | null>(null);
   const loadPhotoCatalog = useCallback((): Promise<AssetCatalog> => {
     if (photoCatalog.current?.scope === authorizationKey) return photoCatalog.current.promise;
@@ -2465,6 +2466,11 @@ export function OrderGeniusPage() {
         <h1>Order Genius</h1>
         {canFillOrders ? <label className="og-new-batch"><input type="checkbox" aria-label="Enter new batch" checked={newBatchEntry} disabled={selectedMonth == null || quantitySaving}
           onChange={(event) => setNewBatchEntry(event.target.checked)} />填写新批次 / Enter new batch</label> : null}
+        {canFillOrders ? <label className="og-new-batch"><input type="checkbox" aria-label="Compare mode" checked={compareMode}
+          onChange={(event) => {
+            setCompareMode(event.target.checked);
+            if (!event.target.checked) { setComparisonSelection({ scope: authorizationKey, materials: [] }); setComparisonRequest(null); }
+          }} />Compare mode / 对比模式</label> : null}
         {selectedMonth != null ? (
           <div className={`og-pi-readiness ${quantityError || piPlanError || error ? "is-error" : piReady ? "is-ready" : "is-pending"}`} role="status" aria-live="polite">
             {piReadinessText}
@@ -3355,17 +3361,17 @@ export function OrderGeniusPage() {
       {canFillOrders && timelineCountries.length > 0 ? <MaterialTimelineBoard
         key={`notice-board:${authorizationKey}`}
         countries={timelineCountries}
-        noticeCountries={isAdmin ? countries.map((item) => item.countryCode) : userCountries}
-        selectionRows={combinedMatrix.rows}
-        selectionComplete={!loading && !error && selectedCountries.every((country) => Boolean(matrices[country])) && combinedMatrix.rows.length >= combinedMatrix.totalRows}
+        selectionRows={brandFilter || modelFilter || powertrainFilter || versionFilter || colourFilter || debouncedMaterialSearch || selectionDate || selectedMonth != null
+          ? (loading || error ? [] : visibleMatrixRows)
+          : undefined}
         authorizationKey={authorizationKey}
         bomEditing={showBomAdmin}
         canMaintainRelations={canMaintainBom}
         canManageReference={isAdmin}
         onOpenAssets={openMaterialAssets}
         comparisonMaterials={comparisonMaterials}
-        onToggleComparison={toggleComparison}
-        onCompare={openComparison}
+        onToggleComparison={compareMode ? toggleComparison : undefined}
+        onCompare={compareMode ? openComparison : undefined}
         onViewModel={(brand, model, noticeCountry) => {
           if (noticeCountry) setSelectedCountries([noticeCountry]);
           setBrandFilter(brand); setModelFilter(model); setPowertrainFilter("");
@@ -3400,7 +3406,7 @@ export function OrderGeniusPage() {
           photoScope={authorizationKey}
           loadPhotoCatalog={loadPhotoCatalog}
           comparisonMaterials={comparisonMaterials}
-          onToggleComparison={toggleComparison}
+          onToggleComparison={compareMode ? toggleComparison : undefined}
           columnWidthStorageScope={user?.username}
         />
       ) : (

@@ -12,7 +12,7 @@ const node = (base: string, values: Partial<MaterialTimelineNode> = {}): Materia
   lifecycleStatus: "active", effectiveFrom: "2026-10-15", effectiveTo: "2026-10-30", notes: [], issues: [], quoteDate: "2026-10-15", quotedSkuCount: 1, quoteReasons: [], ...values,
 });
 const data = (countryCode = "CH", nodes = [node("NEW**")]): MaterialTimelineResponse => ({ countryCode, today: "2026-10-12", windowFrom: "2026-09-12", windowTo: "2026-11-11", nodes, links: [], events: [] });
-const props = { countries: ["CH"], authorizationKey: "account1", selectionRows: [], selectionComplete: true, onViewModel: vi.fn(), onOpenAssets: vi.fn(), onCompare: vi.fn() };
+const props = { countries: ["CH"], authorizationKey: "account1", onViewModel: vi.fn(), onOpenAssets: vi.fn(), onCompare: vi.fn() };
 function Fixture({ override }: { override: Partial<Parameters<typeof MaterialTimelineBoard>[0]> }) {
   const [selected, setSelected] = useState<MaterialIdentity[]>([]);
   return <MaterialTimelineBoard {...props} comparisonMaterials={selected} onToggleComparison={({ brand, modelName, bomTemplate }) => setSelected(previous => previous.some(item => item.brand === brand && item.modelName === modelName && item.bomTemplate === bomTemplate)
@@ -47,17 +47,18 @@ describe("Lightweight Notice Board", () => {
     vi.spyOn(api, "getMaterialTimeline").mockImplementation(async country => data(country, [node("A**", country === "SE" ? { effectiveFrom: "2026-09-01" } : {})]));
     render(view({ countries: ["CH", "SE"] })); await waitFor(() => expect(document.querySelectorAll(".mw-calendar-row")).toHaveLength(2));
   });
-  it("selection-only keeps an explicit replacement chain, not all same-model bases", async () => {
+  it("follows order selection automatically and keeps explicit replacements, not unrelated bases", async () => {
     const source = data("CH", [node("A**"), node("B**"), node("C**"), node("OTHER**")]); source.links = [{ from: "A**", to: "B**" }, { from: "B**", to: "C**" }];
     vi.spyOn(api, "getMaterialTimeline").mockResolvedValue(source);
     const row: MaterialSkuMatrixRow & { _countryCode: string } = { materialCode: "B**-CL", bomTemplate: "B**", brand: "JAECOO", modelName: "J7", version: "FWD", colour: "Black", colourCode: "CL", powertrain: "PHEV", fobEur: 20000, lifecycleStatus: "active", months: {}, _countryCode: "CH", editable: true, displayStyle: null, remark: null, ttl: 0 };
-    render(view({ selectionRows: [row] })); await screen.findByText("OTHER**"); fireEvent.click(screen.getByLabelText("Selection"));
+    const rendered = render(view()); await screen.findByText("OTHER**"); rendered.rerender(view({ selectionRows: [row] }));
     expect(screen.queryByText("OTHER**")).toBeNull(); expect(document.querySelectorAll(".mw-calendar-row")).toHaveLength(1);
   });
-  it("disables incomplete selection and leaves it without showing stale rows", async () => {
+  it("does not present unrelated materials when a filter has no rows", async () => {
     vi.spyOn(api, "getMaterialTimeline").mockResolvedValue(data()); const rendered = render(view()); await screen.findByText("NEW**");
-    fireEvent.click(screen.getByLabelText("Selection")); rendered.rerender(view({ selectionComplete: false }));
-    expect(screen.queryByText("NEW**")).toBeNull(); fireEvent.click(screen.getByLabelText("Selection")); expect(screen.getByText("NEW**")).toBeTruthy();
+    rendered.rerender(view({ selectionRows: [] }));
+    expect(screen.queryByText("NEW**")).toBeNull();
+    rendered.rerender(view()); expect(screen.getByText("NEW**")).toBeTruthy();
   });
   it("clears old countries immediately and ignores late responses", async () => {
     let resolveOld: (value: MaterialTimelineResponse) => void = () => undefined;
@@ -70,9 +71,9 @@ describe("Lightweight Notice Board", () => {
     render(view({ countries: ["CH", "SE"] })); await screen.findByRole("alert"); expect(screen.queryByText("NEW**")).toBeNull();
     get.mockImplementation(async country => data(country)); fireEvent.click(screen.getByLabelText("Reload")); await screen.findByText("NEW**");
   });
-  it("keeps reminder country scope independent and never marks read on calendar navigation", async () => {
+  it("applies selected countries to reminders without marking them read", async () => {
     vi.spyOn(api, "getMaterialTimeline").mockResolvedValue(data()); const read = vi.spyOn(api, "readMaterialNotice");
-    render(view({ noticeCountries: ["CH", "SE"] })); await screen.findByText("NEW**"); expect(api.getMaterialNotices).toHaveBeenCalledWith("SE"); expect(read).not.toHaveBeenCalled();
+    render(view()); await screen.findByText("NEW**"); expect(api.getMaterialNotices).toHaveBeenCalledWith("CH"); expect(api.getMaterialNotices).not.toHaveBeenCalledWith("SE"); expect(read).not.toHaveBeenCalled();
   });
   it("loads WVTA only after opt-in and rejects mixed reference snapshots", async () => {
     const get = vi.spyOn(api, "getMaterialTimeline").mockImplementation(async (country, reference) => ({ ...data(country), ...(reference ? { wvtaReference: { status: "ready", filename: "ref.pdf", sha256: country, updatedAt: null, records: [] } } : {}) }));
@@ -109,10 +110,13 @@ describe("Lightweight Notice Board", () => {
     const response = data("CH", [node("A**"), node("B**"), node("C**")]);
     response.links = [{ from: "A**", to: "B**" }, { from: "B**", to: "C**" }];
     vi.spyOn(api, "getMaterialTimeline").mockResolvedValue(response);
-    render(view()); const chain = await screen.findByLabelText("Replacement chain");
+    const rendered = render(view({ onCompare: undefined, onToggleComparison: undefined }));
+    const chain = await screen.findByLabelText("Replacement chain");
     expect(Array.from(chain.querySelectorAll(".mw-material-code")).map(item => item.textContent)).toEqual(["A**", "B**", "C**"]);
     expect(document.querySelectorAll(".mw-calendar-row")).toHaveLength(1);
     expect(document.querySelectorAll(".mw-bar")).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: "Compare B** → C**" })).toBeNull();
+    rendered.rerender(view());
     fireEvent.click(screen.getByRole("button", { name: "Compare B** → C**" }));
     expect(props.onCompare).toHaveBeenCalledWith([expect.objectContaining({ bomTemplate: "B**" }), expect.objectContaining({ bomTemplate: "C**" })]);
     fireEvent.click(screen.getByRole("button", { name: "B**" }));

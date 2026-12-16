@@ -4,6 +4,7 @@ import type { MaterialNotice } from "../../types/orderGenius";
 import type { AssetLanguage } from "./materialAssetUi";
 interface Props {
   countries: string[]; authorizationKey: string; revision: number; defaultExpanded?: boolean; language?: AssetLanguage; compact?: boolean;
+  showNotice?: (notice: MaterialNotice) => boolean;
   onViewModel: (brand: string, model: string, country?: string, base?: string) => void;
 }
 interface EventGroup { key: string; notices: MaterialNotice[] }
@@ -16,7 +17,7 @@ function groupEvents(notices: MaterialNotice[]): EventGroup[] {
   }
   return [...groups.values()];
 }
-export function MaterialNotices({ countries, authorizationKey, revision, defaultExpanded = false, language = "en", compact = false, onViewModel }: Props) {
+export function MaterialNotices({ countries, authorizationKey, revision, defaultExpanded = false, language = "en", compact = false, showNotice, onViewModel }: Props) {
   const t = (en: string, zh: string): string => language === "en" ? en : zh;
   const countryKey = [...new Set(countries)].sort().join(","), scope = `${authorizationKey}|${countryKey}`;
   const currentScope = useRef(scope); currentScope.current = scope;
@@ -32,7 +33,7 @@ export function MaterialNotices({ countries, authorizationKey, revision, default
     }).catch(() => { if (current) setLoad({ scope, status: "error", notices: [] }); });
     return () => { current = false; };
   }, [scope, countryKey, revision, retry]);
-  const events = groupEvents(load.scope === scope && load.status === "ready" ? load.notices : []);
+  const events = groupEvents(load.scope === scope && load.status === "ready" ? (showNotice ? load.notices.filter(showNotice) : load.notices) : []);
   const mark = async (group: EventGroup): Promise<void> => {
     setBusy(true); setError(""); const read = group.notices.some(n => !n.read);
     const results = await Promise.allSettled(group.notices.filter(n => n.read !== read).map(n => api.readMaterialNotice(n.key, n.countryCode, read)));
@@ -42,7 +43,7 @@ export function MaterialNotices({ countries, authorizationKey, revision, default
   };
   if (compact) return <span className="mw-notices-compact" role="status">{t("Reminders", "提醒")} <span className="mw-count">{events.filter(g => g.notices.some(n => !n.read)).length}</span>{load.scope !== scope ? " …" : load.status === "error" ? ` · ${t("Unavailable", "读取失败")}` : ""}</span>;
   return <details className="mw-notices" open={defaultExpanded || undefined}>
-    <summary title={t("Personal reminders · ±30 days · independent of the order month", "个人提醒 · 前后30天 · 不随选品月份")}>{t("Reminders", "提醒")} <span className="mw-count">{events.filter(g => g.notices.some(n => !n.read)).length}</span>{load.scope !== scope ? " …" : load.status === "error" ? ` · ${t("Unavailable", "读取失败")}` : ""}</summary>
+    <summary title={t("Personal reminders · ±30 days", "个人提醒 · 前后30天")}>{t("Reminders", "提醒")} <span className="mw-count">{events.filter(g => g.notices.some(n => !n.read)).length}</span>{load.scope !== scope ? " …" : load.status === "error" ? ` · ${t("Unavailable", "读取失败")}` : ""}</summary>
     {load.status === "error" ? <button type="button" onClick={() => setRetry(v => v + 1)}>{t("Retry", "重试")}</button> : null}
     {events.map(group => {
       const n = group.notices[0], read = group.notices.every(item => item.read);
