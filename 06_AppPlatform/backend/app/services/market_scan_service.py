@@ -67,7 +67,7 @@ def _version_comparison_cache_key(
     length_max: float | None,
 ) -> str:
     payload = {
-        "kind": "version-comparison/v2",
+        "kind": "version-comparison/v3",
         "country": str(country or "").strip(),
         "targetPeriod": str(target_period or "").strip(),
         "timeRange": {
@@ -4575,7 +4575,7 @@ def _query_positioning_pricing_deck_impl(
         raise RuntimeError("Positioning pricing columns are incomplete")
 
     available_periods = _available_periods(columns)
-    resolved_period = _resolve_period(target_period, available_periods)
+    resolved_period = _resolve_deck_period(country, target_period, time_range, available_periods)
     custom_periods = _normalize_period_range(available_periods, time_range, resolved_period)
     selected_sales_mode = _normalize_positioning_sales_mode(sales_mode)
     sales_periods, sales_mode_label, sales_metric_label = _resolve_positioning_sales_window(
@@ -4940,7 +4940,7 @@ def _query_version_comparison_deck_impl(
         raise RuntimeError("Version comparison columns are incomplete")
 
     available_periods = _available_periods(columns)
-    resolved_period = _resolve_period(target_period, available_periods)
+    resolved_period = _resolve_deck_period(country, target_period, time_range, available_periods)
     custom_periods = _normalize_period_range(available_periods, time_range, resolved_period)
     selected_sales_mode = _normalize_positioning_sales_mode(sales_mode)
     sales_periods, sales_mode_label, sales_metric_label = _resolve_positioning_sales_window(
