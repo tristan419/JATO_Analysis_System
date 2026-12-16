@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pandas as pd
 import pytest
 
@@ -35,6 +37,38 @@ def test_deck_period_uses_country_freshness_only_for_default(
     assert market_scan_service._resolve_deck_period(
         country, period, time_range, [f"2026-{month:02d}" for month in range(1, 10)],
     ) == expected
+
+
+@pytest.mark.parametrize("deck", ["pricing", "comparison"])
+@pytest.mark.parametrize(("target_period", "expected"), [(None, "2026-08"), ("2026-09", "2026-09")])
+def test_product_decks_use_country_month_for_default(
+    monkeypatch: pytest.MonkeyPatch, deck: str, target_period: str | None, expected: str,
+) -> None:
+    periods = ["2026-08", "2026-09"]
+    monkeypatch.setattr(market_scan_service, "_get_columns", lambda: SimpleNamespace(length="length", msrp="msrp", version="version"))
+    monkeypatch.setattr(market_scan_service, "_available_periods", lambda _: periods)
+    monkeypatch.setattr(market_scan_service.repo, "current_dataset_token", lambda: "country-month-test")
+    monkeypatch.setattr(market_scan_service, "_country_options", lambda _: [{"value": "The Netherlands", "label": "The Netherlands"}])
+    monkeypatch.setattr(market_scan_service.repo, "country_data_freshness", lambda: [
+        {"country": "The Netherlands", "latestMonth": "2026 Aug"},
+    ])
+
+    class PeriodResolved(Exception):
+        pass
+
+    def check_period(available_periods, time_range, resolved_period):
+        assert available_periods == periods and time_range is None
+        assert resolved_period == expected
+        raise PeriodResolved
+
+    monkeypatch.setattr(market_scan_service, "_normalize_period_range", check_period)
+    filters = dict(country="The Netherlands", target_period=target_period, time_range=None, fuel_types=[],
+                   sales_mode="month", msrp_min=None, msrp_max=None, price_band_size=None)
+    with pytest.raises(PeriodResolved):
+        if deck == "pricing":
+            market_scan_service.query_positioning_pricing_deck(**filters, top_n=10, length_min=None, length_max=None)
+        else:
+            market_scan_service._query_version_comparison_deck_impl(**filters, segment=None, models=[])
 
 
 def test_total_ranking_drive_share_is_4wd_over_total() -> None:
