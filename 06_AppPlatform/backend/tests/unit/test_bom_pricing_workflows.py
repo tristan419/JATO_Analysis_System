@@ -33,6 +33,7 @@ def db():
               models.CountrySkuFobResolved, models.FobResolvedHistory,
               models.BrandColourSurchargeRule, models.SpecialColourSurchargeRule,
               models.BrandColourSwatchRule, models.CountryPaymentTermMaster,
+              models.PaymentTermPriceRule, models.PaymentTermAuditLog,
               models.CountryMaterialFinance, models.CountryFobSourceMapping,
               models.CountryTemplateFobPeriod, models.OrderQuantityCell,
               models.QuantityCellHistory, models.MaterialSkuRemarkHistory, models.MaterialLifecycle,
@@ -68,6 +69,30 @@ def sku(db, code, tier, brand="JAECOO", template="T**001", model="JAECOO7 SHS", 
     db.add(value)
     db.flush()
     return value
+
+
+def test_country_term_uses_active_rule_on_create_and_edit(db, monkeypatch):
+    # The overlap and impact reports use PostgreSQL-specific raw SQL.
+    monkeypatch.setattr(routes, "_has_overlap", lambda *args: False)
+    monkeypatch.setattr(routes, "_check_fob_impact", lambda *args: {})
+    user = SimpleNamespace(name="tester")
+    for code, method, days in [("TT", "TT", 0), ("LC60", "LC", 60)]:
+        db.add(models.PaymentTermPriceRule(payment_term_code=code, payment_method=method, lc_days=days))
+    db.commit()
+    result = routes.create_payment_term({
+        "countryCode": "SK", "paymentTermCode": "LC60", "validFrom": "2024-01",
+        "paymentMethod": "TT", "lcDays": 0,  # old client defaults
+    }, db, user)
+    assert repo.get_country_payment_term(db, "SK", "2023-12") is None
+    row = repo.get_country_payment_term(db, "SK", "2024-01")
+    assert (row.payment_term_code, row.payment_method, row.lc_days) == ("LC60", "LC", 60)
+    routes.update_payment_term(result["id"], {"paymentTermCode": "TT", "validTo": ""}, db, user)
+    row = repo.get_country_payment_term(db, "SK", "2026-12")
+    assert (row.payment_term_code, row.payment_method, row.lc_days) == ("TT", "TT", 0)
+    with pytest.raises(HTTPException) as exc:
+        routes.update_payment_term(result["id"], {"paymentTermCode": "LC999"}, db, user)
+    assert exc.value.status_code == 422
+    assert row.payment_term_code == "TT"
 
 
 def test_country_column_delete_restore_preserves_values_and_individually_deleted_records(db):
