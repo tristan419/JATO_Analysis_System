@@ -103,6 +103,22 @@ describe("selection comparison", () => {
 
 describe("selection photo preview", () => {
   const material = { ...base("A"), colourCode: "CL", interiorColourCode: "BK", interiorColorName: "Black" };
+  it("keeps the preview beside the swatch, flips at the edge and closes on scroll", async () => {
+    render(<MaterialColourPreview material={material} kind="exterior" name="Black" scope="user" loadCatalog={async () => catalog()} />);
+    const button = screen.getByRole("button");
+    const rect = vi.spyOn(button, "getBoundingClientRect").mockReturnValue(new DOMRect(100, 300, 14, 14));
+    fireEvent.mouseEnter(button);
+    await screen.findByAltText("Black");
+    const position = () => document.querySelector<HTMLElement>(".mw-swatch-preview")?.style;
+    expect(position()?.left).toBe("122px");
+    fireEvent.scroll(window);
+    expect(position()).toBeUndefined();
+    rect.mockReturnValue(new DOMRect(window.innerWidth - 30, window.innerHeight - 30, 14, 14));
+    fireEvent.mouseEnter(button);
+    await screen.findByAltText("Black");
+    expect(position()?.left).toBe(`${window.innerWidth - 286}px`);
+    expect(position()?.top).toBe(`${window.innerHeight - 176}px`);
+  });
   it("loads only the first photo on hover and opens the existing multi-angle gallery on click", async () => {
     const load = vi.fn(async () => catalog());
     render(<MaterialColourPreview material={material} kind="exterior" name="Black" scope="user" loadCatalog={load} />);

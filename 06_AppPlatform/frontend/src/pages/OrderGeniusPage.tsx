@@ -107,7 +107,6 @@ const MONTHS = [
   "Jan", "Feb", "Mar", "Apr", "May", "Jun",
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
-const BOM_ADMIN_SURCHARGE_BRANDS = ["OMODA", "JAECOO"] as const;
 const BOM_ADMIN_SURCHARGE_TYPES = [
   { value: "dual", label: "Dual" },
   { value: "special", label: "Special" },
@@ -119,12 +118,6 @@ const POWERTRAIN_COMMAND_OPTIONS = ["BEV", "HEV", "PHEV", "ICE", "MHEV", "REEV",
 }));
 const BOM_ADMIN_TOOLS_COMPACT_BREAKPOINT = 680;
 const BOM_ADMIN_TOOLS_PHONE_BREAKPOINT = 520;
-const DEFAULT_COLOUR_SURCHARGES: Record<string, number> = {
-  "OMODA|dual": 200,
-  "OMODA|special": 200,
-  "JAECOO|dual": 300,
-  "JAECOO|special": 300,
-};
 type SpecialColourSurchargeDraft = {
   brand: string;
   modelName: string;
@@ -135,7 +128,7 @@ type SpecialColourSurchargeDraft = {
 };
 
 const EMPTY_SPECIAL_COLOUR_SURCHARGE_DRAFT: SpecialColourSurchargeDraft = {
-  brand: "OMODA",
+  brand: "",
   modelName: "",
   colourCode: "",
   colourTier: "special",
@@ -3590,9 +3583,6 @@ type BomAdminTierGroups = {
   dual: any[];
   special: any[];
   allSkus: any[];
-  countryCodes: string[];
-  filledCountryCodes: string[];
-  filledCountryCodeSet: ReadonlySet<string>;
 };
 
 type BomColourCodeEditor = {
@@ -3922,7 +3912,10 @@ export function BomAdminPanel({
   const [skus, setSkus] = useState<any[]>([]);
   const [countries, setCountries] = useState<string[]>([]);
   const [activeFobCountries, setActiveFobCountries] = useState<string[]>([]);
-  const { countryOptions: accountCountryOptions } = useAccountCountryOptions();
+  const { countryOptions: accountCountryOptions, orderingCountries } = useAccountCountryOptions();
+  const paymentTerms = new Map(orderingCountries.map(country => [
+    country.countryCode.trim().toUpperCase(), country.paymentTermCode?.trim().toUpperCase(),
+  ]));
   const [loading, setLoading] = useState(true);
   const [searchText, setSearchText] = useState(cachedSearchText);
   const [debouncedSearch, setDebouncedSearch] = useState(cachedSearchText.trim());
@@ -3989,6 +3982,8 @@ export function BomAdminPanel({
   const [bulkFobSavingKey, setBulkFobSavingKey] = useState<string | null>(null);
   const [optimisticColourTiers, setOptimisticColourTiers] = useState<Record<string, BomAdminColourTier>>({});
   const [colourSurchargeRules, setColourSurchargeRules] = useState<ColourSurchargeRule[]>([]);
+  const [bomBrands, setBomBrands] = useState<string[]>([]);
+  const surchargeBrands = Array.from(new Set([...bomBrands, ...colourSurchargeRules.map(rule => rule.brand)]));
   const [colourSurchargeDrafts, setColourSurchargeDrafts] = useState<Record<string, string>>({});
   const [colourSurchargeStatus, setColourSurchargeStatus] = useState("");
   const [savingColourSurcharges, setSavingColourSurcharges] = useState(false);
@@ -4214,19 +4209,9 @@ export function BomAdminPanel({
       const res = await api.getOrderGeniusColourSurcharges();
       const rules = res.items || [];
       setColourSurchargeRules(rules);
-      const nextDrafts: Record<string, string> = {};
-      for (const brand of BOM_ADMIN_SURCHARGE_BRANDS) {
-        for (const type of BOM_ADMIN_SURCHARGE_TYPES) {
-          const key = colourSurchargeKey(brand, type.value);
-          const rule = rules.find(
-            (item) => colourSurchargeKey(item.brand, item.colourType) === key,
-          );
-          nextDrafts[key] = formatSurchargeDraft(
-            rule ? Number(rule.surchargeEur) : DEFAULT_COLOUR_SURCHARGES[key] ?? 0,
-          );
-        }
-      }
-      setColourSurchargeDrafts(nextDrafts);
+      setColourSurchargeDrafts(Object.fromEntries(rules.map(rule => [
+        colourSurchargeKey(rule.brand, rule.colourType), formatSurchargeDraft(rule.surchargeEur),
+      ])));
     } catch (e) {
       setColourSurchargeStatus(getErrorMessage(e));
     }
@@ -4334,6 +4319,7 @@ export function BomAdminPanel({
           setEditingBoms((current) => new Set([...current, editKey]));
         }
         setSkus(nextItems);
+        setBomBrands(res.brands ?? []);
         setOptimisticColourTiers((current) => {
           const next = { ...current };
           for (const sku of nextItems) {
@@ -5214,21 +5200,13 @@ export function BomAdminPanel({
     });
   };
 
-  const getBomCountryCodes = (allSkus: any[]): string[] =>
-    collectCountryCodes([
-      ...sortedCountries,
-      ...allSkus.flatMap((sku: any) =>
-        Object.keys((sku?.fobByCountry as Record<string, BomDraftFobEntry>) || {}),
-      ),
-    ]).filter((country) => sortedCountries.includes(country));
-
   const getFilledBomCountryCodes = (allSkus: any[]): string[] =>
-    getBomCountryCodes(allSkus).filter((countryCode) =>
+    sortedCountries.filter((countryCode) =>
       allSkus.some((sku: any) => getDraftBaseFob(sku?.fobByCountry?.[countryCode]) != null),
     );
 
   const getUnfilledBomCountryCodes = (allSkus: any[]): string[] =>
-    getBomCountryCodes(allSkus).filter((countryCode) =>
+    sortedCountries.filter((countryCode) =>
       !allSkus.some((sku: any) => getDraftBaseFob(sku?.fobByCountry?.[countryCode]) != null),
     );
 
@@ -5263,19 +5241,9 @@ export function BomAdminPanel({
   const setBulkFobCountryScope = (
     bomKey: string,
     allSkus: any[],
-    scope: "all" | "filled" | "unfilled" | "clear",
-  ) => {
-    updateBulkFobEditor(bomKey, allSkus, (current) => ({
-      ...current,
-      selectedCountries:
-        scope === "all"
-          ? getBomCountryCodes(allSkus)
-          : scope === "filled"
-            ? getFilledBomCountryCodes(allSkus)
-            : scope === "unfilled"
-              ? getUnfilledBomCountryCodes(allSkus)
-              : [],
-    }));
+    selectedCountries: string[],
+  ): void => {
+    updateBulkFobEditor(bomKey, allSkus, (current) => ({ ...current, selectedCountries }));
     setBulkFobErrors((prev) => {
       if (!prev[bomKey]) return prev;
       const next = { ...prev };
@@ -5296,7 +5264,7 @@ export function BomAdminPanel({
       else selected.delete(countryCode);
       return {
         ...current,
-        selectedCountries: getBomCountryCodes(allSkus).filter((code) =>
+        selectedCountries: sortedCountries.filter((code) =>
           selected.has(code),
         ),
       };
@@ -5326,36 +5294,20 @@ export function BomAdminPanel({
     }
 
     if (bomKey.includes("**")) {
+      const filled = getFilledBomCountryCodes(allSkus);
+      const countryCodes = editor.selectedCountries.filter(code => filled.includes(code));
+      if (!countryCodes.length) {
+        setBulkFobErrors(prev => ({ ...prev, [bomKey]: "Select countries with a default FOB first." }));
+        return;
+      }
+      const signed = numericDelta > 0 ? `+${numericDelta}` : String(numericDelta);
+      if (!window.confirm(`${bomKey} · ${signed} EUR\n${countryCodes.join(", ")}\nAdjust default FOB only? Dated prices and saved PIs stay unchanged.`)) return;
       setBulkFobSavingKey(bomKey);
       try {
-        const templateUpdates: BomFobPatch[] = [];
-        for (const countryCode of editor.selectedCountries) {
-          const sourceSku = allSkus.find((sku: any) => getDraftBaseFob(sku?.fobByCountry?.[countryCode]) != null);
-          const currentBase = getDraftBaseFob(sourceSku?.fobByCountry?.[countryCode]);
-          if (currentBase == null) continue;
-          const result = await api.updateBomTemplateFob({
-            bomTemplate: bomKey,
-            materialCodes: allSkus.map((sku: any) => String(sku.materialCode || "")),
-            countryCode,
-            baseFobEur: Math.max(0, Number((currentBase + numericDelta).toFixed(2))),
-            remark: getBomCountryFobRemark(allSkus, countryCode) || null,
-          });
-          for (const detail of result.details) {
-            const materialCode = String(detail.materialCode || "");
-            if (!materialCode) continue;
-            templateUpdates.push({
-              materialCode,
-              countryCode,
-              baseFobEur: result.baseFobEur,
-              colourSurchargeEur: detail.colourSurchargeEur == null ? null : Number(detail.colourSurchargeEur),
-              finalFobEur: detail.finalFobEur == null ? null : Number(detail.finalFobEur),
-              fobSourceMode: "template_base_country_adjust",
-              remark: getBomCountryFobRemark(allSkus, countryCode),
-            });
-          }
-        }
-        if (templateUpdates.length === 0) throw new Error("Selected countries do not have a template base yet.");
-        patchBomFobs(templateUpdates);
+        await api.adjustBomTemplateFobs({
+          bomTemplate: bomKey, materialCodes: allSkus.map(sku => String(sku.materialCode)),
+          countryCodes, deltaEur: numericDelta,
+        });
         updateBulkFobEditor(bomKey, allSkus, (current) => ({ ...current, deltaEur: String(numericDelta) }));
         setBulkFobErrors((prev) => {
           if (!prev[bomKey]) return prev;
@@ -5363,7 +5315,7 @@ export function BomAdminPanel({
           delete next[bomKey];
           return next;
         });
-        scheduleLoad(1200);
+        await load();
         onFobChanged?.();
       } catch (err) {
         setBulkFobErrors((prev) => ({ ...prev, [bomKey]: getErrorMessage(err) }));
@@ -5712,17 +5664,23 @@ export function BomAdminPanel({
   const handleSaveColourSurcharges = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const updates: Array<{ brand: string; colourType: string; surchargeEur: number }> = [];
-    for (const brand of BOM_ADMIN_SURCHARGE_BRANDS) {
+    for (const brand of surchargeBrands) {
       for (const type of BOM_ADMIN_SURCHARGE_TYPES) {
         const key = colourSurchargeKey(brand, type.value);
         const raw = (colourSurchargeDrafts[key] ?? "").trim();
+        const saved = colourSurchargeRules.find(rule => colourSurchargeKey(rule.brand, rule.colourType) === key);
+        if (!raw && !saved) continue;
         const surchargeEur = Number(raw);
         if (!raw || !Number.isFinite(surchargeEur) || surchargeEur < 0) {
           setColourSurchargeStatus(`${brand} ${type.label} needs a non-negative number.`);
           return;
         }
-        updates.push({ brand, colourType: type.value, surchargeEur });
+        if (saved?.surchargeEur !== surchargeEur) updates.push({ brand, colourType: type.value, surchargeEur });
       }
+    }
+    if (!updates.length) {
+      setColourSurchargeStatus("No changes.");
+      return;
     }
     try {
       setSavingColourSurcharges(true);
@@ -5730,7 +5688,8 @@ export function BomAdminPanel({
       for (const update of updates) {
         await api.updateOrderGeniusColourSurcharge(update);
       }
-      await loadColourSurcharges();
+      await Promise.all([loadColourSurcharges(), load()]);
+      onFobChanged?.();
       setColourSurchargeStatus("Saved colour surcharge rules.");
     } catch (e) {
       setColourSurchargeStatus(getErrorMessage(e));
@@ -6598,9 +6557,6 @@ export function BomAdminPanel({
         dual: [],
         special: [],
         allSkus: [],
-        countryCodes: [],
-        filledCountryCodes: [],
-        filledCountryCodeSet: new Set<string>(),
       };
       for (const s of gSkus) {
         const tier = getEffectiveColourTier(s);
@@ -6611,22 +6567,8 @@ export function BomAdminPanel({
       }
       result.set(bt, entry);
     }
-    for (const entry of result.values()) {
-      const countryCodes = collectCountryCodes([
-        ...sortedCountries,
-        ...entry.allSkus.flatMap((sku: any) =>
-          Object.keys((sku?.fobByCountry as Record<string, BomDraftFobEntry>) || {}),
-        ),
-      ]);
-      const filledCountryCodes = countryCodes.filter((countryCode) =>
-        entry.allSkus.some((sku: any) => getDraftBaseFob(sku?.fobByCountry?.[countryCode]) != null),
-      );
-      entry.countryCodes = countryCodes;
-      entry.filledCountryCodes = filledCountryCodes;
-      entry.filledCountryCodeSet = new Set(filledCountryCodes);
-    }
     return result;
-  }, [collectCountryCodes, getEffectiveColourTier, sortedCountries]);
+  }, [getEffectiveColourTier]);
 
   const sortedModelGroupEntries = useMemo(() => {
     return [...modelGroups.entries()].sort(([a], [b]) => {
@@ -6752,8 +6694,8 @@ export function BomAdminPanel({
     : (isPhoneToolsLayout ? 118 : 84);
   const toolsRowMarginBottom = 12;
   const bomSearchPlaceholder = isCompactToolsLayout
-    ? "Search model / material / country"
-    : "Search model / material / country (e.g. JAECOO7, T716, SE) — Enter or auto 1.2s";
+    ? "HEV, CH, Active"
+    : "Search model / material / country / LC · e.g. HEV, CH, Active or OMODA4, JAECOO5, JAECOO7, CH, GR, Active";
   const addMaterialButtonLabel = showAddMaterial
     ? (isPhoneToolsLayout ? "Hide Form" : "Hide + Material")
     : "+ Material";
@@ -6854,7 +6796,7 @@ export function BomAdminPanel({
       </div>
       <div className={`bom-admin-toolbar${toolsFlipped ? " is-tools-open" : ""}`} style={{ marginBottom: toolsRowMarginBottom }}>
         <div className="bom-admin-search-strip">
-          <input ref={searchInputRef} type="text" placeholder={bomSearchPlaceholder} title="Search model / material / country (e.g. JAECOO7, T716, SE). Press Enter or wait 1.2s." value={searchText}
+          <input ref={searchInputRef} type="text" aria-label="Search BOM" placeholder={bomSearchPlaceholder} title="HEV, CH, Active · OMODA4, JAECOO5, JAECOO7, CH, GR, Active. Press Enter or wait 1.2s." value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
@@ -7065,14 +7007,14 @@ export function BomAdminPanel({
                       {savingColourSurcharges ? "Saving..." : "Save"}
                     </button>
                   </div>
-                  <div style={{ display: "grid", gridTemplateColumns: "72px repeat(2, 1fr)", gap: 6, alignItems: "center" }}>
+                  <div style={{ display: "grid", gridTemplateColumns: "max-content repeat(2, minmax(0, 1fr))", gap: 6, alignItems: "center" }}>
                     <span />
                     {BOM_ADMIN_SURCHARGE_TYPES.map((type) => (
                       <span key={type.value} style={{ fontSize: 10, fontWeight: 800, color: "#64748b", textTransform: "uppercase" }}>
                         {type.label}
                       </span>
                     ))}
-                    {BOM_ADMIN_SURCHARGE_BRANDS.map((brand) => (
+                    {surchargeBrands.map((brand) => (
                       <Fragment key={brand}>
                         <span style={{ fontSize: 11, fontWeight: 800, color: "#334155" }}>{brand}</span>
                         {BOM_ADMIN_SURCHARGE_TYPES.map((type) => {
@@ -7082,8 +7024,10 @@ export function BomAdminPanel({
                               key={key}
                               type="number"
                               min={0}
-                              step={1}
+                              step="0.01"
                               value={colourSurchargeDrafts[key] ?? ""}
+                              aria-label={`${brand} ${type.label} surcharge`}
+                              placeholder="Not set"
                               onChange={(e) => setColourSurchargeDrafts((prev) => ({ ...prev, [key]: e.target.value }))}
                               style={{ width: "100%", fontSize: 11 }}
                             />
@@ -7119,7 +7063,8 @@ export function BomAdminPanel({
                     <>
                       <div style={{ display: "grid", gridTemplateColumns: "72px 1fr 70px 82px 1fr 64px", gap: 5, alignItems: "center" }}>
                         <select value={specialColourSurchargeDraft.brand} onChange={(e) => setSpecialColourSurchargeDraft((prev) => ({ ...prev, brand: e.target.value }))} style={{ fontSize: 10 }}>
-                          {BOM_ADMIN_SURCHARGE_BRANDS.map((brand) => <option key={brand}>{brand}</option>)}
+                          <option value="" disabled>Select brand</option>
+                          {surchargeBrands.map((brand) => <option key={brand}>{brand}</option>)}
                         </select>
                         <input type="text" placeholder="Model (blank = brand)" value={specialColourSurchargeDraft.modelName} onChange={(e) => setSpecialColourSurchargeDraft((prev) => ({ ...prev, modelName: e.target.value }))} style={{ fontSize: 10 }} />
                         <input type="text" placeholder="Code" value={specialColourSurchargeDraft.colourCode} onChange={(e) => setSpecialColourSurchargeDraft((prev) => ({ ...prev, colourCode: e.target.value.toUpperCase() }))} style={{ fontSize: 10, textTransform: "uppercase" }} />
@@ -7813,17 +7758,17 @@ export function BomAdminPanel({
                           const productSaveMessage = productSaveMessages[draftKey];
                           const isSavingProduct = savingProductKey === draftKey;
                           const copyDraft = copyDrafts[draftKey];
-                          const bulkFobEditor = bulkFobEditors[bomTemplate] || {
-                            deltaEur: "",
-                            selectedCountries: tiers.filledCountryCodes,
-                          };
-                          const editCountryOptions: BomEditCountryOption[] = tiers.countryCodes.map((countryCode) => {
-                            const hasFob = tiers.filledCountryCodeSet.has(countryCode);
+                          const bulkFobEditor = getBulkFobEditor(bomTemplate, allSkus);
+                          const filled = new Set(getFilledBomCountryCodes(allSkus));
+                          const editCountryOptions: BomEditCountryOption[] = sortedCountries.map((countryCode) => {
+                            const hasFob = filled.has(countryCode);
+                            const paymentTerm = paymentTerms.get(countryCode);
                             return {
                               code: countryCode,
                               hasFob,
+                              paymentTerm: bomTemplate.includes("**") ? paymentTerm : undefined,
                               selected: bulkFobEditor.selectedCountries.includes(countryCode),
-                              title: `${countryCode}${countryLabels.get(countryCode) ? ` · ${countryLabels.get(countryCode)}` : ""}${hasFob ? "" : " · no FOB on this BOM yet"}`,
+                              title: [countryCode, countryLabels.get(countryCode), paymentTerm, !hasFob && "no default FOB"].filter(Boolean).join(" · "),
                               onToggle: (checked: boolean) => toggleBulkFobCountry(bomTemplate, allSkus, countryCode, checked),
                             };
                           });
@@ -7975,12 +7920,12 @@ export function BomAdminPanel({
                               {renderTierCell('special', tiers.special, '#d97706', '#fffbeb')}
                               <td
                                 className="bom-lifecycle-cell"
-                                title={formatBomLifecycleTooltip(lifecycleStatus)}
+                                title={ref.lifecycleStatus === "not_yet_active" ? "Not yet active" : formatBomLifecycleTooltip(lifecycleStatus)}
                                 style={{ width: BOM_ADMIN_TRAILING_COLUMN_WIDTHS.lifecycle, minWidth: BOM_ADMIN_TRAILING_COLUMN_WIDTHS.lifecycle }}
                               >
                                 <div className="bom-lifecycle-readonly">
                                   <span className={`bom-lifecycle-pill bom-lifecycle-pill-${lifecycleStatus}`}>
-                                    {formatBomLifecycleLabel(lifecycleStatus)}
+                                    {ref.lifecycleStatus === "not_yet_active" ? "Not yet active" : formatBomLifecycleLabel(lifecycleStatus)}
                                   </span>
                                   {(ref.effectiveFrom || ref.effectiveTo) ? (
                                     <span className="bom-lifecycle-range">
@@ -8496,10 +8441,11 @@ export function BomAdminPanel({
                                       }}
                                       onApplyFobDelta={() => void applyBulkFobDelta(bomTemplate, allSkus)}
                                       onApplyQuickFobDelta={(deltaEur) => void applyBulkFobDelta(bomTemplate, allSkus, deltaEur)}
-                                      onSelectFilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, "filled")}
-                                      onSelectUnfilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, "unfilled")}
-                                      onSelectAllCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, "all")}
-                                      onClearCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, "clear")}
+                                      onSelectFilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, [...filled])}
+                                      onSelectUnfilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, getUnfilledBomCountryCodes(allSkus))}
+                                      onSelectAllCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, sortedCountries)}
+                                      onClearCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, [])}
+                                      onSelectPaymentGroup={(codes) => setBulkFobCountryScope(bomTemplate, allSkus, codes)}
                                       noteKey={`${draftKey}|remark|${currentBomTemplateRemark}`}
                                       noteDefaultValue={currentBomTemplateRemark}
                                       saveMessage={productSaveMessage}

@@ -22,7 +22,15 @@ export function MaterialColourPreview({ material, kind, name, background, scope,
     if (closeTimer.current) clearTimeout(closeTimer.current);
     if (!open) setResult(null);
     const rect = anchor.current?.getBoundingClientRect();
-    if (rect) setPosition({ left: Math.max(8, Math.min(rect.left, window.innerWidth - 256)), top: rect.bottom + 174 > window.innerHeight ? Math.max(8, rect.top - 174) : rect.bottom + 6 });
+    if (rect) {
+      const width = 248, height = 168, gap = 8;
+      const left = rect.right + gap + width <= window.innerWidth - gap ? rect.right + gap : rect.left - width - gap;
+      setPosition({
+        left: Math.max(gap, left),
+        top: Math.max(gap, Math.min(rect.top, window.innerHeight - height - gap)),
+        maxWidth: "calc(100vw - 16px)",
+      });
+    }
     setOpen(true);
   };
   const hide = (): void => { closeTimer.current = setTimeout(() => setOpen(false), 100); };
