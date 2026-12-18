@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.order_genius_schemas import (
+    BomTemplateFobAdjustment,
     ColourSurchargeUpdate,
     ExportRequest,
     PublishBaselineRequest,
@@ -1102,6 +1103,36 @@ def patch_bom_template_material_code(
         "materialCodes": list(mapping.values()),
         "updated": len(mapping),
     }
+
+
+@router.post("/bom-templates/adjust-fobs")
+def adjust_bom_template_fobs(
+    body: BomTemplateFobAdjustment,
+    session: Session = Depends(get_db_session),
+    user=Depends(require_min_role("editor")),
+) -> dict:
+    """Apply the same delta to explicitly selected country defaults in one transaction."""
+    template = clean_text(body.bomTemplate).upper()
+    codes = [clean_text(code).upper() for code in body.materialCodes]
+    countries = sorted({clean_text(code).upper() for code in body.countryCodes})
+    delta = round(body.deltaEur, 2)
+    if not delta or any(len(code) != 2 or not code.isalpha() for code in countries):
+        raise HTTPException(400, "Select valid countries and enter a non-zero FOB delta.")
+    _validate_material_access(session, user, codes)
+    _validate_template_access(session, user, template)
+    for country in countries:
+        validate_country_access(session, user.name, user.role, country)
+    try:
+        for country in countries:
+            repo.update_bom_template_base_fob(
+                session, template, codes, country, None, delta_eur=delta, changed_by=user.name,
+            )
+        session.commit()
+    except (LookupError, ValueError, IntegrityError) as exc:
+        session.rollback()
+        detail = "Could not save the selected FOBs" if isinstance(exc, IntegrityError) else str(exc)
+        raise HTTPException(409, detail=f"{country}: {detail}. No countries were changed.") from exc
+    return {"countryCodes": countries, "deltaEur": delta}
 
 
 @router.patch("/bom-templates/fob")
@@ -2236,9 +2267,10 @@ def get_bom_admin(
 ) -> dict:
     """Return BOM data with FOB per country, for the BOM admin panel."""
     permitted_countries = ordering_countries(session, user)
+    permitted_brands = ordering_brands(session, user)
     items, countries, fob_conflicts = repo.list_bom_with_fob(
         session,
-        allowed_brands=ordering_brands(session, user),
+        allowed_brands=permitted_brands,
         allowed_countries=permitted_countries,
         brand=brand,
         search=search,
@@ -2248,6 +2280,9 @@ def get_bom_admin(
     return {
         "items": items,
         "countries": countries,
+        "brands": sorted({brand_name for raw in repo.list_distinct_brands(session, include_inactive=True)
+                          if (brand_name := normalize_brand(raw))
+                          and (permitted_brands is None or brand_name in permitted_brands)}),
         "activeFobCountries": [code for code in repo.list_active_fob_country_codes(session)
                                if permitted_countries is None or code in permitted_countries],
         "fobConflicts": fob_conflicts,

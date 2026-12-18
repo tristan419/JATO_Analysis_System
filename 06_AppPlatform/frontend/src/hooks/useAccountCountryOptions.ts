@@ -19,6 +19,7 @@ function toCountryOption(country: CountryPaymentTerm): JatoCountryOption {
 
 export function useAccountCountryOptions(): {
   countryOptions: JatoCountryOption[];
+  orderingCountries: CountryPaymentTerm[];
   loading: boolean;
   error: string;
 } {
@@ -60,5 +61,5 @@ export function useAccountCountryOptions(): {
     return Array.from(byCode.values());
   }, [orderingCountries]);
 
-  return { countryOptions, loading, error };
+  return { countryOptions, orderingCountries, loading, error };
 }

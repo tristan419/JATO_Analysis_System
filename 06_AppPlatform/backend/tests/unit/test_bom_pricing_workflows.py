@@ -241,6 +241,97 @@ def test_bom_admin_searches_base_and_sku_in_one_material_facet(db, keyword, bran
     assert sorted(row.material_code for row in result) == expected
 
 
+def test_bom_search_combines_models_countries_powertrain_and_effective_lc(db):
+    for code, model, country, powertrain in [
+        ("A", "OMODA 4 HEV", "CH", "HEV"), ("B", "JAECOO5 BEV", "GR", "BEV"),
+        ("C", "JAECOO7 PHEV", "CH", "PHEV"), ("D", "JAECOO7 PHEV", "SE", "PHEV"),
+        ("E", "JAECOO8 BEV", "GR", "BEV"), ("F", "JAECOO5 HEV", "CH", "HEV"),
+        ("G", "JAECOO5 HEV", "CH", "HEV"), ("H", "JAECOO5 HEV", "CH", "HEV"),
+    ]:
+        item = sku(db, code, "single", brand="OMODA" if code == "A" else "JAECOO", model=model, template=f"{code}**")
+        item.powertrain = powertrain
+        if code == "F":
+            item.effective_to_date = date.today()
+        if code == "G":
+            item.effective_to_date = date.today() - timedelta(days=1)
+        if code == "H":
+            item.effective_from_date = date.today() + timedelta(days=1)
+        fob(db, code, 10000, country=country)
+    db.commit()
+
+    def search(query, allowed=None):
+        items, countries = repo.list_bom_with_fob(db, search=query, allowed_countries=allowed)
+        return {item["materialCode"] for item in items}, set(countries)
+
+    query = "active，omoda4，jaecoo5，jaecoo7，ch，gr，active"
+    assert search(query) == ({"A", "B", "C"}, {"CH", "GR"})
+    assert search(query, {"CH"}) == ({"A", "C"}, {"CH"})
+    assert search("hev, ch,active") == ({"A"}, {"CH"})
+    assert search("HEV, CH, phase out, history") == ({"F", "G"}, {"CH"})
+    assert search("not yet active, CH") == ({"H"}, {"CH"})
+    assert search("JAECOO5, HEV, CH, Active") == (set(), {"CH"})
+
+
+def test_bom_brands_ignore_search_but_respect_access_and_share_model_surcharges(db, monkeypatch):
+    models_to_price = [sku(db, name, "special", brand="EXLANTIX", model=name, template=f"{name}**")
+                       for name in ("ES", "ET")]
+    sku(db, "FUT", "single", brand="NEWCO", model="X")
+    sku(db, "HIDDEN", "single", brand="OMODA")
+    db.commit()
+    monkeypatch.setattr(routes, "ordering_brands", lambda *_: {"EXLANTIX", "NEWCO"})
+    monkeypatch.setattr(routes, "ordering_countries", lambda *_: {"CH"})
+    result = routes.get_bom_admin(None, "nothing matches", None, db, SimpleNamespace(role="editor"))
+    assert result["items"] == [] and result["brands"] == ["EXLANTIX", "NEWCO"]
+    assert repo.resolve_colour_surcharge_for_sku(db, models_to_price[0], "special")["status"] == "missing_rule"
+    repo.upsert_colour_surcharge(db, "exlantix", "special", 150)
+    db.flush()
+    assert [repo.resolve_colour_surcharge_for_sku(db, item, "special")["amount"] for item in models_to_price] == [150, 150]
+
+
+def test_bom_group_delta_is_atomic_preserves_surcharge_and_only_moves_priced_defaults(db):
+    for code, tier in [("S", "single"), ("D", "dual"), ("NONE", "single")]:
+        sku(db, code, tier)
+    ch = fob(db, "S", 11000, base=11000)
+    ch.remark = "kept"
+    dual = fob(db, "D", 11300, base=11000, surcharge=300)
+    gr = fob(db, "S", 9000, base=9000, country="GR")
+    se = fob(db, "S", 8000, base=8000, country="SE")
+    period = models.CountryTemplateFobPeriod(country_code="CH", bom_template="T**001", status="active",
+        valid_from=date.today(), base_fob_eur=15000)
+    db.add(period)
+    db.commit()
+    admin = SimpleNamespace(name="test", role="admin")
+    request = routes.BomTemplateFobAdjustment(bomTemplate="T**001", materialCodes=["S", "D", "NONE"],
+                                              countryCodes=["CH", "GR", "ch"], deltaEur=-9000)
+    with pytest.raises(HTTPException, match="GR") as rejected:
+        routes.adjust_bom_template_fobs(request, db, admin)
+    assert rejected.value.status_code == 409
+    assert ch.final_fob_eur == 11000 and gr.final_fob_eur == 9000
+    assert db.query(models.FobResolvedHistory).count() == 0
+    request.deltaEur = 200
+    result = routes.adjust_bom_template_fobs(request, db, admin)
+    assert result == {"countryCodes": ["CH", "GR"], "deltaEur": 200}
+    assert (ch.final_fob_eur, dual.final_fob_eur, gr.final_fob_eur, se.final_fob_eur) == (11200, 11500, 9200, 8000)
+    assert ch.remark == "kept" and period.base_fob_eur == 15000
+    assert db.query(models.CountrySkuFobResolved).count() == 4
+    assert db.query(models.FobResolvedHistory).count() == 3
+
+
+def test_bom_group_checks_every_country_before_adjusting(db, monkeypatch):
+    sku(db, "S", "single")
+    ch = fob(db, "S", 10000, base=10000)
+    db.commit()
+    def check(_session, _name, _role, country):
+        if country == "GR":
+            raise HTTPException(403, "Denied")
+    monkeypatch.setattr(routes, "validate_country_access", check)
+    request = routes.BomTemplateFobAdjustment(bomTemplate="T**001", materialCodes=["S"],
+                                              countryCodes=["CH", "GR"], deltaEur=100)
+    with pytest.raises(HTTPException) as denied:
+        routes.adjust_bom_template_fobs(request, db, SimpleNamespace(role="admin", name="test"))
+    assert denied.value.status_code == 403 and ch.final_fob_eur == 10000
+
+
 def test_list_loading_query_count_does_not_grow_with_materials(db):
     from sqlalchemy import event
     counts = []

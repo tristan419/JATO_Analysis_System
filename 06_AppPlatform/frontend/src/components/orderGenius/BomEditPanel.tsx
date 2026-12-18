@@ -4,6 +4,7 @@ import "./BomEditPanel.css";
 
 export type BomEditCountryOption = {
   code: string;
+  paymentTerm?: string;
   hasFob: boolean;
   selected: boolean;
   title: string;
@@ -31,6 +32,7 @@ type BomEditPanelProps = {
   onSelectUnfilledCountries: () => void;
   onSelectAllCountries: () => void;
   onClearCountries: () => void;
+  onSelectPaymentGroup: (codes: string[]) => void;
   noteKey: string;
   noteDefaultValue: string;
   saveMessage?: BomEditSaveMessage | null;
@@ -54,12 +56,17 @@ export function BomEditPanel({
   onSelectUnfilledCountries,
   onSelectAllCountries,
   onClearCountries,
+  onSelectPaymentGroup,
   noteKey,
   noteDefaultValue,
   saveMessage,
   onCopyMaterial,
   isSavingProduct,
 }: BomEditPanelProps) {
+  const paymentGroups = new Map<string, string[]>();
+  for (const { code, hasFob, paymentTerm } of countries) {
+    if (hasFob && paymentTerm) paymentGroups.set(paymentTerm, [...(paymentGroups.get(paymentTerm) ?? []), code]);
+  }
   return (
     <form onSubmit={onSubmit} className="bom-edit-product-form">
       <div className="bom-edit-main-row">
@@ -77,6 +84,9 @@ export function BomEditPanel({
         <CountryChipList
           countries={countries}
           selectedCountryCount={selectedCountryCount}
+          groups={Array.from(paymentGroups).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }))}
+          onSelectGroup={onSelectPaymentGroup}
+          saving={fobSaving}
         />
         <FobToolsBar
           deltaEur={fobDeltaEur}
@@ -132,9 +142,13 @@ export function BomEditPanel({
 function CountryChipList({
   countries,
   selectedCountryCount,
+  groups, onSelectGroup, saving,
 }: {
   countries: BomEditCountryOption[];
   selectedCountryCount: number;
+  groups: [string, string[]][];
+  onSelectGroup: (codes: string[]) => void;
+  saving: boolean;
 }) {
   return (
     <details className="bom-edit-country-details" open>
@@ -144,6 +158,13 @@ function CountryChipList({
         <strong>{selectedCountryCount}</strong>
       </summary>
       <div className="bom-edit-country-chips">
+        {groups.map(([term, codes]) => (
+          <button key={term} type="button" className="btn btn-sm btn-ghost" disabled={saving}
+            title={`Select ${term} countries with default FOB: ${codes.join(", ")}`}
+            onClick={() => onSelectGroup(codes)}>
+            {term} · {codes.length}
+          </button>
+        ))}
         {countries.map((country) => (
           <label
             key={`bom-edit-country-${country.code}`}

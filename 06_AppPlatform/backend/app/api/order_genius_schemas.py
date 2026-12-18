@@ -87,6 +87,13 @@ class ColourSurchargeRuleOut(BaseModel):
     is_active: bool
 
 
+class BomTemplateFobAdjustment(BaseModel):
+    bomTemplate: str = Field(min_length=1)
+    materialCodes: list[str] = Field(min_length=1)
+    countryCodes: list[str] = Field(min_length=1)
+    deltaEur: float = Field(allow_inf_nan=False)
+
+
 class ColourSurchargeUpdate(BaseModel):
     brand: str = Field(min_length=1)
     colourType: str = Field(min_length=1)

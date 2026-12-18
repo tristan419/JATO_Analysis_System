@@ -930,6 +930,7 @@ def update_bom_template_base_fob(
     country_code: str,
     base_fob_eur: float | None,
     *,
+    delta_eur: float | None = None,
     remark: str | None = None,
     update_remark: bool = False,
     changed_by: str | None = None,
@@ -978,6 +979,18 @@ def update_bom_template_base_fob(
     for row in rows:
         rows_by_material.setdefault(row.material_code, []).append(row)
 
+    if delta_eur is not None:
+        if not rows:
+            raise ValueError("No saved default FOB")
+        for group in rows_by_material.values():
+            _consistent_country_fob(group)
+        base = _resolve_colour_surcharge_reprice_base(session, skus[0], rows[0])["baseFobEur"]
+        if base is None:
+            raise ValueError("Confirm a unique template base FOB before adjusting")
+        base_fob_eur = round(float(base) + delta_eur, 2)
+        if base_fob_eur <= 0:
+            raise ValueError("Adjusted base FOB must be positive")
+
     payment_term = get_country_payment_term(session, normalized_country)
     payment_term_code = payment_term.payment_term_code if payment_term else "TT"
     baseline = get_latest_baseline(session)
@@ -998,6 +1011,8 @@ def update_bom_template_base_fob(
     now = datetime.now(timezone.utc)
     for sku in skus:
         sku_rows = rows_by_material.get(sku.material_code, [])
+        if delta_eur is not None and not sku_rows:
+            continue  # A delta must not enable a colour without a saved price.
         if base_fob_eur is None:
             for row in sku_rows:
                 row.is_active = False
@@ -1055,7 +1070,7 @@ def update_bom_template_base_fob(
             row.colour_surcharge_eur = surcharge or None
             row.final_fob_eur = final_fob
             row.fob_source_country_code = None
-            row.fob_source_mode = "template_base"
+            row.fob_source_mode = "template_base_country_adjust" if delta_eur is not None else "template_base"
             if update_remark:
                 row.remark = remark or None
             row.updated_at_utc = now
@@ -1862,14 +1877,18 @@ def list_bom_with_fob(
     all_countries = active_countries
     if allowed_countries is not None:
         all_countries = [country for country in all_countries if country in allowed_countries]
-    import re
     terms = re.split(r"[\s,，;；]+", search or "")
-    requested_countries = {term.upper() for term in terms if term.upper() in set(active_countries)}
+    requested_countries = {term.upper() for term in terms}.intersection(active_countries)
     if country_code:
         requested_countries.add(country_code.upper())
-    remaining_search = " ".join(term for term in terms if term.upper() not in requested_countries)
-    if requested_countries and allowed_countries is not None and not requested_countries.intersection(allowed_countries):
-        return ([], [], []) if include_conflicts else ([], [])
+    remaining_search = ",".join(
+        " ".join(word for word in clause.split() if word.upper() not in requested_countries)
+        for clause in re.split(r"[,，;；]", search or "")
+    ).strip(",")
+    if requested_countries and allowed_countries is not None:
+        requested_countries.intersection_update(allowed_countries)
+        if not requested_countries:
+            return ([], [], []) if include_conflicts else ([], [])
     skus = list_all_material_skus_for_admin(session, brand=brand, search=remaining_search, country_code=requested_countries or None,
                                            limit=limit, allowed_brands=allowed_brands)
     if requested_countries:
@@ -2424,42 +2443,61 @@ def list_all_material_skus_for_admin(
     stmt = select(MaterialSkuMaster)
     if allowed_brands is not None:
         stmt = stmt.where(func.upper(MaterialSkuMaster.brand).in_(allowed_brands))
-    if country_code:
-        countries = [country_code] if isinstance(country_code, str) else sorted(country_code)
-        materials = {code for country in countries for code in list_active_fob_material_codes(session, country)}
-        stmt = stmt.where(MaterialSkuMaster.material_code.in_(materials))
     if brand:
         stmt = stmt.where(MaterialSkuMaster.brand == brand)
+    lifecycle = set()
     if search:
-        from app.infra.business_search import search_expression, facet_words
+        # Match the LC badge after choosing the current SKU, not a stale stored label.
+        search = re.sub(r"\bnot[ _-]+yet[ _-]+active\b", "not_yet_active", search, flags=re.I)
+        search = re.sub(r"\bphase[ _-]+out\b", "phase_out", search, flags=re.I)
+        terms = re.split(r"[\s,，;；]+", search)
+        statuses = {"active", "phase_out", "historical", "history", "not_yet_active"}
+        lifecycle = {term.lower() for term in terms if term.lower() in statuses}
+        if "history" in lifecycle:
+            lifecycle.add("historical")
+        search = ",".join(
+            " ".join(word for word in clause.split() if word.lower() not in statuses)
+            for clause in re.split(r"[,，;；]", search)
+        ).strip(",")
+    if search:
+        from app.infra.business_search import search_expression, facet_words, compact
         columns = [MaterialSkuMaster.brand, MaterialSkuMaster.powertrain, MaterialSkuMaster.model_name,
                    MaterialSkuMaster.version, MaterialSkuMaster.material_code, MaterialSkuMaster.bom_template]
         vocabulary = session.execute(stmt.with_only_columns(*columns).distinct()).all()
         facets = [([column], facet_words(row[i] for row in vocabulary)) for i, column in enumerate(columns[:4])]
         facets.append((columns[4:], facet_words(value for row in vocabulary for value in row[4:])))
-        facets[1][1].update({"EV", "SHS"})
-        import re
+        facets[1][1].update({"EV", "SHS", "HEV", "MHEV", "PHEV", "BEV", "ICE", "REEV", "FCV"})
+        # Match compact family names such as OMODA4 against "OMODA 4 HEV".
+        facets[2][1].update(match[0] for row in vocabulary
+                            if (match := re.match(r"[A-Z]+\d+", compact(row[2] or ""))))
         facets[4][1].update(term.upper() for term in re.split(r"[\s,，;；]+", search)
                             if re.fullmatch(r"\d{2,5}|T\d[A-Za-z0-9*]+", term, re.IGNORECASE))
         expression = search_expression(search, columns, facets)
         if expression is not None:
             stmt = stmt.where(expression)
+    if country_code:
+        countries = [country_code] if isinstance(country_code, str) else sorted(country_code)
+        materials = {code for country in countries for code in list_active_fob_material_codes(session, country)}
+        stmt = stmt.where(MaterialSkuMaster.material_code.in_(materials))
     stmt = stmt.order_by(
         MaterialSkuMaster.material_code,
         MaterialSkuMaster.is_active.desc(),
         MaterialSkuMaster.row_version.desc(),
     )
-    if limit is not None:
+    if limit is not None and not lifecycle:
         stmt = stmt.limit(limit * 2)  # fetch extra to account for dedup
     all_rows = list(session.execute(stmt).scalars().all())
 
     # Deduplicate: one row per material_code, preferring active + highest version
     seen: set[str] = set()
     deduped: list[MaterialSkuMaster] = []
+    today = date.today()
     for row in all_rows:
         if row.material_code in seen:
             continue
         seen.add(row.material_code)
+        if lifecycle and resolve_effective_lifecycle_status(row, today) not in lifecycle:
+            continue
         deduped.append(row)
         if limit is not None and len(deduped) >= limit:
             break
@@ -3582,13 +3620,10 @@ def update_sku_colour_tier(
 # ── Distinct filter values ─────────────────────────────────────────────
 
 
-def list_distinct_brands(session: Session) -> list[str]:
-    stmt = (
-        select(MaterialSkuMaster.brand)
-        .where(MaterialSkuMaster.is_active == True)
-        .distinct()
-        .order_by(MaterialSkuMaster.brand)
-    )
+def list_distinct_brands(session: Session, *, include_inactive: bool = False) -> list[str]:
+    stmt = select(MaterialSkuMaster.brand).distinct().order_by(MaterialSkuMaster.brand)
+    if not include_inactive:
+        stmt = stmt.where(MaterialSkuMaster.is_active == True)
     return [row[0] for row in session.execute(stmt).all()]
 
 

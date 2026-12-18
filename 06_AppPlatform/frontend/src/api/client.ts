@@ -5569,6 +5569,7 @@ export const api = {
     return request<{
       items: any[];
       countries: string[];
+      brands?: string[];
       activeFobCountries?: string[];
       fobConflicts?: Array<Record<string, unknown>>;
     }>("/order-genius/bom-admin" + (qs ? "?" + qs : ""));
@@ -5600,6 +5601,11 @@ export const api = {
       "/order-genius/bom-templates/fob",
       { method: "PATCH", body: JSON.stringify(body) },
     ),
+
+  adjustBomTemplateFobs: (body: { bomTemplate: string; materialCodes: string[]; countryCodes: string[]; deltaEur: number }) =>
+    request<{ countryCodes: string[]; deltaEur: number }>("/order-genius/bom-templates/adjust-fobs", {
+      method: "POST", body: JSON.stringify(body),
+    }),
 
   listBomTemplateFobPeriods: (params: { bomTemplate: string; countryCode: string }) => {
     const qs = new URLSearchParams({

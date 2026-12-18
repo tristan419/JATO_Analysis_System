@@ -86,6 +86,62 @@ describe("BOM Admin A load continuity", () => {
     vi.useRealTimers();
   });
 
+  it("offers brand-wide rules independent of search and saves only explicit changes, including zero", async () => {
+    vi.spyOn(api, "getBomAdmin").mockResolvedValue({ ...bomResponse("OMODA4"), brands: ["EXLANTIX", "NEWCO", "OMODA"] });
+    vi.mocked(api.getOrderGeniusColourSurcharges).mockResolvedValue({ items: [{
+      colourSurchargeRuleId: "old", brand: "OMODA", colourType: "dual", surchargeEur: 200, isActive: true,
+    }] });
+    const save = vi.spyOn(api, "updateOrderGeniusColourSurcharge").mockImplementation(async body => ({
+      ...body, colourSurchargeRuleId: "new", isActive: true,
+    }));
+    render(<BomAdminPanel isAdmin={true} />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByLabelText("Search BOM").getAttribute("placeholder")).toContain("HEV, CH, Active");
+    fireEvent.click(screen.getByText("Edit tools"));
+    const charge = screen.getByLabelText("EXLANTIX Special surcharge");
+    expect(screen.getByLabelText<HTMLInputElement>("NEWCO Dual surcharge").value).toBe("");
+    expect(screen.getByLabelText<HTMLInputElement>("OMODA Dual surcharge").value).toBe("200");
+    fireEvent.change(charge, { target: { value: "0" } });
+    const form = charge.closest("form");
+    if (!form) throw new Error("Missing surcharge form");
+    await act(async () => { fireEvent.submit(form); });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith({ brand: "EXLANTIX", colourType: "special", surchargeEur: 0 });
+  });
+
+  it("selects a payment group within visible priced countries and applies one confirmed delta", async () => {
+    const response = bomResponse("ET");
+    const fobByCountry = Object.fromEntries(["SE", "CH", "GR", "HR"].map(code => [code, { baseFobEur: 11000 }]));
+    vi.spyOn(api, "getBomAdmin").mockResolvedValue({
+      ...response, countries: ["SE", "CH", "GR", "DK"], items: [{ ...response.items[0], fobByCountry }],
+    });
+    vi.mocked(api.getAccountCountryOptions).mockResolvedValue({
+      items: ["SE", "CH", "GR", "HR", "DK"].map(code => ({
+        countryCode: code, countryName: code, paymentTermCode: code === "SE" ? "TT" : "LC90",
+        paymentMethod: null, lcDays: null,
+      })),
+    });
+    const adjust = vi.spyOn(api, "adjustBomTemplateFobs").mockResolvedValue({ countryCodes: ["CH", "GR"], deltaEur: 200 });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    await act(async () => { render(<BomAdminPanel isAdmin={true} />); });
+    fireEvent.click(screen.getByRole("button", { name: /OMODA ET/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByText("LC90 · 2"));
+    expect(screen.getByLabelText<HTMLInputElement>("CH").checked).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("GR").checked).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>("SE").checked).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>("DK").checked).toBe(false);
+    expect(screen.queryByLabelText("HR")).toBeNull();
+    const quick = screen.getByRole("button", { name: "Apply to 2" }).parentElement;
+    if (!quick) throw new Error("Missing FOB tools");
+    fireEvent.click(within(quick).getByText("+200"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("CH, GR"));
+    expect(adjust).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(within(quick).getByText("+200")); });
+    expect(adjust).toHaveBeenCalledTimes(1);
+    expect(adjust).toHaveBeenCalledWith({ bomTemplate: "T-ET-**", materialCodes: ["T-ET"], countryCodes: ["CH", "GR"], deltaEur: 200 });
+  });
+
   it("orders model groups by brand, numeric model and saved powertrain after reload", async () => {
     const identities: Array<[string, string, string]> = [
       ["JAECOO", "JAECOO5 HEV", "HEV"],
