@@ -27,7 +27,7 @@ from app.api.order_genius_schemas import (
 from app.core.config import PROJECT_ROOT
 from app.core.security import (require_min_role, require_roles, validate_country_access,
                                validate_brand_access, ordering_brands, ordering_countries, is_admin)
-from app.db.models import CountryPaymentTermMaster, CountryTemplateFobPeriod, PaymentTermAuditLog, User
+from app.db.models import CountryPaymentTermMaster, CountryTemplateFobPeriod, PaymentTermAuditLog, PaymentTermPriceRule, User
 from app.db.session import get_db_session
 from app.infra import order_genius_repository as repo
 from app.services import material_master_upload_service as upload_svc
@@ -2519,6 +2519,13 @@ def list_country_payment_term_admin(
     }
 
 
+def _active_payment_rule(session: Session, code: str) -> PaymentTermPriceRule:
+    for rule in repo.list_payment_term_rules(session):
+        if rule.payment_term_code == code:
+            return rule
+    raise HTTPException(status_code=422, detail="Unknown or inactive payment term")
+
+
 @router.post("/payment-terms/countries")
 def create_payment_term(
     body: dict,
@@ -2527,15 +2534,16 @@ def create_payment_term(
 ) -> dict:
     """Create a new payment term for a country."""
     code = body["countryCode"]
+    rule = _active_payment_rule(session, body.get("paymentTermCode", ""))
     if _has_overlap(session, code, body.get("validFrom"), body.get("validTo")):
         raise HTTPException(status_code=409, detail="Overlap with existing active term")
     row = repo.create_payment_term(
         session,
         country_code=code,
         country_name=body.get("countryName", code),
-        payment_term_code=body["paymentTermCode"],
-        payment_method=body.get("paymentMethod", "LC"),
-        lc_days=body.get("lcDays", 0),
+        payment_term_code=rule.payment_term_code,
+        payment_method=rule.payment_method,
+        lc_days=rule.lc_days,
         valid_from_month=body.get("validFrom"),
         valid_to_month=body.get("validTo"),
         remark=body.get("remark"),
@@ -2564,12 +2572,15 @@ def update_payment_term(
     old_from = row.valid_from_month
     old_to = row.valid_to_month
 
+    if "paymentTermCode" in body:
+        rule = _active_payment_rule(session, body["paymentTermCode"])
+        row.payment_term_code = rule.payment_term_code
+        row.payment_method = rule.payment_method
+        row.lc_days = rule.lc_days
     if body.get("validFrom") is not None:
-        row.valid_from_month = body["validFrom"]
+        row.valid_from_month = body["validFrom"] or None
     if body.get("validTo") is not None:
-        row.valid_to_month = body["validTo"]
-    if body.get("paymentTermCode"):
-        row.payment_term_code = body["paymentTermCode"]
+        row.valid_to_month = body["validTo"] or None
     if body.get("remark") is not None:
         row.remark = body["remark"]
     row.is_active = body.get("isActive", row.is_active)

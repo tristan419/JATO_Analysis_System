@@ -8618,6 +8618,12 @@ export function BomAdminPanel({
   );
 }
 
+function newCountryTerm() {
+  const today = new Date();
+  const validFrom = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+  return { countryCode: "", countryName: "", paymentTermCode: "TT", validFrom };
+}
+
 function PaymentTermAdminPanel() {
   const [pts, setPts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -8626,20 +8632,20 @@ function PaymentTermAdminPanel() {
   const [impact, setImpact] = useState<Record<string, any> | null>(null);
   const [confirmMsg, setConfirmMsg] = useState("");
   const [showAddPt, setShowAddPt] = useState(false);
-  const [newPt, setNewPt] = useState({ countryCode: "", countryName: "", paymentTermCode: "TT" });
+  const [newPt, setNewPt] = useState(newCountryTerm);
 
   const addPaymentTerm = async () => {
-    if (!newPt.countryCode || !newPt.countryName) return;
+    if (!newPt.countryCode || !newPt.countryName || !newPt.validFrom) return;
     const t = localStorage.getItem("jato_auth_token");
     const h: Record<string, string> = { "Content-Type": "application/json" };
     if (t) h["X-Auth-Token"] = t;
     try {
       const res = await fetch(apiUrl("/order-genius/payment-terms/countries"), {
         method: "POST", headers: h,
-        body: JSON.stringify({ countryCode: newPt.countryCode.toUpperCase(), countryName: newPt.countryName, paymentTermCode: newPt.paymentTermCode, paymentMethod: "TT" }),
+        body: JSON.stringify(newPt),
       });
       if (!res.ok) throw new Error(await res.text());
-      setNewPt({ countryCode: "", countryName: "", paymentTermCode: "TT" });
+      setNewPt(newCountryTerm());
       setShowAddPt(false);
       load();
     } catch (e) { alert(getErrorMessage(e)); }
@@ -8721,7 +8727,9 @@ function PaymentTermAdminPanel() {
               style={{ fontSize: 12, padding: "4px 8px" }}>
               {["TT","LC60","LC90","LC120"].map(p => <option key={p} value={p}>{p}</option>)}
             </select>
-            <button className="btn btn-sm btn-primary" onClick={addPaymentTerm}>Add</button>
+            <label>Valid from <input type="month" value={newPt.validFrom} required
+              onChange={e => setNewPt({ ...newPt, validFrom: e.target.value })} /></label>
+            <button className="btn btn-sm btn-primary" onClick={addPaymentTerm} disabled={!newPt.validFrom}>Add</button>
             <button className="btn btn-sm btn-ghost" onClick={() => setShowAddPt(false)}>Cancel</button>
           </>
         )}
