@@ -224,10 +224,17 @@ def _read(columns, months, fields, values, ranges) -> pd.DataFrame:
     return frame.rename(columns=project)
 
 
-def _period(request, countries, coverage, months):
-    observed = set().union(*(coverage[c] for c in countries))
-    start = _month_index(request.start) if request else max(min(months), max(observed or months) - 11)
-    end = _month_index(request.end) if request else max(observed or months)
+def _period(request, countries, coverage, months, *, trend=False, raw=False):
+    if not request:
+        if raw:
+            end = max(set().union(*(coverage[c] for c in countries)) or months)
+        else:
+            common = frozenset.intersection(*(coverage[c] for c in countries))
+            if not common:
+                _error("no_common_month", hint="Specify time_range or use query_data with latest_per_country=true.")
+            end = max(common)
+        return (max(min(months), end - 11) if trend or raw else end), end
+    start, end = _month_index(request.start), _month_index(request.end)
     if start is None or end is None or not 0 <= end - start < 36:
         _error("invalid_period", maxMonths=36)
     return start, end
@@ -358,23 +365,43 @@ def market_query(request: MarketQuery, *, export_cap: int | None = None) -> dict
         raise HTTPException(409, {"code": "dataset_changed", "datasetVersion": version})
     coverage = _coverage(token, fields["Country"], tuple(months.items()))
     countries, values, ranges = _filter_plan(request.filters, schema, fields, coverage)
-    start, end = _period(request.filters.time_range, countries, coverage, months)
     dimensions = [_field(name, fields) for name in request.group_by if name not in TIME_FIELDS]
     time_dims = [name for name in request.group_by if name in TIME_FIELDS]
     if len(time_dims) > 1 or len(dimensions) != len(set(dimensions)):
         _error("invalid_grouping")
-    grain = next(iter(time_dims), "Month" if request.comparisons else None)
+    latest = {}
+    if request.latest_per_country:
+        if request.filters.time_range or request.columns or time_dims not in ([], ["Month"]) or "rank" in request.metrics:
+            _error("invalid_latest_per_country", hint="Use monthly aggregates without time_range, columns or rank.")
+        latest = {c: max(coverage[c], default=None) for c in countries}
+        requested_months = set(latest.values()) - {None}
+        if not requested_months:
+            _error("no_observed_month")
+        start, end = min(requested_months), max(requested_months)
+        if "Country" not in dimensions:
+            dimensions.insert(0, "Country")
+    else:
+        start, end = _period(request.filters.time_range, countries, coverage, months,
+                             trend=bool(time_dims), raw=bool(request.columns))
+        requested_months = set(range(start, end + 1))
+    grain = next(iter(time_dims), "Month" if request.comparisons or latest else None)
     if request.comparisons and grain != "Month":
         _error("comparison_requires_month")
-    requested_months = set(range(start, end + 1))
     periods = {month: {method: _comparison_months(month, method) for method in request.comparisons}
-               for month in range(start, end + 1)} if request.comparisons else {}
+               for month in sorted(requested_months)} if request.comparisons else {}
     comparison_months = {month for windows in periods.values() for window in windows.values() for month in window}
-    gaps = {name: [_month_label(month) for month in sorted(requested_months - coverage[name])]
-            for name in countries if not coverage[name].issuperset(requested_months)}
-    comparison_gaps = {name: [_month_label(month) for month in sorted(comparison_months - coverage[name])]
-                       for name in countries if not coverage[name].issuperset(comparison_months)}
-    dates = [months[index] for index in range(start, end + 1) if index in months]
+    gaps, comparison_gaps = {}, {}
+    for name in countries:
+        if latest and latest[name] is None:
+            gaps[name] = []
+            continue
+        target = {latest[name]} if latest else requested_months
+        if missing := target - coverage[name]:
+            gaps[name] = [_month_label(i) for i in sorted(missing)]
+        required = {i for m in target for window in periods.get(m, {}).values() for i in window}
+        if missing := required - coverage[name]:
+            comparison_gaps[name] = [_month_label(i) for i in sorted(missing)]
+    dates = [months[index] for index in sorted(requested_months) if index in months]
     share_keys = []
     if request.columns:
         if request.group_by or request.comparisons or request.share_base_filters or request.metrics not in ([], ["registrations"]):
@@ -385,11 +412,11 @@ def market_query(request: MarketQuery, *, export_cap: int | None = None) -> dict
         has_data = not frame.empty
     else:
         keys = [*dimensions, *([grain] if grain else [])]
-        begin = min(comparison_months | {start})
+        indices = sorted(requested_months | comparison_months)
         buckets = {}
-        for index in range(begin, end + 1):
+        for index in indices:
             buckets.setdefault(_period_key(index, grain) if grain else "", []).append(index)
-        columns = [months[index] for index in range(begin, end + 1) if index in months]
+        columns = [months[index] for index in indices if index in months]
         names = {metric for metric in request.metrics if isinstance(metric, str)}
         numeric = {}
         for metric in request.metrics:
@@ -408,6 +435,9 @@ def market_query(request: MarketQuery, *, export_cap: int | None = None) -> dict
         frame = _group(frame, dimensions, grain, buckets, months, numeric)
         if periods:
             frame = _comparisons(frame, dimensions, periods, countries, coverage)
+        if latest:
+            labels = {c: _month_label(i) if i is not None else None for c, i in latest.items()}
+            frame = frame.loc[frame["Month"].eq(frame["Country"].map(labels))].copy()
         has_data = bool(frame["registrations"].notna().any())
         if request.share_base_filters and "market_share" not in names:
             _error("share_base_requires_market_share")
@@ -421,7 +451,7 @@ def market_query(request: MarketQuery, *, export_cap: int | None = None) -> dict
             base = _read(split, dates, fields, {k: v for k, v in values.items() if k in audience},
                          {k: v for k, v in ranges.items() if k in audience})
             base[dates] = base[dates].apply(pd.to_numeric, errors="coerce")
-            eligible = {k: [i for i in indices if i >= start] for k, indices in buckets.items() if max(indices) >= start}
+            eligible = {k: ids for k, ids in buckets.items() if ids[0] in requested_months}
             base = _group(base, split, grain, eligible, months, {}).rename(columns={"registrations": "__total"})
             if groups:
                 frame = frame.merge(base, on=groups, how="left", validate="many_to_one")
@@ -442,6 +472,8 @@ def market_query(request: MarketQuery, *, export_cap: int | None = None) -> dict
     page = _records(frame.iloc[offset:offset + limit])
     effective = {"countries": countries, "timeRange": {"start": _month_label(start), "end": _month_label(end)},
                  "fields": request.filters.fields, "ranges": request.filters.ranges, "shareBaseFilters": share_keys}
+    if latest:
+        effective.update(timeRange=None, latestMonthByCountry=labels)
     _stable(token)
     if export_cap is None and len(json.dumps(page, ensure_ascii=False).encode()) > MAX_RESPONSE_BYTES:
         _error("response_limit", hint="Request fewer rows or fields.")
@@ -464,7 +496,8 @@ def get_chart_data(dataset: str, group: str, chart: str, filters: MarketFilters,
     countries, values, ranges = _filter_plan(filters, schema, fields, coverage)
     if ranges or any(not isinstance(value, str) for choices in values.values() for value in choices):
         _error("chart_supports_only_text_filters", hint="Use query_data for typed filters.")
-    start, end = _period(filters.time_range, countries, coverage, months)
+    start, end = _period(filters.time_range, countries, coverage, months,
+                         trend=group == "time_insight" or chart == "price_migration")
     if not all(coverage[c].issuperset(range(start, end + 1)) for c in countries):
         _error("chart_requires_covered_period", hint="Use query_data to inspect coverage gaps.")
     request = {"group": group, "chart": chart, "filters": {fields[k]: v for k, v in values.items()},

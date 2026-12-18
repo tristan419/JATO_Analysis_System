@@ -176,6 +176,8 @@ def _register_v2(server: FastMCP) -> None:
     @server.tool(**READ_TOOL)
     def query_data(query: MarketQuery) -> dict[str, object]:
         """Read registrations, rankings or market shares grouped by actual fields. Null countries means all markets.
+        Without time_range, snapshots use the latest month covered by every selected market. Set
+        latest_per_country=true for individually dated snapshots. Explicit time groups instead show up to 12 months.
         Use columns instead of group_by for raw vehicle configuration rows. Pass datasetVersion as
         dataset_version and nextOffset as offset to continue the same result. Null is unknown, not zero.
         """
@@ -184,6 +186,8 @@ def _register_v2(server: FastMCP) -> None:
     @server.tool(**READ_TOOL)
     def compare_data(query: MarketQuery) -> dict[str, object]:
         """Compare markets, models or time periods. Set comparisons to MoM, YoY, YTD or R12 as needed.
+        Omit time_range and time group for the latest common month. Use latest_per_country=true
+        only for separately dated results, not a same-month ranking.
         Monthly comparison rows need complete source windows; unavailable comparisons return null.
         """
         return read(market.market_query, query)

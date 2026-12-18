@@ -65,6 +65,47 @@ def test_discovery_and_country_specific_fields_follow_snapshot(warehouse):
     assert "2026-10" in updated["months"]
 
 
+def test_latest_snapshot_defaults_to_observed_intersection(warehouse):
+    client, path, data = warehouse
+    query = {"filters": {"countries": ["SE", "DK"]}, "group_by": ["Country"]}
+    single = client.post(PATH, json={"filters": {"countries": ["DK"]}}).json()
+    assert single["items"] == [{"registrations": 5}]
+    common = client.post(PATH, json=query).json()
+    assert common["effectiveFilters"]["timeRange"] == {"start": "2026-08", "end": "2026-08"}
+    assert [row["registrations"] for row in common["items"]] == [10, 5]
+    chart = market.get_chart_data("registrations", "market_structure", "powertrain_mix",
+                                  MarketFilters(countries=["SE", "DK"]), 20)
+    assert chart["source"]["request"]["time_range"] == common["effectiveFilters"]["timeRange"]
+    trend = client.post(PATH, json={**query, "group_by": ["Month"]}).json()
+    assert len(trend["items"]) == 12 and trend["effectiveFilters"]["timeRange"]["end"] == "2026-08"
+    assert client.post(PATH, json={}).json()["detail"]["code"] == "no_common_month"
+    # August is Denmark's last observation but Sweden has a hole; July has an explicit zero.
+    data.loc[data["国家"] == "瑞典", "2026 Aug"] = None
+    data.to_parquet(path, index=False)
+    common = client.post(PATH, json=query).json()
+    assert common["effectiveFilters"]["timeRange"]["end"] == "2026-07"
+    assert [row["registrations"] for row in common["items"]] == [3, 0]
+
+
+def test_latest_by_country_labels_and_comparisons(warehouse):
+    client, _, _ = warehouse
+    body = {"latest_per_country": True, "comparisons": ["MoM"], "metrics": ["registrations", "market_share"]}
+    result = client.post(PATH, json=body).json()
+    assert result["effectiveFilters"]["timeRange"] is None
+    assert result["effectiveFilters"]["latestMonthByCountry"] == {
+        "瑞典": "2026-09", "丹麦": "2026-08", "Newland": "2026-09"}
+    assert not result["missingMonthsByCountry"]
+    assert result["comparisonMissingMonthsByCountry"] == {"Newland": ["2026-08"]}
+    assert [(r["Country"], r["Month"], r["registrations"], r["MoM"], r["market_share"]) for r in result["items"]] == [
+        ("瑞典", "2026-09", 30, 200, 100), ("丹麦", "2026-08", 5, None, 100), ("Newland", "2026-09", 3, None, 100)]
+    exported = client.post(PATH + "/export", json={"query": {**body, "limit": 1}, "format": "json"}).json()
+    assert exported["items"] == result["items"]
+    assert exported["queryId"] == result["queryId"]
+    for conflict in ({"filters": {"time_range": {"start": "2026-08", "end": "2026-09"}}},
+                     {"columns": ["Model"]}, {"metrics": ["rank"]}, {"group_by": ["Year"]}):
+        assert client.post(PATH, json={**body, **conflict}).json()["detail"]["code"] == "invalid_latest_per_country"
+
+
 def test_advanced_query_distinguishes_null_zero_and_market_share(warehouse):
     client, _, _ = warehouse
     filters = {"time_range": {"start": "2026-08", "end": "2026-09"}}
