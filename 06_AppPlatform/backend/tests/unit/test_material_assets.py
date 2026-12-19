@@ -20,6 +20,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api.routes import material_assets as route
 from app.core.security import UserContext, get_current_user
+from app.db import models
 from app.db.models import ConfigVersion, MaterialAssetBinding, MaterialAssetFile, MaterialAssetGroup, VehicleTrim
 from app.db.session import get_db_session
 from app.services import material_asset_service as svc
@@ -46,11 +47,16 @@ def db():
             transaction.rollback()
         engine.dispose()
         return
-    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}, execution_options={"schema_translate_map": {"ordering": None, "engineering_config": None, "ops": None}})
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False}, execution_options={"schema_translate_map": {"ordering": None, "engineering_config": None, "ops": None, "auth": None}})
     metadata = MetaData()
     Table("import_batches", metadata, Column("import_batch_id", UUID(as_uuid=True), primary_key=True), schema="ops")
-    for cls in (VehicleTrim, ConfigVersion, MaterialAssetGroup, MaterialAssetFile, MaterialAssetBinding):
-        cls.__table__.to_metadata(metadata)
+    for cls in (VehicleTrim, ConfigVersion, MaterialAssetGroup, MaterialAssetFile, MaterialAssetBinding,
+                models.User, models.MaterialBaselineVersion, models.MaterialSkuMaster, models.MaterialLifecycle,
+                models.CountrySkuFobResolved, models.CountryTemplateFobPeriod, models.OrderQuantityCell):
+        table = cls.__table__.to_metadata(metadata)
+        for column in table.columns:
+            if isinstance(column.type, JSONB) and column.server_default is not None:
+                column.server_default = None  # PostgreSQL ::jsonb defaults are not valid SQLite.
     metadata.create_all(engine)
     with engine.connect() as conn:
         conn.exec_driver_sql("PRAGMA foreign_keys=ON")
@@ -308,6 +314,60 @@ def test_month_catalog_filters_colour_skus_and_keeps_invalid_dates_visible(monke
     assert set(material["colours"]) == {"code:CL"}
     monkeypatch.setattr(svc.bom_repo, "list_all_material_skus_for_admin", lambda *_a, **kw: [sku("CL", date(2026, 3, 1), date(2026, 2, 1))])
     assert next(iter(svc.catalog_materials(None, UserContext("order_filler", "f"), "2026-02").values()))["issues"]
+
+
+@pytest.mark.parametrize("role", ["order_filler", "editor"])
+def test_month_download_without_current_fob_requires_country_sku_evidence(db, monkeypatch, role):
+    account = models.User(username=f"assets-{uuid4()}", role=role, password_hash="test",
+                          primary_country_code="CH", secondary_country_codes=["SI"], brands=["JAECOO"])
+    db.add(account)
+    baseline = svc.bom_repo.create_baseline_version(db, "test", None, "test", "test")
+    db.flush()
+    user = UserContext(role, account.username)
+    monkeypatch.setitem(app.dependency_overrides, get_db_session, lambda: db)
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    for code in ("LIFE", "ORDER", "QUOTED", "OTHER", "BRAND", "ZERO", "NOCOUNTRY", "EXPIRED", "FUTURE"):
+        db.add(models.MaterialSkuMaster(
+            baseline_version_id=baseline.baseline_version_id, material_code=code, bom_template=f"{code}**",
+            brand="OMODA" if code == "BRAND" else "JAECOO", model_name="J7", version="FWD", powertrain="PHEV",
+            exterior_color_code="CL", exterior_color_name="Black", exterior_color_type="single", colour_tier="single",
+            effective_from_date=date(2026, 3 if code == "FUTURE" else 1, 1),
+        ))
+    for code, country in (("LIFE", "CH"), ("OTHER", "SE"), ("EXPIRED", "CH"), ("FUTURE", "CH")):
+        db.add(models.MaterialLifecycle(country_code=country, material_code=code, product_identity="JAECOO|J7|FWD|PHEV",
+            valid_from=date(2026, 1, 1), valid_to=date(2026, 1, 31) if code == "EXPIRED" else date(2026, 2, 1)))
+    for code in ("ORDER", "BRAND", "ZERO", "OTHER"):
+        db.add(models.OrderQuantityCell(country_code="SE" if code == "OTHER" else "SI", material_code=code,
+            order_year=2026, order_month=2, quantity=0 if code == "ZERO" else 1, fob_eur=100))
+    db.add(models.CountrySkuFobResolved(baseline_version_id=baseline.baseline_version_id,
+        country_code="CH", material_code="QUOTED", payment_term_code="TT", final_fob_eur=100))
+    album = group(db)
+    svc.add_photos(db, album, [("car.png", photo())], "e")
+    bases = [material(f"{code}**") for code in ("LIFE", "ORDER")]
+    svc.replace_bindings(db, {m["key"]: m for m in bases}, [link(m, album) for m in bases], "e")
+    db.commit()
+
+    root = "/v1/order-genius/material-assets"
+    with TestClient(app) as http:
+        def preview(month):
+            return http.get(root + "/download-preview", params={"referenceMonth": month}).json()
+
+        feb = preview("2026-02")
+        assert {m["bomTemplate"] for m in feb["materials"]} == {"LIFE**", "ORDER**", "QUOTED**"}
+        assert [m["bomTemplate"] for m in preview("2026-03")["materials"]] == ["QUOTED**"]
+        assert [m["bomTemplate"] for m in http.get(root).json()["materials"]] == ["QUOTED**"]
+        body = {"referenceMonth": "2026-02", "signature": feb["signature"], "selected": []}
+        response = http.post(root + "/download", json=body)
+        assert response.status_code == 200
+        with ZipFile(BytesIO(response.content)) as archive:
+            assert sum(name.endswith("/car.png") for name in archive.namelist()) == 2
+
+        svc.bom_repo.get_quantity_cell(db, "SI", 2026, 2, "ORDER").quantity = 0
+        db.commit()
+        assert http.post(root + "/download", json=body).status_code == 409
+        account.brands = []
+        db.commit()
+        assert preview("2026-02")["materials"] == []
 
 
 def test_month_download_complete_material_paths_reuse_and_missing_index(db, monkeypatch):

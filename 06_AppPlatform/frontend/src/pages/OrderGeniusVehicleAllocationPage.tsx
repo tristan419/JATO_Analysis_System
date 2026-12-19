@@ -890,7 +890,10 @@ export function OrderGeniusVehicleAllocationPage() {
           <button type="button" aria-pressed={analysisView === "overview"} onClick={() => setAnalysisView("overview")}>Overview</button>
         </div>
         <VehicleAllocationSearch key={authorizationKey} busy={scopeBusy}
-          selectedCount={selectedCarCodes.size} onPreview={(rows) => { setSearchResults(rows); setEditorTargets([]); setInspection(null); }}
+          selectedCount={selectedCarCodes.size} onPreview={(rows) => {
+            if (rows !== null && batchVins.length) { setBatchVins([]); setVinBatchText(""); }
+            setSearchResults(rows); setEditorTargets([]); setInspection(null);
+          }}
           onApply={runSearch}
           onAdd={(pis, cars, query, vins, replace) => {
             const identifiers = new Set(query.toUpperCase().split(/[\s,;，；]+/));

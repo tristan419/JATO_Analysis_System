@@ -238,6 +238,27 @@ def test_required_auth_does_not_accept_legacy_static_role_tokens(monkeypatch):
     assert denied.value.status_code == 401
 
 
+def test_material_preview_counts_only_saved_brands_and_rechecks_access(vehicle_db, monkeypatch):
+    stored, editor = account(vehicle_db, "editor", "editor")
+    _colour_sku(vehicle_db, "ONE")
+    _colour_sku(vehicle_db, "TWO", brand="JAECOO")
+    rows = [{"material_code": code, "brand": "OMODA"} for code in ("ONE", "TWO", "ONE", "NEW")]
+    upload = {"status": "parsed", "parsed": {"rows": rows}}
+    monkeypatch.setattr(ordering.upload_svc, "_load_session_meta", lambda _: upload)
+    monkeypatch.setattr(ordering.upload_svc, "_save_session_meta", lambda *_: None)
+
+    preview = ordering.preview_material_master_upload("sample", vehicle_db, editor)
+    assert (preview["existing_skus"], preview["new_skus"]) == (2, 2)
+    stored.brands = []
+    vehicle_db.commit()
+    with pytest.raises(HTTPException) as denied:
+        ordering.preview_material_master_upload("sample", vehicle_db, editor)
+    assert denied.value.status_code == 403
+    admin = UserContext(role="admin", name="admin")
+    preview = ordering.preview_material_master_upload("sample", vehicle_db, admin)
+    assert (preview["existing_skus"], preview["new_skus"]) == (3, 1)
+
+
 def test_editor_shared_colour_scope_is_brand_not_country_and_keeps_pi_prices(vehicle_db):
     _, user = account(vehicle_db, "editor", "editor")
     sku = _colour_sku(vehicle_db, "OLD-OMODA")

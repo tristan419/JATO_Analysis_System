@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException
 
 from app.api.routes import order_genius as order_genius_routes
+from app.core.security import UserContext
 from app.db.models import (
     BrandColourSurchargeRule,
     BrandColourSwatchRule,
@@ -21,6 +23,9 @@ from app.services.ordering_normalization import (
     normalize_brand_text,
     resolve_material_brand,
 )
+
+
+_BOM_ADMIN = UserContext(role="admin", name="admin")
 
 
 class _ScalarResult:
@@ -1529,6 +1534,7 @@ def test_shared_colour_route_omitted_hex_uses_name_only_path(monkeypatch) -> Non
     monkeypatch.setattr(repo, "set_standard_colour_hex_for_rule", save)
     result = order_genius_routes.set_colour_hex_rule_standard(
         {"brand": "OMODA", "colourCode": "SY", "colourName": "Misty Green"}, session,
+        user=_BOM_ADMIN,
     )
     assert received["colour_hex"] is None
     assert result["updated"] == 0
@@ -1899,21 +1905,36 @@ def test_apply_colour_rule_fills_rejects_stale_preview_without_writes(
 
 def test_apply_colour_rule_route_maps_stale_preview_to_conflict(monkeypatch) -> None:
     session = _CreateMaterialSession()
-    monkeypatch.setattr(
-        order_genius_routes.repo,
-        "apply_colour_rule_fills",
-        lambda *_args, **_kwargs: (_ for _ in ()).throw(ValueError("stale")),
-    )
+    apply = Mock(side_effect=ValueError("stale"))
+    monkeypatch.setattr(repo, "apply_colour_rule_fills", apply)
 
     with pytest.raises(HTTPException) as exc_info:
         order_genius_routes.apply_colour_rule_fills(
             {"materialCodes": ["A"], "previewFingerprint": "old"},
             session=session,
+            user=_BOM_ADMIN,
         )
 
+    apply.assert_called_once_with(session, ["A"], "old", allowed_brands=None)
     assert exc_info.value.status_code == 409
     assert session.rolled_back is True
     assert session.committed is False
+
+
+def test_patch_colour_code_rejects_unassigned_material_brand(monkeypatch) -> None:
+    session = _CreateMaterialSession()
+    session.execute_values = [SimpleNamespace(material_code="A", brand="OMODA")]
+    session.query = Mock()
+    session.query.return_value.filter.return_value.first.return_value = SimpleNamespace(brands=["JAECOO"])
+    lookup = Mock()
+    monkeypatch.setattr(repo, "get_sku_by_material_code", lookup)
+    with pytest.raises(HTTPException) as error:
+        order_genius_routes.patch_colour_code(
+            "A", {"colourCode": "ZZ"}, session=session, user=UserContext(role="editor", name="editor"),
+        )
+    assert error.value.status_code == 403
+    lookup.assert_not_called()
+    assert not session.committed and not session.added
 
 
 def test_patch_colour_code_saves_name_and_hex_without_rekey(monkeypatch) -> None:
@@ -1942,6 +1963,7 @@ def test_patch_colour_code_saves_name_and_hex_without_rekey(monkeypatch) -> None
             "colourHex": "#1A1A1A|#C8C0B8",
         },
         session=session,
+        user=_BOM_ADMIN,
     )
 
     assert result["materialCode"] == sku.material_code
@@ -1951,6 +1973,7 @@ def test_patch_colour_code_saves_name_and_hex_without_rekey(monkeypatch) -> None
         sku.material_code,
         {"colourCode": "X4", "colourName": result["colourName"], "colourHex": None},
         session=session,
+        user=_BOM_ADMIN,
     )
     assert cleared["colourHex"] is None
     assert sku.colour_hex is None
@@ -1985,6 +2008,7 @@ def test_patch_colour_code_changed_code_rekeys_and_saves_name_hex(monkeypatch) -
             "colourHex": "#1A1A1A|#1ABC9C",
         },
         session=session,
+        user=_BOM_ADMIN,
     )
 
     assert calls == [(["T7000NHX4MY0002"], "T7000NH**MY0002")]
@@ -2011,6 +2035,7 @@ def test_patch_colour_code_rejects_unknown_code_without_name(monkeypatch) -> Non
             sku.material_code,
             {"colourCode": "ZZ"},
             session=session,
+            user=_BOM_ADMIN,
         )
 
     assert exc_info.value.status_code == 400
@@ -2030,7 +2055,9 @@ def test_code_correction_omitted_hex_keeps_original_without_adopting_suggestion(
     monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
     monkeypatch.setattr(repo, "update_bom_template_material_codes", lambda *_: {sku.material_code: "T7000NHZZMY0002"})
     monkeypatch.setattr(repo, "resolve_colour_attributes", lambda *_args, **_kwargs: pytest.fail("Save must not adopt lookup suggestions"))
-    result = order_genius_routes.patch_colour_code(sku.material_code, {"colourCode": "ZZ", "colourName": "Khaki white"}, session=session)
+    result = order_genius_routes.patch_colour_code(
+        sku.material_code, {"colourCode": "ZZ", "colourName": "Khaki white"}, session=session, user=_BOM_ADMIN,
+    )
     assert result["colourName"] == "Khaki white" and result["colourHex"] == original_hex
     assert sku.colour_hex == original_hex and session.committed is True
 
@@ -2039,13 +2066,16 @@ def test_code_correction_rejects_unconfirmed_target_display_difference(monkeypat
     standard = BrandColourSwatchRule(brand="OMODA", colour_code="ZZ", colour_name="Khaki white",
                                     colour_hex="#F2F4F8", is_active=True)
     session = _CreateMaterialSession()
-    session.execute_values = [standard]
+    monkeypatch.setattr(repo, "list_persistent_colour_standard_map", lambda _: {("OMODA", "ZZ"): standard})
     sku = SimpleNamespace(material_code="SOURCE", brand="OMODA", exterior_color_code="BX",
                           exterior_color_name="Khaki white", colour_hex="#123456", bom_template="SOURCE")
     monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
     with pytest.raises(HTTPException) as error:
-        order_genius_routes.patch_colour_code("SOURCE", {"colourCode": "ZZ", "colourName": "Khaki white"}, session=session)
+        order_genius_routes.patch_colour_code(
+            "SOURCE", {"colourCode": "ZZ", "colourName": "Khaki white"}, session=session, user=_BOM_ADMIN,
+        )
     assert error.value.status_code == 409
+    assert "Target colour standard differs" in error.value.detail
     assert sku.exterior_color_code == "BX" and sku.colour_hex == "#123456"
     assert session.committed is False
 
@@ -2505,8 +2535,9 @@ def test_colour_surcharge_reprice_writer_counts_ambiguous_without_writing(
     assert row.final_fob_eur == 19350
 
 
+@pytest.mark.parametrize("allowed_countries", [None, {"CH"}])
 def test_colour_surcharge_reprice_apply_deduplicates_payment_term_rows(
-    monkeypatch,
+    monkeypatch, allowed_countries,
 ) -> None:
     audit_items = [
         {
@@ -2542,13 +2573,14 @@ def test_colour_surcharge_reprice_apply_deduplicates_payment_term_rows(
     monkeypatch.setattr(repo, "reprice_sku_colour_surcharge_fobs", reprice)
 
     result = repo.apply_colour_surcharge_reprice_audit(
-        _FakeSession(), "fp", changed_by="admin"
+        _FakeSession(), "fp", changed_by="admin", allowed_countries=allowed_countries,
     )
 
     assert calls == [
         {
             "materialCode": "T7160RGZKMH0001",
             "country_code": "CH",
+            "allowed_countries": allowed_countries,
             "changed_by": "admin",
         }
     ]

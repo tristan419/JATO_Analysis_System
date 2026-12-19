@@ -58,7 +58,7 @@ jobs:
           MIN_TRANSFORM_SPEEDUP_SUM="${{ github.event.inputs.min_transform_speedup_sum || '20.0' }}"
           MIN_TRANSFORM_SPEEDUP_GROUP="${{ github.event.inputs.min_transform_speedup_group || '10.0' }}"
 
-          python 03_Scripts/ci_nightly_performance_check.py \
+          python 03_Scripts/diagnostics/ci_nightly_performance_check.py \
             --read-repeats "${READ_REPEATS}" \
             --transform-repeats "${TRANSFORM_REPEATS}" \
             --country "${COUNTRY}" \

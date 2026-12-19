@@ -156,17 +156,18 @@ def parse_upload(upload_id: str) -> dict:
     }
 
 
-def preview_upload(session: Session, upload_id: str) -> dict:
+def preview_upload(session: Session, upload_id: str, *, allowed_brands: set[str] | None) -> dict:
     """Return parsed preview data, classified against current DB state."""
     meta = _load_session_meta(upload_id)
     if meta["status"] not in {"parsed", "previewed", "published"}:
         raise ValueError("Upload must be parsed before preview")
 
     parsed = meta.get("parsed", {})
-    preview = preview_parsed_upload(session, parsed)
+    preview = preview_parsed_upload(session, parsed, allowed_brands=allowed_brands)
     preview["upload_id"] = upload_id
 
-    meta["preview"] = preview
+    # Publish uses parsed input; per-user comparison counts must not be cached.
+    meta.pop("preview", None)
     meta["status"] = "previewed"
     _save_session_meta(upload_id, meta)
 

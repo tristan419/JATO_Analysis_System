@@ -77,24 +77,22 @@ def _effective_interior_name(
 def preview_parsed_upload(
     session: Session,
     parsed: dict,
+    *,
+    allowed_brands: set[str] | None,
 ) -> dict:
     """Compare parsed rows against existing DB to classify new/existing SKUs."""
     rows = parsed.get("rows", [])
-    existing_codes: set[str] = set()
-    new_count = 0
-    existing_count = 0
-
-    for row in rows:
-        mc = row.get("material_code")
-        if mc and repo.get_sku_by_material_code_any_status(session, mc):
-            existing_codes.add(mc)
-            existing_count += 1
-        else:
-            new_count += 1
+    codes = [str(row.get("material_code") or "").strip() for row in rows]
+    saved = repo.get_skus_by_material_codes_any_status(session, codes)
+    existing_codes = {
+        code for code, sku in saved.items()
+        if allowed_brands is None or (sku.brand or "").strip().upper() in allowed_brands
+    }
+    existing_count = sum(code in existing_codes for code in codes)
 
     return {
         "total_rows": len(rows),
-        "new_skus": new_count,
+        "new_skus": len(rows) - existing_count,
         "existing_skus": existing_count,
         "sheet_names": parsed.get("sheet_names", []),
         "rows": rows,

@@ -2469,6 +2469,7 @@ def list_all_material_skus_for_admin(
     search: str | None = None,
     limit: int | None = 500,
     allowed_brands: set[str] | None = None,
+    country_month: tuple[date, date] | None = None,
 ) -> list[MaterialSkuMaster]:
     """List SKUs with optional filters for the BOM admin panel.
 
@@ -2512,6 +2513,21 @@ def list_all_material_skus_for_admin(
     if country_code:
         countries = [country_code] if isinstance(country_code, str) else sorted(country_code)
         materials = {code for country in countries for code in list_active_fob_material_codes(session, country)}
+        if country_month:
+            # A monthly download can also rely on explicit country/SKU evidence without a current quote.
+            first, last = country_month
+            lifecycle_codes = select(MaterialLifecycle.material_code).where(
+                MaterialLifecycle.country_code.in_(countries),
+                MaterialLifecycle.valid_from <= last,
+                or_(MaterialLifecycle.valid_to.is_(None),
+                    and_(MaterialLifecycle.valid_to >= first, MaterialLifecycle.valid_to >= MaterialLifecycle.valid_from)),
+            )
+            ordered_codes = select(OrderQuantityCell.material_code).where(
+                OrderQuantityCell.country_code.in_(countries),
+                OrderQuantityCell.order_year == first.year, OrderQuantityCell.order_month == first.month,
+                OrderQuantityCell.quantity > 0,
+            )
+            materials.update(session.scalars(lifecycle_codes.union(ordered_codes)))
         stmt = stmt.where(MaterialSkuMaster.material_code.in_(materials))
     stmt = stmt.order_by(
         MaterialSkuMaster.material_code,

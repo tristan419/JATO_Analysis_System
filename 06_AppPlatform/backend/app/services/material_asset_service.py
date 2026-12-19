@@ -71,13 +71,14 @@ def active_in_month(sku, first: date, last: date) -> bool:
 
 
 def catalog_materials(session: Session, user, reference_month: str | None = None) -> dict[str, dict]:
+    bounds = month_bounds(reference_month) if reference_month is not None else None
     countries = ordering_countries(session, user)
     if countries == set():
         return {}
     skus = bom_repo.list_all_material_skus_for_admin(
-        session, country_code=countries, allowed_brands=ordering_brands(session, user), limit=None)
+        session, country_code=countries, allowed_brands=ordering_brands(session, user), limit=None,
+        country_month=bounds)
     materials: dict[str, dict] = {}
-    bounds = month_bounds(reference_month) if reference_month else None
     for sku in skus:
         if bounds and not active_in_month(sku, *bounds):
             continue
