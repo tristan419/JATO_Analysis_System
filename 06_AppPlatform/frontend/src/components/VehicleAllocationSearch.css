@@ -53,7 +53,7 @@
 .va-shipments { overflow: auto; }
 .va-shipments table { width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .va-shipments :is(th, td) { padding: 9px; text-align: left; }
-.va-shipments :is(th, td):nth-last-child(-n+3) { text-align: right; }
+.va-shipments :is(th, td):nth-last-child(-n+5) { text-align: right; }
 .va-search-shipment { padding: 5px 0; overflow-wrap: anywhere; color: #344054; }
 @media (max-width: 960px) {
   .vehicle-allocation-page .va-header { flex-wrap: wrap; }

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { CommandSelect, type CommandSelectOption } from "./CommandSelect";
 import { ConfirmDialog } from "./ConfirmDialog";
-import type { AllocationStatus, LogisticsStatus, PiVehicleUnit, UpdateVehiclePayload } from "../types/orderGeniusVehicle";
+import type { AllocationStatus, CustomsStatus, LogisticsStatus, PiVehicleUnit, UpdateVehiclePayload } from "../types/orderGeniusVehicle";
 import { VEHICLE_COLUMNS, VEHICLE_TEXT_FIELDS } from "./vehicleAllocationFields";
 interface Props {
   vehicles: PiVehicleUnit[];
@@ -20,7 +20,7 @@ export function VehicleAllocationEditor({ vehicles, readOnly, crossPi = false, b
   const [patch, setPatch] = useState<UpdateVehiclePayload>({});
   const [message, setMessage] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const logisticsFields = new Set(["shipName", "etd", "eta", "actualDepartureDate", "actualArrivalDate", "readyForPickupDate", "remark"]);
+  const logisticsFields = new Set(["logisticsNo", "physicalCountryCode", "shipName", "etd", "eta", "actualDepartureDate", "actualArrivalDate", "readyForPickupDate", "remark"]);
   async function persist(): Promise<void> {
     try { await onSave(patch); setConfirming(false); }
     catch (reason: unknown) { setMessage(reason instanceof Error ? reason.message : "Not saved / 未保存，请重新读取车辆"); }
@@ -48,12 +48,22 @@ export function VehicleAllocationEditor({ vehicles, readOnly, crossPi = false, b
     <fieldset disabled={readOnly || busy}><legend>Status / 状态</legend>
       {!crossPi && <label>Allocation<CommandSelect<AllocationStatus> disabled={readOnly || busy} value={allocationOptions.find((option) => option.value === value("allocationStatus"))?.value ?? ""} options={allocationOptions} placeholder="Multiple values / Keep" onChange={(next) => next ? setPatch((current) => ({ ...current, allocationStatus: next })) : keep("allocationStatus")} />{"allocationStatus" in patch ? <button type="button" className="btn-secondary" onClick={() => keep("allocationStatus")}>Keep original</button> : null}</label>}
       <label>Logistics<CommandSelect<LogisticsStatus> disabled={readOnly || busy} value={logisticsOptions.find((option) => option.value === value("logisticsStatus"))?.value ?? ""} options={logisticsOptions} placeholder="Multiple values / Keep" onChange={(next) => next ? setPatch((current) => ({ ...current, logisticsStatus: next })) : keep("logisticsStatus")} />{"logisticsStatus" in patch ? <button type="button" className="btn-secondary" onClick={() => keep("logisticsStatus")}>Keep original</button> : null}</label>
+      <label>Customs / 清关
+        <CommandSelect<CustomsStatus | "unknown"> disabled={readOnly || busy}
+          value={"customsStatus" in patch ? patch.customsStatus ?? "unknown"
+            : commonValue(vehicles, "customsStatus") === undefined ? "" : vehicles[0]?.customsStatus ?? "unknown"}
+          options={[{ value: "unknown", label: "Unconfirmed / 未确认" }, { value: "ready", label: "Ready for customs / 可清关" }, { value: "cleared", label: "Cleared / 已清关" }]}
+          placeholder="Multiple values / Keep"
+          onChange={(next) => next ? setPatch((current) => ({ ...current, customsStatus: next === "unknown" ? null : next })) : keep("customsStatus")} />
+        {"customsStatus" in patch && <button type="button" className="btn-secondary" onClick={() => keep("customsStatus")}>Keep original</button>}
+      </label>
     </fieldset>
     <fieldset disabled={readOnly || busy}><legend>Vehicle & dates / 车辆与日期</legend>
+      <p className="va-wide">Physical country uses two letters (e.g. CH). It does not change the order market. / 实际所在国填两位国家码，不修改订单市场。</p>
       {VEHICLE_TEXT_FIELDS.filter((field) => crossPi ? logisticsFields.has(field.key) : !["vin", "engineId"].includes(field.key) || vehicles.length === 1).map(({ key, label, kind }) =>
         <label key={key} className={key === "remark" ? "va-wide" : ""}>{label}
           {key === "remark" ? <textarea aria-label={label} readOnly={readOnly} value={value(key)} placeholder={commonValue(vehicles, key) === undefined ? "Multiple values / Keep" : "Keep / 保留"} onChange={(event) => event.target.value ? setPatch((current) => ({ ...current, [key]: event.target.value })) : keep(key)} /> :
-            <input aria-label={label} type={kind === "date" ? "date" : "text"} readOnly={readOnly} value={value(key)} placeholder={commonValue(vehicles, key) === undefined ? "Multiple values / Keep" : "Keep / 保留"} onChange={(event) => event.target.value ? setPatch((current) => ({ ...current, [key]: key === "vin" ? event.target.value.toUpperCase() : event.target.value })) : keep(key)} />}
+            <input aria-label={label} type={kind === "date" ? "date" : "text"} readOnly={readOnly} value={value(key)} placeholder={commonValue(vehicles, key) === undefined ? "Multiple values / Keep" : "Keep / 保留"} onChange={(event) => event.target.value ? setPatch((current) => ({ ...current, [key]: key === "vin" || key === "physicalCountryCode" ? event.target.value.toUpperCase() : event.target.value })) : keep(key)} />}
           <span className="va-edit-actions">
             {commonValue(vehicles, key) === undefined && !(key in patch) ? <small>Multiple values / Keep</small> : null}
             {key !== "vin" ? <button type="button" className="btn-secondary" onClick={() => setPatch((current) => ({ ...current, [key]: null }))}>Clear</button> : <small>Clear VIN using import preview / 清 VIN 请用导入预览</small>}
