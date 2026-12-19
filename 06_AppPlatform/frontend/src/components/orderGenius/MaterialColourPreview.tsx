@@ -4,6 +4,7 @@ import type { AssetCatalog, AssetGroup } from "../../types/materialAssets";
 import { MaterialPhotoViewer } from "./MaterialPhotoViewer";
 import { useAssetImage } from "./materialAssetImage";
 import { errorMessage, useAssetLanguage } from "./materialAssetUi";
+import { parseOrderGeniusColourSwatch } from "../../utils/orderGeniusColourSwatch";
 interface Props {
   material: { brand?: string; modelName: string; bomTemplate?: string | null; colourCode?: string | null; interiorColorName?: string | null; interiorColourCode?: string | null };
   kind: "exterior" | "interior"; name: string; background?: string; scope: string;
@@ -17,10 +18,11 @@ export function MaterialColourPreview({ material, kind, name, background, scope,
   const key = JSON.stringify([scope, material.brand, material.modelName, material.bomTemplate, kind, material.colourCode, material.interiorColorName, material.interiorColourCode]);
   const [result, setResult] = useState<{ key: string; group: AssetGroup | null; error: string } | null>(null);
   const current = result?.key === key ? result : null;
+  const interior = kind === "interior" ? parseOrderGeniusColourSwatch(current?.group?.interiorHex) : null;
   const image = useAssetImage(current?.group?.files[0]?.id, scope, open);
   const show = (): void => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
-    if (!open) setResult(null);
+    if (!open && (kind === "exterior" || current?.error)) setResult(null);
     const rect = anchor.current?.getBoundingClientRect();
     if (rect) {
       const width = 248, height = 168, gap = 8;
@@ -36,7 +38,7 @@ export function MaterialColourPreview({ material, kind, name, background, scope,
   const hide = (): void => { closeTimer.current = setTimeout(() => setOpen(false), 100); };
   useEffect(() => () => { if (closeTimer.current) clearTimeout(closeTimer.current); }, []);
   useEffect(() => {
-    if ((!open && gallery !== key) || !loadCatalog || current) return;
+    if ((kind === "exterior" && !open && gallery !== key) || !loadCatalog || current || !material.brand || !material.bomTemplate) return;
     let active = true;
     void loadCatalog().then(data => {
       if (!active) return;
@@ -64,7 +66,8 @@ export function MaterialColourPreview({ material, kind, name, background, scope,
   return <>
     <button ref={anchor} type="button" className="og-photo-swatch" disabled={!loadCatalog || !material.brand || !material.bomTemplate}
       aria-label={`${t("Preview", "预览")} ${name} ${t("photos", "图片")}`} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
-      onClick={event => { event.stopPropagation(); view(); }} style={background ? { background } : undefined}>{kind === "interior" ? "▧" : null}</button>
+      onClick={event => { event.stopPropagation(); view(); }} style={{ background: interior?.background ?? background }}>
+      {interior?.isMissing ? "▧" : null}</button>
     {open ? createPortal(<div className="mw-swatch-preview" style={position} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       {current?.group?.files.length ? <button type="button" aria-label={t("Open photo gallery", "打开图库")} onClick={view}>{image.url ? <img src={image.url} alt={name} /> : <span role={image.error ? "alert" : "status"}>{image.error || t("Loading…", "读取中…")}</span>}</button>
         : <span role={current?.error ? "alert" : "status"}>{current?.error || (current ? t("No photos linked", "暂无关联图片") : t("Loading…", "读取中…"))}</span>}

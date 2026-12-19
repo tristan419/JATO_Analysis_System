@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { ORDERING_BRANDS, useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/AuthContext";
+import { useOrderingBrands } from "../hooks/useOrderingBrands";
 import { isAdminRole } from "../utils/pageNavigation";
 import { useAccountCountryOptions } from "../hooks/useAccountCountryOptions";
 import { formatJatoCountryOption } from "../utils/jatoCountries";
@@ -12,6 +13,7 @@ export function ProfilePage() {
   const { countryOptions } = useAccountCountryOptions();
   const isOrderFiller = user?.role === "order_filler";
   const isAdmin = isAdminRole(user?.role);
+  const brandChoices = useOrderingBrands(isAdmin);
   const [brands, setBrands] = useState<string[]>(user?.brands ?? []);
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
   const [primaryCountry, setPrimaryCountry] = useState(user?.primaryCountry ?? "");
@@ -166,7 +168,8 @@ export function ProfilePage() {
             <strong>Brands / 品牌</strong>
             {isAdmin ? (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
-                {ORDERING_BRANDS.map((brand) => <label key={brand}>
+                {brandChoices.error && <span role="alert">{brandChoices.error}</span>}
+                {brandChoices.options.map((brand) => <label key={brand}>
                   <input type="checkbox" checked={brands.includes(brand)} onChange={() => setBrands(
                     brands.includes(brand) ? brands.filter((value) => value !== brand) : [...brands, brand],
                   )} /> {brand}

@@ -278,6 +278,7 @@ def test_scope_is_rechecked_before_any_template_write(source, monkeypatch):
 def test_country_library_can_save_before_any_pi_exists(source, monkeypatch):
     content, payload = source
     session = Mock()
+    session.execute.return_value.all.return_value = []  # No additional BOM brands
     account = SimpleNamespace(primary_country_code="BG", secondary_country_codes=[], brands=["OMODA", "JAECOO"])
     session.query.return_value.filter.return_value.first.return_value = account
     user = UserContext("order_filler", "alice")
@@ -296,6 +297,7 @@ def test_monthly_http_export_reuses_uploaded_top_template_and_rechecks_scope(sou
     content, payload = source
     saved = templates.save(content, {**payload, "name": "September reusable layout"}, "alice", False)
     session = Mock()
+    session.execute.return_value.all.return_value = []
     account = SimpleNamespace(primary_country_code="CZ", secondary_country_codes=[], brands=["OMODA", "JAECOO"])
     session.query.return_value.filter.return_value.first.return_value = account
     saved_pi = detail()
@@ -353,6 +355,7 @@ def test_monthly_http_export_reuses_uploaded_top_template_and_rechecks_scope(sou
     ("BG", [], 400), ("BG", ["unknown"], 400), ("BG", ["OMODA", "CHERY"], 403), ("CH", ["OMODA"], 403)])
 def test_management_scope_rejects_empty_unknown_or_unassigned_targets(country, brands, status):
     session = Mock()
+    session.execute.return_value.all.return_value = []
     session.query.return_value.filter.return_value.first.return_value = SimpleNamespace(
         primary_country_code="BG", secondary_country_codes=[], brands=["OMODA"])
     with pytest.raises(HTTPException) as exc:
@@ -364,6 +367,7 @@ def test_scoped_http_upload_edit_copy_order_and_revoke_without_pi(source, monkey
     content, payload = source
     payload = {**payload, "country": "BG"}
     session = Mock()
+    session.execute.return_value.all.return_value = []
     account = SimpleNamespace(primary_country_code="BG", secondary_country_codes=[], brands=["OMODA", "JAECOO"])
     session.query.return_value.filter.return_value.first.return_value = account
     app = FastAPI(); app.include_router(route.router)

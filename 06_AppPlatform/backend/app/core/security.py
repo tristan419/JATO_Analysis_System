@@ -18,6 +18,14 @@ ROLE_LEVEL = {
 ORDERING_BRANDS = ("OMODA", "JAECOO", "EXLANTIX", "LEPAS", "CHERY", "ICAR")
 
 
+def ordering_brand_options(session) -> list[str]:
+    """Keep pre-launch brands assignable; discover additional brands from the BOM, not JATO."""
+    from app.infra.order_genius_repository import list_distinct_brands
+    from app.services.ordering_normalization import normalize_brand
+    actual = {normalize_brand(raw) for raw in list_distinct_brands(session, include_inactive=True)}
+    return [*ORDERING_BRANDS, *sorted(actual.difference(ORDERING_BRANDS, {""}))]
+
+
 def is_admin(role: str) -> bool:
     return ROLE_LEVEL.get(role, 0) >= ROLE_LEVEL["admin"]
 
@@ -28,8 +36,8 @@ def ordering_brands(session, user: "UserContext") -> set[str] | None:
         return None
     from app.db.models import User
     account = session.query(User).filter(User.username == user.name).first()
-    return {str(brand).strip().upper() for brand in (account.brands or [])
-            if str(brand).strip().upper() in ORDERING_BRANDS} if account else set()
+    assigned = {str(brand).strip().upper() for brand in (account.brands or [])} if account else set()
+    return assigned if assigned.issubset(ORDERING_BRANDS) else assigned.intersection(ordering_brand_options(session))
 
 
 def validate_brand_access(session, user: "UserContext", brand: str | None) -> None:

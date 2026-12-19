@@ -15,6 +15,7 @@ from sqlalchemy import (
     LargeBinary,
     Index,
     Numeric,
+    String,
     Text,
     UniqueConstraint,
     func,
@@ -1731,6 +1732,7 @@ class MaterialAssetGroup(TimestampMixin, Base):
         {"schema": "ordering"},
     )
     asset_group_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    interior_hex: Mapped[str | None] = mapped_column(String(15), nullable=True)
     brand: Mapped[str] = mapped_column(Text, nullable=False)
     model_name: Mapped[str] = mapped_column(Text, nullable=False)
     kind: Mapped[str] = mapped_column(Text, nullable=False)

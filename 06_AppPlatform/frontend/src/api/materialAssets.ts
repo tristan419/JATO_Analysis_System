@@ -3,6 +3,8 @@ import type { AssetCatalog, AssetDownloadPreview, AssetLinkChange, AssetUploadSt
 const root = "/order-genius/material-assets";
 export const materialAssets = {
   catalog: (signal?: AbortSignal): Promise<AssetCatalog> => request(root, { signal }),
+  saveInteriorSwatch: (id: string, rowVersion: number, interiorHex: string | null): Promise<{ saved: boolean }> =>
+    request(`${root}/groups/${id}/interior-swatch`, { method: "PUT", body: JSON.stringify({ rowVersion, interiorHex }) }),
   bind: (changes: AssetLinkChange[]): Promise<{ saved: boolean }> => request(`${root}/bindings`, { method: "PUT", body: JSON.stringify({ changes }) }),
   deleteGroup: (id: string, rowVersion: number): Promise<{ deleted: boolean }> => request(`${root}/groups/${id}`, { method: "DELETE", body: JSON.stringify({ confirmed: true, rowVersion }) }),
   deletePhoto: (id: string, rowVersion: number): Promise<{ deleted: boolean }> => request(`${root}/files/${id}`, { method: "DELETE", body: JSON.stringify({ confirmed: true, rowVersion }) }),

@@ -54,7 +54,7 @@ from app.services.order_genius_vehicle_exporter import generate_pi_invoice_excel
 from app.services import pi_invoice_templates as invoice_templates
 from app.db.models import User, VehicleCustomColumn
 from sqlalchemy import select, func
-from app.core.security import ORDERING_BRANDS
+from app.core.security import ordering_brand_options
 
 router = APIRouter(
     prefix="/order-genius/vehicle-allocation",
@@ -483,7 +483,7 @@ def _template_scope(session: Session, user: UserContext, pi_code: str) -> tuple:
     detail = _invoice_detail(session, user, pi_code)
     country = str(detail["header"].get("orderingAccountCode") or detail["header"]["countryCode"]).upper()
     brands = {str(line.get("brand") or "").upper() for line in detail["lines"]}
-    if not brands <= set(ORDERING_BRANDS):
+    if not brands.issubset(ordering_brand_options(session)):
         raise HTTPException(409, "PI brand identity missing or unknown / PI品牌身份缺失或未知")
     _validate_country(session, user, country)
     for brand in brands:
@@ -521,7 +521,7 @@ def _management_scope(session: Session, user: UserContext, country: str, brands:
     if not isinstance(brands, list) or not brands or not all(isinstance(brand, str) for brand in brands):
         raise HTTPException(400, "Choose at least one brand / 请至少选择一个品牌")
     selected = {brand.strip().upper() for brand in brands}
-    if not selected <= set(ORDERING_BRANDS):
+    if not selected.issubset(ordering_brand_options(session)):
         raise HTTPException(400, "Unknown template brand / 模板品牌未知")
     _validate_country(session, user, country)
     for brand in selected:
@@ -577,7 +577,7 @@ def _monthly_invoice_source(session: Session, user: UserContext, country: str, m
         allowed = ordering_brands(session, user)
         if allowed == set():
             raise HTTPException(403, "No authorized brands / 尚无授权品牌")
-        return None, country, set(ORDERING_BRANDS if allowed is None else allowed), []
+        return None, country, set(ordering_brand_options(session) if allowed is None else allowed), []
     selected = batches if scope == "monthly" else [next((row for row in batches if row["piCode"] == pi_code), batches[0])]
     if scope == "single" and pi_code and selected[0]["piCode"] != pi_code:
         raise HTTPException(409, {"code": "source_changed", "message": "Selected PI is no longer available / 所选PI已不可用",

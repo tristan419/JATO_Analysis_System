@@ -12,6 +12,7 @@ export interface AssetMaterial {
 }
 export interface AssetFile { id: string; filename: string; contentType: string; sha256: string }
 export interface AssetGroup {
+  interiorHex?: string | null;
   id: string; brand: string; modelName: string; kind: "exterior" | "interior"; colourKey: string;
   name: string; rowVersion: number; references: string[]; files: AssetFile[];
 }

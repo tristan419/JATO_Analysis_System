@@ -30,7 +30,8 @@ import { PiInvoiceExportDialog } from "../components/PiInvoiceExportDialog";
 import { PiInvoiceTemplateManager } from "../components/PiInvoiceTemplateManager";
 
 import { api, apiUrl, AUTH_FAILURE_EVENT } from "../api/client";
-import { ORDERING_BRANDS, useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/AuthContext";
+import { useOrderingBrands } from "../hooks/useOrderingBrands";
 import { OrderingBrandNotice } from "../components/RoleUpgradeModal";
 import { isAdminRole } from "../utils/pageNavigation";
 import { useAccountCountryOptions } from "../hooks/useAccountCountryOptions";
@@ -682,9 +683,13 @@ export function OrderGeniusPage() {
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null); // null = all months
   const [selectionDate, setSelectionDate] = useState("");
   const [includeHistorical, setIncludeHistorical] = useState(false);
-  const [visibleColumns, setVisibleColumns] = useState({
+  const [hidePrices, setHidePrices] = useState(false);
+  const [columnChoices, setVisibleColumns] = useState({
     months: true, amount: true, ttlQty: true, ttlAmount: true, fob: true, materialCode: true, remark: true,
   });
+  const visibleColumns = useMemo(() => hidePrices
+    ? { ...columnChoices, amount: false, ttlAmount: false, fob: false }
+    : columnChoices, [columnChoices, hidePrices]);
   const [brandFilter, setBrandFilter] = useState("");
   const [modelFilter, setModelFilter] = useState("");
   const [powertrainFilter, setPowertrainFilter] = useState("");
@@ -702,6 +707,12 @@ export function OrderGeniusPage() {
   const [comparisonRequest, setComparisonRequest] = useState<{ scope: string; materials: MaterialIdentity[] } | null>(null);
   const comparisonMaterials = compareMode && comparisonSelection.scope === authorizationKey ? comparisonSelection.materials : EMPTY_COMPARISON;
   const photoCatalog = useRef<{ scope: string; promise: Promise<AssetCatalog> } | null>(null);
+  const [photoRevision, setPhotoRevision] = useState(0);
+  const closeAssets = (): void => {
+    photoCatalog.current = null;
+    setPhotoRevision(value => value + 1);
+    setAssetRequest(null);
+  };
   const loadPhotoCatalog = useCallback((): Promise<AssetCatalog> => {
     if (photoCatalog.current?.scope === authorizationKey) return photoCatalog.current.promise;
     const promise = materialAssets.catalog().catch(failure => { if (photoCatalog.current?.promise === promise) photoCatalog.current = null; throw failure; });
@@ -2358,6 +2369,7 @@ export function OrderGeniusPage() {
 
   const [showInvoiceExport, setShowInvoiceExport] = useState(false);
   const [showPiTemplates, setShowPiTemplates] = useState(false);
+  const templateBrands = useOrderingBrands(isAdmin && showPiTemplates);
 
   // ── Derived ────────────────────────────────────────────────────────
 
@@ -2464,6 +2476,10 @@ export function OrderGeniusPage() {
             setCompareMode(event.target.checked);
             if (!event.target.checked) { setComparisonSelection({ scope: authorizationKey, materials: [] }); setComparisonRequest(null); }
           }} />Compare mode / 对比模式</label> : null}
+        <label className="og-new-batch" title="Grid only. PI and exported prices are unchanged. / 仅隐藏选品表价格，PI 和导出不变。">
+          <input type="checkbox" aria-label="Hide prices" checked={hidePrices}
+            onChange={event => setHidePrices(event.target.checked)} />Hide prices / 隐藏价格
+        </label>
         {selectedMonth != null ? (
           <div className={`og-pi-readiness ${quantityError || piPlanError || error ? "is-error" : piReady ? "is-ready" : "is-pending"}`} role="status" aria-live="polite">
             {piReadinessText}
@@ -3309,6 +3325,7 @@ export function OrderGeniusPage() {
             <input
               type="checkbox"
               checked={visibleColumns[col]}
+              disabled={hidePrices && (col === "amount" || col === "ttlAmount" || col === "fob")}
               onChange={() => setVisibleColumns((v) => ({ ...v, [col]: !v[col] }))}
               style={{ marginRight: 4 }}
             />
@@ -3327,9 +3344,10 @@ export function OrderGeniusPage() {
           setShowDeck(true);
         }}
         onClose={() => setShowInvoiceExport(false)} /> : null}
+      {showPiTemplates && templateBrands.error ? <p role="alert">{templateBrands.error}</p> : null}
       {showPiTemplates && canFillOrders ? <PiInvoiceTemplateManager key={`pi-templates:${authorizationKey}`}
         countries={isAdmin ? countries.map((item) => item.countryCode) : userCountries}
-        brands={isAdmin ? [...ORDERING_BRANDS] : user?.brands ?? []} defaultCountry={primaryCountry}
+        brands={isAdmin ? templateBrands.options : user?.brands ?? []} defaultCountry={primaryCountry}
         onClose={() => setShowPiTemplates(false)} /> : null}
 
       {missingFobCountryCodes.length > 0 ? (
@@ -3396,8 +3414,8 @@ export function OrderGeniusPage() {
           onGridReady={(api) => { gridApiRef.current = api; }}
           onToggleGroup={toggleProductGroup}
           onTogglePiRow={togglePiBatchRow}
-          photoScope={authorizationKey}
-          loadPhotoCatalog={loadPhotoCatalog}
+          photoScope={`${authorizationKey}:${photoRevision}`}
+          loadPhotoCatalog={canFillOrders ? loadPhotoCatalog : undefined}
           comparisonMaterials={comparisonMaterials}
           onToggleComparison={compareMode ? toggleComparison : undefined}
           columnWidthStorageScope={user?.username}
@@ -3445,8 +3463,8 @@ export function OrderGeniusPage() {
             />
         </OrderGeniusWorkspacePanel>
       )}
-      {assetRequest && canFillOrders ? <OrderGeniusWorkspacePanel label="Material Assets" onClose={() => { photoCatalog.current = null; setAssetRequest(null); }}>
-        <Suspense fallback={<p role="status">Loading…</p>}><MaterialAssetsPanel key={authorizationKey} request={assetRequest} onClose={() => { photoCatalog.current = null; setAssetRequest(null); }} /></Suspense>
+      {assetRequest && canFillOrders ? <OrderGeniusWorkspacePanel label="Material Assets" onClose={closeAssets}>
+        <Suspense fallback={<p role="status">Loading…</p>}><MaterialAssetsPanel key={authorizationKey} request={assetRequest} onClose={closeAssets} /></Suspense>
       </OrderGeniusWorkspacePanel> : null}
       {comparisonRequest?.scope === authorizationKey && canFillOrders ? <MaterialComparisonPanel key={`material-comparison:${authorizationKey}`} materials={comparisonRequest.materials} onClose={() => setComparisonRequest(null)} /> : null}
     </section>

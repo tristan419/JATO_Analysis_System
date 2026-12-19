@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
-import { ORDERING_BRANDS, useAuth } from "../contexts/AuthContext";
+import { useAuth } from "../contexts/AuthContext";
+import { useOrderingBrands } from "../hooks/useOrderingBrands";
 import { useAccountCountryOptions } from "../hooks/useAccountCountryOptions";
 import { isAdminRole } from "../utils/pageNavigation";
 import {
@@ -133,6 +134,7 @@ function CountryMultiSelect({
 
 export function AccessControlPage() {
   const { user } = useAuth();
+  const brandChoices = useOrderingBrands(isAdminRole(user?.role));
   const { countryOptions: allCountryOptions } = useAccountCountryOptions();
   const [tab, setTab] = useState<Tab>("users");
   const [users, setUsers] = useState<AccessUser[]>([]);
@@ -532,7 +534,8 @@ export function AccessControlPage() {
                 <fieldset style={{ marginBottom: 12 }}>
                   <legend>Brands / 品牌</legend>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-                    {ORDERING_BRANDS.map((brand) => <label key={brand}>
+                    {brandChoices.error && <span role="alert">{brandChoices.error}</span>}
+                    {brandChoices.options.map((brand) => <label key={brand}>
                       <input type="checkbox" checked={editForm.brands.includes(brand)} onChange={() => setEditForm({ ...editForm,
                         brands: editForm.brands.includes(brand) ? editForm.brands.filter((value) => value !== brand) : [...editForm.brands, brand],
                       })} /> {brand}
@@ -649,7 +652,8 @@ export function AccessControlPage() {
                         <div>
                           <div>Requested / 申请: {request.requestedBrands.join(", ")}</div>
                           {pending ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            {ORDERING_BRANDS.map((brand) => {
+                            {brandChoices.error && <span role="alert">{brandChoices.error}</span>}
+                            {brandChoices.options.map((brand) => {
                               const selected = approvalBrands[request.requestId] ?? request.requestedBrands ?? [];
                               return <label key={brand}><input type="checkbox" disabled={busy}
                                 checked={selected.includes(brand)} onChange={() => setApprovalBrands({ ...approvalBrands,

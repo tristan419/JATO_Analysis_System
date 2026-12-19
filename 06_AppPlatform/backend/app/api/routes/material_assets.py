@@ -16,6 +16,7 @@ from starlette.background import BackgroundTask
 from app.core.security import require_min_role, require_roles, ROLE_LEVEL
 from app.db.models import MaterialAssetBinding, MaterialAssetFile, MaterialAssetGroup, ConfigVersion
 from app.db.session import get_db_session
+from app.infra.order_genius_repository import normalize_colour_hex_value
 from app.services import material_asset_service as svc
 from app.services import material_asset_upload as uploads
 from upload_toolkit import upload_engine
@@ -41,6 +42,11 @@ class LinkBatch(BaseModel):
 class DeleteRequest(BaseModel):
     rowVersion: int = Field(ge=1)
     confirmed: bool = False
+
+
+class InteriorSwatch(BaseModel):
+    rowVersion: int = Field(ge=1)
+    interiorHex: str | None = Field(max_length=15)
 
 
 class UploadRequest(BaseModel):
@@ -195,6 +201,23 @@ async def create_group(material_key: str = Form(), kind: str = Form(), colour_ke
 async def add_files(group_id: UUID, row_version: int = Form(ge=1), files: list[UploadFile] = File(), session: Session = Depends(get_db_session), user=Depends(writer)) -> dict:
     group = svc.group_access(session, group_id, svc.catalog_materials(session, user), editor=True, lock=True)
     svc.add_photos(session, group, await read_photos(files), user.name, expected_row_version=row_version)
+    commit(session)
+    return {"saved": True}
+
+
+@router.put("/groups/{group_id}/interior-swatch")
+def save_interior_swatch(group_id: UUID, body: InteriorSwatch, session: Session = Depends(get_db_session),
+                         user=Depends(writer)) -> dict:
+    group = svc.group_access(session, group_id, svc.catalog_materials(session, user), editor=True, lock=True)
+    if group.kind != "interior":
+        raise HTTPException(422, "Select an interior album / 请选择内饰图片组")
+    if group.row_version != body.rowVersion:
+        raise HTTPException(409, "Photo group changed; reload / 图片组已变化，请重读")
+    try:
+        group.interior_hex = normalize_colour_hex_value(body.interiorHex)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    group.row_version += 1
     commit(session)
     return {"saved": True}
 
