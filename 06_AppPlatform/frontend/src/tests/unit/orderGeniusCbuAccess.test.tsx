@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
@@ -35,10 +35,12 @@ it.each([["", "CH"], ["?country=NL", "CH"], ["?country=si", "SI"]])(
     const selector = await screen.findByRole("combobox", { name: "Country" });
     expect(within(selector).getAllByRole("option").map(option => option.textContent)).toEqual(["CH", "SI"]);
     expect(api.getAccountCountryOptions).not.toHaveBeenCalled();
-    for (const queryApi of [api.getCountryMaterialFinanceOptions, api.listCountryMaterialFinance]) {
-      expect(queryApi).toHaveBeenCalledTimes(1);
-      expect(queryApi).toHaveBeenCalledWith(expect.objectContaining({ country: expected }));
-    }
+    await waitFor(() => {
+      for (const queryApi of [api.getCountryMaterialFinanceOptions, api.listCountryMaterialFinance]) {
+        expect(queryApi).toHaveBeenCalledTimes(1);
+        expect(queryApi).toHaveBeenCalledWith(expect.objectContaining({ country: expected }));
+      }
+    });
   },
 );
 
@@ -55,7 +57,7 @@ it("keeps NL as the default when authorized", async () => {
   vi.spyOn(api, "getOrderGeniusCountries").mockResolvedValue({ items: [country("CH"), country("NL")] });
   render(<MemoryRouter><OrderGeniusCbuPage /></MemoryRouter>);
   await screen.findByRole("combobox", { name: "Country" });
-  expect(api.listCountryMaterialFinance).toHaveBeenCalledWith(expect.objectContaining({ country: "NL" }));
+  await waitFor(() => expect(api.listCountryMaterialFinance).toHaveBeenCalledWith(expect.objectContaining({ country: "NL" })));
 });
 
 it("stays closed when the country check fails", async () => {
