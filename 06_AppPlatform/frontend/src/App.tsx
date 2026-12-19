@@ -82,7 +82,7 @@ class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: 
   }
   render() {
     if (this.state.hasError) {
-      return (<div className="app-loading-shell"><LoadingSurface mode="overlay" label="正在重新加载" detail="模块热更新后自动刷新" kicker="Route" /></div>);
+      return (<div className="app-loading-shell"><LoadingSurface mode="overlay" label="Reloading page…" /></div>);
     }
     return this.props.children;
   }
@@ -95,7 +95,7 @@ function withPageLoader(node: ReactNode) {
 function withRouteLoader(node: ReactNode, fallback?: ReactNode) {
   return (
     <ChunkErrorBoundary>
-      <Suspense fallback={fallback ?? <div className="app-loading-shell"><LoadingSurface mode="overlay" label="正在加载页面" detail="准备下一个工作视图与路由资源" kicker="Route" /></div>}>
+      <Suspense fallback={fallback ?? <LoadingSurface mode="route" label="Opening page…" />}>
         {node}
       </Suspense>
     </ChunkErrorBoundary>

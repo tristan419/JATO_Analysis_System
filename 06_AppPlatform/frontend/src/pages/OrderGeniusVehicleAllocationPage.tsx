@@ -4,6 +4,7 @@ import { OrderingBrandNotice } from "../components/RoleUpgradeModal";
 import { isAdminRole } from "../utils/pageNavigation";
 import { CommandSelect, type CommandSelectOption } from "../components/CommandSelect";
 import { LoadingActionButton } from "../components/LoadingActionButton";
+import { LoadingSurface } from "../components/LoadingSurface";
 import {
   VehicleImportDigestPanel,
   VehicleStatusBoard,
@@ -1103,7 +1104,7 @@ export function OrderGeniusVehicleAllocationPage() {
                       <button type="button" className="btn btn-sm btn-ghost"
                         onClick={() => setPiMonthsRetry((value) => value + 1)}>Retry months</button>
                     </div>
-                  ) : piMonths === null ? <p role="status">Loading months…</p> : null}
+                  ) : piMonths === null ? <LoadingSurface mode="inline" label="Loading months…" /> : null}
                   <div className="va-month-grid">
                     {MONTH_NAMES.map((name, index) => {
                       const month = `${String(piBrowseYear).padStart(4, "0")}-${String(index + 1).padStart(2, "0")}`;
@@ -1281,7 +1282,7 @@ export function OrderGeniusVehicleAllocationPage() {
             </div>
           ) : null}
 
-          {piLoading ? <p role="status">Loading PI / 正在读取 PI…</p> : null}
+          {piLoading && analysisView !== "details" ? <LoadingSurface mode="inline" label="Loading PI / 正在读取 PI…" /> : null}
           {analysisView === "overview" ? <VehicleOverview vehicles={gridVehicles.filter(v => ordinaryCodes.has(v.carCode))} statusFlow={statusFlow} /> : null}
           {analysisView === "pivot" ? <VehicleAnalysisPivot vehicles={vinPasteScopeVehicles}
             statusLabels={statusLabels}
@@ -1296,6 +1297,7 @@ export function OrderGeniusVehicleAllocationPage() {
           </section> : null}
           <div style={{ display: analysisView === "details" ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0, minWidth: 0 }}>
           <VehicleAllocationGrid
+            loading={piLoading}
             key={`${selectedPi?.header.piCode ?? ""}:${selectedLineCode ?? ""}:${filters.country ?? ""}`}
             filterScope={`${filters.keyword ?? ""}:${filters.carCode ?? ""}:${batchVins.join(",")}`}
             vehicles={vinPasteScopeVehicles} ordinaryVehicles={gridVehicles} columns={allColumns} groups={allGroups}

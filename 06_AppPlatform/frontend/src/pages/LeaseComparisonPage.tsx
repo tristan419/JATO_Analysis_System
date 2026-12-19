@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import { DeckFloatingDrawer } from "../components/deckControls";
+import { LoadingSurface } from "../components/LoadingSurface";
 import { useAuth } from "../contexts/AuthContext";
 import { useResolvedCountry } from "../hooks/useResolvedCountry";
 import type { MsrpFinanceObservation, MsrpFinanceObservationSummary } from "../types";
@@ -410,7 +411,7 @@ export function LeaseComparisonPage() {
             ))}
           </div>
         ) : (
-          <div className="crud-empty-state">{financeLoading ? "Loading official finance observations" : "No official finance observations for current filters"}</div>
+          financeLoading ? <LoadingSurface mode="inline" label="Loading official finance observations…" /> : <div className="crud-empty-state">No official finance observations for current filters</div>
         )}
       </div>
 

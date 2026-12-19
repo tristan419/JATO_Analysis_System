@@ -1,4 +1,4 @@
-type LoadingSurfaceMode = "banner" | "overlay" | "inline";
+type LoadingSurfaceMode = "banner" | "overlay" | "inline" | "route" | "refresh";
 
 interface LoadingSurfaceProps {
   label: string;
@@ -8,6 +8,14 @@ interface LoadingSurfaceProps {
   className?: string;
 }
 
+export function GridLoadingRows({ label }: { label: string }) {
+  return (
+    <div className="grid-loading-rows" role="status">
+      <span>{label}</span>
+    </div>
+  );
+}
+
 export function LoadingSurface({
   label,
   detail,
@@ -15,21 +23,25 @@ export function LoadingSurface({
   kicker,
   className,
 }: LoadingSurfaceProps) {
+  if (mode === "route" || mode === "refresh") {
+    return (
+      <div className={`loading-${mode}`} role="status" aria-live="polite">
+        <div className="ojeur-beam" aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+    );
+  }
   const classes = ["loading-surface", `loading-surface-${mode}`, className]
     .filter(Boolean)
     .join(" ");
-  const effectiveKicker = kicker ?? (mode === "inline" ? "Refreshing" : "Loading");
 
   return (
     <div className={classes} role="status" aria-live="polite">
-      <div className="loading-surface-orb" aria-hidden="true">
-        <span className="loading-surface-orb-fill" />
-        <span className="loading-surface-orb-core" />
-      </div>
+      <span className="ojeur-mark" aria-hidden="true"><i /></span>
       <div className="loading-surface-copy">
-        <span className="loading-surface-kicker">{effectiveKicker}</span>
+        {kicker && <span className="loading-surface-kicker">{kicker}</span>}
         <strong className="loading-surface-label">{label}</strong>
-        {detail ? <span className="loading-surface-detail">{detail}</span> : null}
+        {detail && <span className="loading-surface-detail">{detail}</span>}
       </div>
     </div>
   );

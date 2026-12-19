@@ -647,6 +647,7 @@ export function PositioningPricingPage() {
   });
 
   useEffect(() => {
+    let active = true;
     setLoading(true);
     setError("");
     api.positioningPricingDeck({
@@ -663,15 +664,10 @@ export function PositioningPricingPage() {
       price_band_size: priceBandSize,
       msrp_mode: msrpMode,
     })
-      .then((response) => {
-        setDeck(response);
-      })
-      .catch((reason: Error) => {
-        setError(reason.message);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
+      .then((response) => { if (active) setDeck(response); })
+      .catch((reason: Error) => { if (active) setError(reason.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [lengthMax, lengthMin, msrpMax, msrpMin, priceBandSize, reloadToken, salesMode, selectedCountry, selectedFuelTypes, selectedPeriod, selectedTimeRange, topN]);
 
   useEffect(() => {
@@ -910,7 +906,6 @@ export function PositioningPricingPage() {
                 <span className="market-scan-hero-chip">
                   Length {formatMetricValue(page?.lengthRange.min ?? lengthMin ?? 0)}-{formatMetricValue(page?.lengthRange.max ?? lengthMax ?? 0)} mm
                 </span>
-                {loading && deck ? <span className="market-scan-hero-chip market-scan-hero-chip--live">Refreshing</span> : null}
               </div>
             </div>
           </div>
@@ -1177,7 +1172,7 @@ export function PositioningPricingPage() {
                     type="button"
                     className="btn btn-primary btn-sm"
                     onClick={() => { void handleExportSlide(); }}
-                    disabled={!deck || !page || exportingSlide}
+                    disabled={!deck || !page || loading || !!error || exportingSlide}
                   >
                     {exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}
                   </button>
@@ -1236,16 +1231,7 @@ export function PositioningPricingPage() {
 
         {deck && page ? (
           <div className="market-scan-content" aria-busy={loading}>
-            {loading ? (
-              <div className="market-scan-refresh-layer">
-                <LoadingSurface
-                  mode="overlay"
-                  kicker="Refreshing"
-                  label="正在刷新定位定价结果"
-                  detail="新页面沿用 market scan 固定版式，但价格定位改用最低 MSRP。"
-                />
-              </div>
-            ) : null}
+            {loading && <LoadingSurface mode="refresh" label="Updating · previous results shown" />}
 
             <div ref={slidePreview.shellRef} className="market-scan-slide-shell">
               <div className="market-scan-slide-scale-box" style={slidePreview.scaleBoxStyle}>
@@ -1302,12 +1288,7 @@ export function PositioningPricingPage() {
                                 height={chartHeight}
                               />
                             ) : (
-                              <LoadingSurface
-                                mode="inline"
-                                kicker="Bands"
-                                label="暂无价格带数据"
-                                detail="当前国家 / 月份 / 动力条件下没有可堆叠的价格带销量。"
-                              />
+                              <div className="chart-empty">暂无价格带数据，请调整筛选条件。</div>
                             )}
                           </div>
                         </Panel>
@@ -1328,12 +1309,7 @@ export function PositioningPricingPage() {
                                 height={chartHeight}
                               />
                             ) : (
-                              <LoadingSurface
-                                mode="inline"
-                                kicker="Bubble"
-                                label="暂无气泡图数据"
-                                detail="当前页没有符合条件的销量气泡。"
-                              />
+                              <div className="chart-empty">暂无气泡图数据，请调整筛选条件。</div>
                             )}
                           </div>
                         </Panel>
@@ -1400,7 +1376,7 @@ export function PositioningPricingPage() {
                       type="button"
                       className={`btn btn-primary btn-liquid positioning-pricing-export-primary${exportingSlide ? " is-loading" : ""}`}
                       onClick={() => { void handleExportSlide(); }}
-                      disabled={exportingSlide}
+                      disabled={loading || !!error || exportingSlide}
                     >
                       <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}</span>
                       {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}

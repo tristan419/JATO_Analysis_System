@@ -12,7 +12,7 @@ import { CountryChatGroundedAnswer } from "../components/CountryChatGroundedAnsw
 import { CountryChatPendingMessage } from "../components/CountryChatPendingMessage";
 import { ChatInlineCharts } from "../components/ChatInlineCharts";
 import { CountryChatModelSelect } from "../components/CountryChatModelSelect";
-import { LoadingSurface } from "../components/LoadingSurface";
+import { PageLoadingShell } from "../components/PageFeedback";
 import {
   buildCountryChatHandoffSearch,
   isCountryChatMobileAccess,
@@ -193,16 +193,7 @@ export function CountryChatPage() {
   const showMobileQuickActions = isMobileAccess && Boolean(handoffQuestion);
 
   if (loadingMetadata && !metadata) {
-    return (
-      <div className="dashboard-shell copilot-shell">
-        <LoadingSurface
-          mode="overlay"
-          kicker="Copilot"
-          label="正在准备国家聊天助手"
-          detail="读取国家列表、提供方状态与默认提示"
-        />
-      </div>
-    );
+    return <PageLoadingShell label="正在准备国家聊天助手" />;
   }
 
   async function copyDesktopHandoffLink() {

@@ -49,11 +49,9 @@ import {
   asMetaStringArray,
   asMetaRecordArray,
   formatDashboardSummaryMetric,
-  getLoadingMetricValue,
   getDashboardLensSummary,
   isTimeSeriesShareGroupDimension,
   isDashboardBootstrapping,
-  formatMetricValue,
   summarizeScopeValues,
   getMetricDensityClass,
   getUnifiedMetricDensityClass,
@@ -408,25 +406,7 @@ function getDeckLayoutStyle(
 function DeferredDashboardDecksPlaceholder({ onActivate }: { onActivate: () => void }) {
   return (
     <div className="card analysis-deck-card dashboard-deck-card--compact-hero">
-      <div className="dashboard-hero-head dashboard-deck-hero-head">
-        <div className="dashboard-hero-copy dashboard-deck-hero-copy">
-          <span className="panel-kicker">04-06 / Deferred Analysis</span>
-          <h3>Advanced decks preparing</h3>
-          <p>高级分析、单车型版型和竞品定位模块正在准备。</p>
-        </div>
-        <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--pair">
-          <div className="hero-meta-block dashboard-deck-hero-stat">
-            <span className="hero-meta-label">Startup</span>
-            <strong className="hero-meta-value">FAST</strong>
-            <span className="hero-meta-subvalue">首屏优先展示筛选和趋势</span>
-          </div>
-          <div className="hero-meta-block dashboard-deck-hero-stat">
-            <span className="hero-meta-label">Heavy decks</span>
-            <strong className="hero-meta-value">DEFERRED</strong>
-            <span className="hero-meta-subvalue">空闲后自动挂载</span>
-          </div>
-        </div>
-      </div>
+      <LoadingSurface mode="inline" label="Preparing advanced analysis…" />
       <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
         <div className="dashboard-cta-row">
           <button type="button" className="btn btn-secondary" onClick={onActivate}>
@@ -438,14 +418,10 @@ function DeferredDashboardDecksPlaceholder({ onActivate }: { onActivate: () => v
   );
 }
 
-function DeferredDashboardChartPlaceholder({ onActivate }: { onActivate: () => void }) {
+function DeferredDashboardChartPlaceholder({ height, onActivate }: { height: number; onActivate: () => void }) {
   return (
-    <div className="dashboard-chart-runtime-placeholder">
-      <div>
-        <span className="panel-kicker">Chart Runtime</span>
-        <strong>趋势图正在后台准备</strong>
-        <p>筛选、概览和控制区已可操作，图表运行时会在浏览器空闲后加载。</p>
-      </div>
+    <div className="chart-loading-grid dashboard-chart-runtime-placeholder" style={{ height }}>
+      <LoadingSurface mode="inline" label="Preparing chart…" />
       <button type="button" className="btn btn-secondary" onClick={onActivate}>
         立即加载趋势图
       </button>
@@ -699,7 +675,6 @@ export function DashboardPage() {
 
   const [error, setError] = useState("");
   const combinedError = sharedError || error;
-  const [heroLoadingTick, setHeroLoadingTick] = useState(0);
   const filterTimeScopeKey = useMemo(
     () => `${filterPayloadStr}::${activeTab}::${timeRange?.start ?? ""}::${timeRange?.end ?? ""}`,
     [activeTab, filterPayloadStr, timeRange],
@@ -754,17 +729,6 @@ export function DashboardPage() {
     { key: "chart", label: "图表", caption: "切换与分组" },
     { key: "layout", label: "版式", caption: "图表高度" },
   ];
-
-  useEffect(() => {
-    if (!loading) {
-      setHeroLoadingTick(0);
-      return;
-    }
-    const timer = window.setInterval(() => {
-      setHeroLoadingTick((tick) => tick + 1);
-    }, 80);
-    return () => window.clearInterval(timer);
-  }, [loading]);
 
   useEffect(() => {
     if (chartRuntimeReady || !filtersReady || loading || columns.length === 0) return;
@@ -1183,16 +1147,8 @@ export function DashboardPage() {
     if (!timeRange) return kpis?.cumulativeSales;
     return filteredSingle.reduce((sum, s) => sum + s.value, 0);
   }, [timeRange, filteredSingle, kpis]);
-  const heroTotalSales = useMemo(() => {
-    const target = Number(timeWindowSales ?? 0);
-    return loading ? getLoadingMetricValue(target, heroLoadingTick, 120000) : target;
-  }, [heroLoadingTick, loading, timeWindowSales]);
-  const heroVersionCount = useMemo(() => {
-    const target = Number(kpis?.versionCount ?? 0);
-    return loading ? getLoadingMetricValue(target, heroLoadingTick + 5, 240) : target;
-  }, [heroLoadingTick, kpis, loading]);
-  const heroTotalSalesText = useMemo(() => formatMetricValue(heroTotalSales), [heroTotalSales]);
-  const heroVersionCountText = useMemo(() => formatMetricValue(heroVersionCount), [heroVersionCount]);
+  const heroTotalSalesText = formatDashboardSummaryMetric(timeWindowSales, loading && !kpis);
+  const heroVersionCountText = formatDashboardSummaryMetric(kpis?.versionCount, loading && !kpis);
   const sidebarSummaryItems = useMemo(
     () => [
       { key: "rows", label: "筛选后记录数", value: formatDashboardSummaryMetric(kpis?.totalRows, dashboardBootstrapping) },
@@ -1995,7 +1951,7 @@ export function DashboardPage() {
           })()}
 
           {!chartRuntimeReady && (
-            <DeferredDashboardChartPlaceholder onActivate={releaseDashboardChartWork} />
+            <DeferredDashboardChartPlaceholder height={timeSeriesDeckLayout.height} onActivate={releaseDashboardChartWork} />
           )}
 
           {/* single-series */}
@@ -3137,7 +3093,7 @@ export function DashboardPage() {
 
           {/* RV Finance Dashboard (inline within advanced analysis) */}
           {advChart==="rv_finance_dashboard" && (
-            <Suspense fallback={<div className="analysis-inline-note">正在加载 RV Finance 仪表盘...</div>}>
+            <Suspense fallback={<LoadingSurface mode="inline" label="Loading RV Finance…" />}>
               <RvFinanceDashboard />
             </Suspense>
           )}

@@ -13,6 +13,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { DeckExportDrawer, DeckFloatingDrawer } from "../components/deckControls";
 import { DeckSubpageNav } from "../components/DeckSubpageNav";
+import { PageLoadingShell } from "../components/PageFeedback";
 import { DEFAULT_EXPORT, ExportPanel, type ExportSettings } from "../components/ExportPanel";
 import { RankingTrendPopover } from "../components/RankingTrendDrawer";
 import { SlideLayoutEditor } from "../components/SlideLayoutEditor";
@@ -1719,19 +1720,18 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
 }
 
 function HeroProductDeckFallback({ loading, error, onRetry }: { loading: boolean; error: string; onRetry: () => void }) {
+  if (loading && !error) return <PageLoadingShell label="Loading Hero Product…" />;
   return (
     <div className="market-scan-content hero-product-fallback">
       <div className="market-scan-slide-shell">
         <section className={`hero-product-fallback-frame${error ? " is-error" : ""}`}>
           <div className="hero-product-fallback-copy">
-            <span>{loading ? "Loading" : error ? "Request failed" : "Waiting"}</span>
-            <h2>{loading ? "正在生成 Hero Product deck" : error ? "Hero Product 数据没有加载成功" : "等待 Hero Product 数据"}</h2>
+            <span>{error ? "Request failed" : "Waiting"}</span>
+            <h2>{error ? "Hero Product 数据没有加载成功" : "等待 Hero Product 数据"}</h2>
             <p>
-              {loading
-                ? "正在从 JATO 销量数据和价格源合成六页分析。"
-                : error
-                  ? "请确认当前前端代理连接的是包含 Hero Product API 的后端服务。"
-                  : "页面结构已就绪，数据返回后会自动渲染 16:9 分析页。"}
+              {error
+                ? "请确认当前前端代理连接的是包含 Hero Product API 的后端服务。"
+                : "页面结构已就绪，数据返回后会自动渲染 16:9 分析页。"}
             </p>
             {error ? <code>{error}</code> : null}
             {error ? (

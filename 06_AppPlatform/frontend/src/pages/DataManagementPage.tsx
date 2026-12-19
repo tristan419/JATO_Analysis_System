@@ -2114,7 +2114,7 @@ export function DataManagementPage() {
                           );
                         })}
                       </div>
-                    ) : <span style={{color:"#94a3b8",fontSize:11}}>Loading...</span>}
+                    ) : <LoadingSurface mode="inline" label="Loading features…" />}
                   </div>
                 </div>
               </div>
@@ -2226,7 +2226,7 @@ export function DataManagementPage() {
                   {hermesDesignDocError ? (
                     <div style={{fontSize:12,color:"#dc2626"}}>{hermesDesignDocError}</div>
                   ) : !hermesDesignDoc ? (
-                    <div style={{fontSize:12,color:"#64748b"}}>Loading document...</div>
+                    <LoadingSurface mode="inline" label="Loading document…" />
                   ) : !hermesDesignDoc.exists ? (
                     <div style={{fontSize:12,color:"#64748b"}}>Document not found: {hermesDesignDoc.path}</div>
                   ) : (
@@ -2457,7 +2457,7 @@ export function DataManagementPage() {
                               <div style={{color:"#ef4444",marginTop:4}}>{(selectedSource.knownIssues as unknown[]).map((issue: unknown, i: number) => <div key={i}>- {String(issue).slice(0,120)}</div>)}</div>
                             )}
                           </div>
-                        ) : <span style={{color:"#64748b"}}>Loading...</span>}
+                        ) : <LoadingSurface mode="inline" label="Loading source…" />}
                       </div>
                     ) : null}
                   </div>

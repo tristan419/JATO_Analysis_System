@@ -50,7 +50,7 @@ export function DashboardRouteSkeleton({
               <h1>{title}</h1>
               <div className="dashboard-hero-inline-summary">
                 <span className="selection-ribbon-label">Active lens</span>
-                <span className="selection-ribbon-value">Loading default powertrain scope...</span>
+                <span className="selection-ribbon-value">Loading filters…</span>
               </div>
             </div>
             <div className="dashboard-hero-actions">
@@ -58,7 +58,7 @@ export function DashboardRouteSkeleton({
                 <div key={label} className="hero-meta-block hero-meta-block-immersive is-loading">
                   <span className="hero-meta-label">{label}</span>
                   <span className="dashboard-skeleton-line dashboard-skeleton-line--hero" />
-                  <span className="hero-meta-subvalue">Edge cache warm path</span>
+                  <span className="hero-meta-subvalue">Loading…</span>
                 </div>
               ))}
             </div>
@@ -90,8 +90,8 @@ export function DashboardRouteSkeleton({
               <h3>{chartTitle}</h3>
             </div>
           </div>
-          <div className="dashboard-route-skeleton-chart-box">
-            <span className="dashboard-skeleton-line dashboard-skeleton-line--chart" />
+          <div className="chart-loading-grid dashboard-route-skeleton-chart-box" aria-hidden="true">
+            <span className="ojeur-mark"><i /></span>
           </div>
         </div>
       </section>

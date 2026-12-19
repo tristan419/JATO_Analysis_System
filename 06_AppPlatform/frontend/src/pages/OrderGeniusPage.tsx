@@ -17,6 +17,7 @@ import {
 import { animate } from "animejs";
 import { createPortal } from "react-dom";
 import { BomTemplateLifecycleEditor } from "../components/orderGenius/BomTemplateLifecycleEditor";
+import { LoadingSurface } from "../components/LoadingSurface";
 import { BomCountryColumns } from "../components/orderGenius/BomCountryColumns";
 import { MaterialTimelineBoard } from "../components/orderGenius/MaterialTimelineBoard";
 import { MaterialReplacementEditor } from "../components/orderGenius/MaterialReplacementEditor";
@@ -3424,18 +3425,15 @@ export function OrderGeniusPage() {
       </div> : null}
 
       {/* ── Matrix grid (AG Grid) ─────────────────────────────────── */}
-      {loading ? (
-        <div style={{ padding: 32, textAlign: "center", color: "#64748b" }}>
-          Loading...
-        </div>
-      ) : combinedMatrix.totalRows > 0 ? (
+      {loading || combinedMatrix.totalRows > 0 ? (
         <OrderGeniusGrid
-          rows={displayRows}
+          loading={loading}
+          rows={loading ? [] : displayRows}
           selectedMonth={selectedMonth}
           selectedRowIds={piSelectedRowIds}
           selectableRowIds={selectablePiRowIds}
-          piSelectionSummary={piSelectionSummary}
-          canEditQuantities={canFillOrders && (!newBatchEntry || (selectedMonth != null && selectedCountries.every(country => piAllocationPlans[country]?.year === selectedYear && piAllocationPlans[country]?.month === selectedMonth)))}
+          piSelectionSummary={loading ? undefined : piSelectionSummary}
+          canEditQuantities={!loading && canFillOrders && (!newBatchEntry || (selectedMonth != null && selectedCountries.every(country => piAllocationPlans[country]?.year === selectedYear && piAllocationPlans[country]?.month === selectedMonth)))}
           visibleColumns={visibleColumns}
           showCountry={selectedCountries.length > 1}
           onCellValueChanged={handleCellValueChanged}
@@ -3492,7 +3490,7 @@ export function OrderGeniusPage() {
         </OrderGeniusWorkspacePanel>
       )}
       {assetRequest && canFillOrders ? <OrderGeniusWorkspacePanel label="Material Assets" onClose={closeAssets}>
-        <Suspense fallback={<p role="status">Loading…</p>}><MaterialAssetsPanel key={authorizationKey} request={assetRequest} onClose={closeAssets} /></Suspense>
+        <Suspense fallback={<LoadingSurface mode="inline" label="Loading materials…" />}><MaterialAssetsPanel key={authorizationKey} request={assetRequest} onClose={closeAssets} /></Suspense>
       </OrderGeniusWorkspacePanel> : null}
       {comparisonRequest?.scope === authorizationKey && canFillOrders ? <MaterialComparisonPanel key={`material-comparison:${authorizationKey}`} materials={comparisonRequest.materials} onClose={() => setComparisonRequest(null)} /> : null}
     </section>
@@ -6701,7 +6699,7 @@ export function BomAdminPanel({
     );
   }
 
-  if (loading && skus.length === 0 && countries.length === 0) return <div style={{ padding: 16, color: "#64748b" }}>Loading BOM data...</div>;
+  if (loading && skus.length === 0 && countries.length === 0) return <LoadingSurface mode="overlay" label="Loading BOM data…" />;
 
   if (!loading && skus.length === 0 && countries.length === 0) {
     return renderBomAdminRecoveryPanel(
@@ -6842,9 +6840,12 @@ export function BomAdminPanel({
       </div>
       <div className={`bom-admin-toolbar${toolsFlipped ? " is-tools-open" : ""}`} style={{ marginBottom: toolsRowMarginBottom }}>
         <div className="bom-admin-search-strip">
-          <input ref={searchInputRef} type="text" aria-label="Search BOM" placeholder={bomSearchPlaceholder} title="HEV, CH, Active · OMODA4, JAECOO5, JAECOO7, CH, GR, Active. Search updates as you type." value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            className="bom-admin-search-input" />
+          <div className="bom-search-field">
+            <input ref={searchInputRef} type="text" aria-label="Search BOM" placeholder={bomSearchPlaceholder} title="HEV, CH, Active · OMODA4, JAECOO5, JAECOO7, CH, GR, Active. Search updates as you type." value={searchText}
+              onChange={(e) => setSearchText(e.target.value)}
+              className="bom-admin-search-input" />
+            {loading && <span role="status" aria-label="Searching BOM" className="ojeur-mark"><i /></span>}
+          </div>
           <button
             className="btn btn-sm btn-ghost"
             style={{ flexShrink: 0 }}
@@ -8572,7 +8573,7 @@ export function BomAdminPanel({
                     />
                   </div>
                   {financeQuickLoading ? (
-                    <div className="material-finance-empty">Loading finance row...</div>
+                    <LoadingSurface mode="inline" label="Loading finance row…" />
                   ) : (
                     <MaterialFinanceMatrix
                       rows={financeQuickRows}
@@ -8747,7 +8748,7 @@ function PaymentTermAdminPanel() {
 
   const confirmSave = () => { setConfirmMsg(""); const row = pts.find((r: any) => r.id === editingId); if (row) saveEdit(row); };
 
-  if (loading) return <div style={{ padding: 16, color: "#64748b" }}>Loading payment terms...</div>;
+  if (loading) return <LoadingSurface mode="inline" label="Loading payment terms…" />;
 
   return (
     <div className="card crud-card" style={{ padding: 16, marginTop: 16 }}>
