@@ -528,6 +528,40 @@ def test_actual_image_formats_produce_bounded_webp_renditions(format):
             assert not image.info.get("exif")
 
 
+def test_automatic_cover_swatch_and_manual_priority(client, db):
+    album = group(db)
+    album.kind, album.colour_key = "interior", "name:BLACK-BLACK"
+    svc.add_photos(db, album, [("first.png", photo())], "e")
+    db.commit()
+    url = "/v1/order-genius/material-assets"
+    auto = client.get(url).json()["groups"][0]
+    assert auto["automaticSwatch"] and auto["interiorHex"].startswith("#") and album.interior_hex is None
+    path = f"{url}/groups/{album.asset_group_id}/interior-swatch"
+    for override in ("#112233|#AABBCC", None):
+        assert client.put(path, json={"rowVersion": album.row_version, "interiorHex": override}).status_code == 200
+        result = client.get(url).json()["groups"][0]
+        assert result["interiorHex"] == (override or auto["interiorHex"])
+        assert result["automaticSwatch"] == (override is None)
+
+
+def test_active_budget_counts_renditions_and_rejects_restore_and_new_files(client, db, monkeypatch):
+    album = group(db)
+    file = svc.add_photos(db, album, [("first.png", photo())], "e")[0]
+    db.commit()
+    url = "/v1/order-genius/material-assets"
+    size = len(file.content) + len(file.display_image) + len(file.thumbnail)
+    monkeypatch.setattr(svc, "ACTIVE_MAX_BYTES", size)
+    assert client.get(url).json()["activeCapacity"] == {"usedBytes": size, "maxBytes": size}
+    response = client.post(f"{url}/groups/{album.asset_group_id}/files", data={"row_version": album.row_version},
+                           files={"files": ("extra.png", photo(size=(64, 32)), "image/png")})
+    assert response.status_code == 409 and "budget" in response.text
+    svc.move_to_trash(db, [file], "e")
+    db.commit()
+    monkeypatch.setattr(svc, "ACTIVE_MAX_BYTES", size - 1)
+    assert client.post(f"{url}/trash/{file.asset_file_id}/restore").status_code == 409
+    assert svc.trash_usage(db) == size and svc.active_capacity(db)["usedBytes"] == 0
+
+
 def test_interior_swatches_use_shared_album_version_and_editor_scope(client, db):
     album = group(db)
     path = f"/v1/order-genius/material-assets/groups/{album.asset_group_id}/interior-swatch"
@@ -593,6 +627,8 @@ def test_photo_delete_restore_and_confirmed_purge(client, db):
     assert client.post(restore + "/restore").status_code == 200
     assert client.get(path).status_code == 200
     assert client.request("DELETE", path, json={"rowVersion": album.row_version, "confirmed": True}).status_code == 200
+    assert client.delete(restore + "?confirmed=true").status_code == 403
+    app.dependency_overrides[get_current_user] = lambda: UserContext("admin", "a")
     assert client.delete(restore).status_code == 409
     assert client.delete(restore + "?confirmed=true").status_code == 200
     assert db.get(MaterialAssetFile, file.asset_file_id) is None

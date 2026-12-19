@@ -17,6 +17,7 @@ export type BomEditSaveMessage = {
 };
 
 type BomEditPanelProps = {
+  canAdjustFobs: boolean;
   onSubmit: FormEventHandler<HTMLFormElement>;
   productFields: ReactNode;
   lifecycle: ReactNode;
@@ -41,6 +42,7 @@ type BomEditPanelProps = {
 };
 
 export function BomEditPanel({
+  canAdjustFobs,
   onSubmit,
   productFields,
   lifecycle,
@@ -80,7 +82,7 @@ export function BomEditPanel({
         </div>
       </div>
 
-      <div className="bom-edit-ops-panel">
+      {canAdjustFobs ? <div className="bom-edit-ops-panel">
         <CountryChipList
           countries={countries}
           selectedCountryCount={selectedCountryCount}
@@ -101,7 +103,7 @@ export function BomEditPanel({
           onClear={onClearCountries}
         />
         {fobError ? <div className="bom-edit-error-message">{fobError}</div> : null}
-      </div>
+      </div> : null}
 
       <div className="bom-edit-note-row">
         <span className="bom-edit-card-title">Note</span>

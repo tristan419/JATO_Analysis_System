@@ -323,7 +323,7 @@ def publish_material_master(
 @router.get("/payment-terms")
 def list_payment_terms(
     session: Session = Depends(get_db_session),
-    _=Depends(require_min_role("viewer")),
+    _=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     rules = repo.list_payment_term_rules(session)
     return {
@@ -347,7 +347,7 @@ def list_payment_terms(
 @router.get("/colour-surcharges")
 def list_colour_surcharges(
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     rules = repo.list_colour_surcharges(session)
     allowed = ordering_brands(session, user)
@@ -370,7 +370,7 @@ def list_colour_surcharges(
 def update_colour_surcharge(
     body: ColourSurchargeUpdate,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     validate_brand_access(session, user, body.brand)
     try:
@@ -412,7 +412,7 @@ def update_colour_surcharge(
 @router.get("/special-colour-surcharges")
 def list_special_colour_surcharges(
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     rules = repo.list_special_colour_surcharges(session)
     allowed = ordering_brands(session, user)
@@ -438,7 +438,7 @@ def list_special_colour_surcharges(
 def update_special_colour_surcharge(
     body: SpecialColourSurchargeUpdate,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     validate_brand_access(session, user, body.brand)
     try:
@@ -490,7 +490,7 @@ def update_special_colour_surcharge(
 def audit_colour_surcharge_reprice(
     material_codes: str | None = Query(default=None, alias="materialCodes"),
     country_code: str | None = Query(default=None, alias="countryCode"),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
     session: Session = Depends(get_db_session),
 ) -> dict:
     codes = (
@@ -511,7 +511,7 @@ def audit_colour_surcharge_reprice(
 def apply_colour_surcharge_reprice(
     body: dict,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     preview_fingerprint = clean_text(body.get("previewFingerprint"))
     if not preview_fingerprint:
@@ -547,7 +547,7 @@ def apply_colour_surcharge_reprice(
 @router.get("/colour-hex-rules")
 def list_colour_hex_rules(
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     """Return derived colour swatch rules and conflicts from material SKUs."""
     brands = ordering_brands(session, user)
@@ -655,7 +655,7 @@ def set_colour_hex_rule_standard(
 @router.get("/countries")
 def list_countries_with_payment_terms(
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     countries = repo.list_ordering_country_options(session)
 
@@ -680,16 +680,22 @@ def list_countries_with_payment_terms(
 @router.get("/account-country-options")
 def list_account_country_options(
     session: Session = Depends(get_db_session),
-    _=Depends(require_min_role("viewer")),
+    user=Depends(require_min_role("viewer")),
 ) -> dict:
-    """Return countries that can be assigned as account preferences."""
-    return {"items": repo.list_ordering_country_options(session)}
+    """Keep the country directory available without exposing commercial terms."""
+    countries = repo.list_ordering_country_options(session)
+    if not is_admin(user.role):
+        countries = [
+            {**country, "paymentTermCode": None, "paymentMethod": None, "lcDays": None}
+            for country in countries
+        ]
+    return {"items": countries}
 
 
 @router.get("/fob-countries")
 def list_order_genius_fob_countries(
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     """Return countries that currently have active material FOB rows."""
     allowed = ordering_countries(session, user)
@@ -709,7 +715,7 @@ def get_order_genius_options(
     version: str | None = Query(default=None),
     colour: str | None = Query(default=None),
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     validate_country_access(session, user.name, user.role, country)
     return build_options(
@@ -737,7 +743,7 @@ def get_order_genius_matrix(
     selection_date: str | None = Query(default=None),
     include_historical: bool = Query(default=False),
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     validate_country_access(session, user.name, user.role, country)
     return build_matrix(
@@ -760,7 +766,7 @@ def get_order_genius_matrix(
 def get_order_genius_matrix_batch(
     body: dict,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     countries_raw = body.get("countries")
     if not isinstance(countries_raw, list):
@@ -1109,7 +1115,7 @@ def patch_bom_template_material_code(
 def adjust_bom_template_fobs(
     body: BomTemplateFobAdjustment,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """Apply the same delta to explicitly selected country defaults in one transaction."""
     template = clean_text(body.bomTemplate).upper()
@@ -1193,7 +1199,7 @@ def get_bom_template_fob_periods(
     bom_template: str = Query(alias="bomTemplate"),
     country_code: str = Query(alias="countryCode"),
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     _validate_template_access(session, user, bom_template)
     country = clean_text(country_code).upper()
@@ -1219,7 +1225,7 @@ def get_bom_template_fob_periods(
 def get_bom_template_lifecycle_review(
     warning_days: int = Query(default=60, alias="warningDays", ge=0, le=365),
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     """Return actionable BOM lifecycle drift without mutating any records."""
     return repo.review_bom_template_lifecycles(
@@ -1419,7 +1425,7 @@ def get_sku_fob(
     material_code: str,
     country: str = Query(),
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     _validate_material_access(session, user, [material_code])
     validate_country_access(session, user.name, user.role, country)
@@ -1441,12 +1447,14 @@ def list_country_material_finance(
     version: str | None = Query(default=None),
     material_code: list[str] | None = Query(default=None),
     session: Session = Depends(get_db_session),
-    _=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("editor")),
 ) -> dict:
     """Return country finance/CBU rows over BOM SKUs."""
+    validate_country_access(session, user.name, user.role, country)
     rows = repo.list_country_material_finance(
         session,
         country,
+        allowed_brands=ordering_brands(session, user),
         material_codes=material_code,
         brand=brand,
         model_name=model,
@@ -1461,12 +1469,14 @@ def get_material_sku_country_finance(
     material_code: str,
     country: str = Query(),
     session: Session = Depends(get_db_session),
-    _=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("editor")),
 ) -> dict:
     """Return one material's country finance/CBU row."""
+    validate_country_access(session, user.name, user.role, country)
     rows = repo.list_country_material_finance(
         session,
         country,
+        allowed_brands=ordering_brands(session, user),
         material_codes=[material_code],
     )
     if not rows:
@@ -1481,10 +1491,11 @@ def patch_material_sku_country_finance(
     session: Session = Depends(get_db_session),
     user=Depends(require_min_role("editor")),
 ) -> dict:
-    """Create or update one material's country finance/CBU note without changing BOM FOB."""
+    """Save CBU fields, including any explicit FOB change, within the assigned scope."""
     country = clean_text(body.get("countryCode") or body.get("country_code")).upper()
     if not country:
         raise HTTPException(status_code=400, detail="countryCode is required")
+    validate_country_access(session, user.name, user.role, country)
 
     field_map = {
         "fob_eur": "fobEur",
@@ -1521,6 +1532,7 @@ def patch_material_sku_country_finance(
         material_code,
         values,
         updated_by=user.name,
+        allowed_brands=ordering_brands(session, user),
     )
     if result is None:
         raise HTTPException(status_code=404, detail="Material code not found")
@@ -1673,6 +1685,7 @@ def patch_sku_fob(
     country = clean_text(body.get("countryCode") or body.get("country_code")).upper()
     if not country:
         raise HTTPException(status_code=400, detail="countryCode is required")
+    validate_country_access(session, user.name, user.role, country)
     if "finalFobEur" not in body and "baseFobEur" not in body:
         raise HTTPException(status_code=400, detail="baseFobEur is required")
     if not repo.get_sku_by_material_code_any_status(session, material_code):
@@ -1726,7 +1739,7 @@ def patch_sku_fob(
 def patch_sku_fobs_bulk(
     body: dict,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """Update or clear many material-country FOB cells in one transaction."""
     updates = body.get("updates")
@@ -1802,7 +1815,7 @@ def patch_sku_fobs_bulk(
 def delete_country_fobs(
     country: str,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """Soft-delete a BOM country column, including phases, without changing values."""
     country_code = clean_text(country).upper()
@@ -1819,7 +1832,7 @@ def delete_country_fobs(
 @router.get("/countries/fob-trash")
 def list_country_fob_trash(
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """List soft-deleted BOM FOB country columns available for restore or purge."""
     return {"items": repo.list_country_fob_trash(session, allowed_brands=ordering_brands(session, user),
@@ -1830,7 +1843,7 @@ def list_country_fob_trash(
 def restore_country_fobs(
     country: str,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """Restore one soft-deleted BOM FOB country column from trash."""
     country_code = clean_text(country).upper()
@@ -1848,7 +1861,7 @@ def restore_country_fobs(
 def purge_country_fob_trash(
     country: str,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """Permanently delete trashed BOM FOB rows for one country."""
     country_code = clean_text(country).upper()
@@ -1866,7 +1879,7 @@ def purge_country_fob_trash(
 def copy_country_fobs(
     body: dict,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """Copy active material FOB rows from one country to another."""
     source = clean_text(body.get("sourceCountryCode")).upper()
@@ -1902,7 +1915,7 @@ def copy_country_fobs(
 def adjust_country_fobs(
     body: dict,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("admin")),
 ) -> dict:
     """Apply a fixed EUR delta to all active material FOB rows for one country."""
     country = clean_text(body.get("countryCode")).upper()
@@ -2373,10 +2386,17 @@ def get_material_timeline(
     session: Session = Depends(get_db_session),
     user=Depends(require_roles("order_filler", "editor", "admin", "developer")),
     include_wvta: bool = False,
+    include_notices: bool = False,
 ) -> dict:
     country = country.strip().upper()
     validate_country_access(session, user.name, user.role, country)
+    if include_notices:
+        account = session.query(User).filter(User.username == user.name).first()
+        if not account:
+            raise HTTPException(403, "Account required / 需要真实账号")
     result = build_material_timeline(session, country, allowed_brands=ordering_brands(session, user))
+    if include_notices:
+        result["notices"] = material_notices(session, result, user_id=account.id, username=user.name)
     if include_wvta:
         result["wvtaReference"] = read_wvta_reference(country, result["nodes"])
     return result
@@ -2427,14 +2447,8 @@ def get_material_notices(
     session: Session = Depends(get_db_session),
     user=Depends(require_roles("order_filler", "editor", "admin", "developer")),
 ) -> dict:
-    country = country.strip().upper()
-    validate_country_access(session, user.name, user.role, country)
-    account = session.query(User).filter(User.username == user.name).first()
-    if not account:
-        raise HTTPException(403, "Account required / 需要真实账号")
-    projection = build_material_timeline(session, country, allowed_brands=ordering_brands(session, user))
-    return {"countryCode": country, "notices": material_notices(session, projection,
-        user_id=account.id, username=user.name)}
+    result = get_material_timeline(country, session, user, include_notices=True)
+    return {"countryCode": result["countryCode"], "notices": result["notices"]}
 
 
 @router.put("/material-notices/{notice_key}/read")
@@ -2460,7 +2474,7 @@ def get_lifecycle(
     material_code: str = "",
     product_identity: str = "",
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> list[dict]:
     validate_country_access(session, user.name, user.role, country)
     rows = []
@@ -2704,7 +2718,7 @@ def _audit(session: Session, country: str, action: str, **kw) -> None:
 def export_order_genius(
     body: dict,
     session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("viewer")),
+    user=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> StreamingResponse:
     country = body.get("country", "")
     validate_country_access(session, user.name, user.role, country)
@@ -2739,7 +2753,7 @@ def export_order_genius(
 @router.get("/baselines")
 def list_baselines(
     session: Session = Depends(get_db_session),
-    _=Depends(require_min_role("viewer")),
+    _=Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     baselines = repo.list_baseline_versions(session)
     return {

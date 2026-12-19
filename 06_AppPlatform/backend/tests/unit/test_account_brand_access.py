@@ -81,10 +81,28 @@ def test_admin_level_ignores_saved_country_and_brand_assignments(vehicle_db, rol
 
 def test_viewer_needs_no_brands_but_cannot_use_order_write_dependency(vehicle_db):
     _, user = account(vehicle_db, "viewer", "viewer", [])
-    assert ordering_brands(vehicle_db, user) is None
+    assert ordering_brands(vehicle_db, user) == set()
     with pytest.raises(HTTPException) as denied:
         require_roles("order_filler", "editor", "admin")(user)
     assert denied.value.status_code == 403
+
+
+@pytest.mark.parametrize("role", ["viewer", "editor", "order_filler", "admin", "developer"])
+def test_country_directory_does_not_expose_payment_terms_to_non_admins(vehicle_db, monkeypatch, role):
+    _, user = account(vehicle_db, role, role)
+    terms = {"paymentTermCode": "LC60", "paymentMethod": "LC", "lcDays": 60}
+    countries = [{"countryCode": code, "countryName": name, **terms}
+                 for code, name in [("CH", "Switzerland"), ("SE", "Sweden")]]
+    monkeypatch.setattr(materials, "list_ordering_country_options", lambda session: countries)
+    directory = ordering.list_account_country_options(vehicle_db, user)["items"]
+    assert [(c["countryCode"], c["countryName"]) for c in directory] == [("CH", "Switzerland"), ("SE", "Sweden")]
+    if role in {"admin", "developer"}:
+        assert directory == countries
+    else:
+        assert all(c[field] is None for c in directory for field in terms)
+    if role in {"editor", "order_filler"}:
+        assert ordering.list_countries_with_payment_terms(vehicle_db, user)["items"] == [countries[0]]
+        assert countries[0]["lcDays"] == 60
 
 
 @pytest.mark.parametrize("role", ["order_filler", "editor"])
@@ -149,17 +167,12 @@ def test_line_write_checks_actual_vehicle_brand_not_only_line_brand(vehicle_db):
     assert denied.value.status_code == 403
 
 
-@pytest.mark.parametrize("role,allowed", [("viewer", True), ("editor", True), ("order_filler", False)])
-def test_self_country_changes_and_brand_escalation(vehicle_db, role, allowed):
+@pytest.mark.parametrize("role", ["viewer", "editor", "order_filler"])
+def test_self_country_changes_and_brand_escalation(vehicle_db, role):
     stored, user = account(vehicle_db, role, role)
-    body = auth.UserProfileBody(primaryCountry="SE")
-    if allowed:
-        auth.update_my_profile(body, vehicle_db, user)
-        assert stored.primary_country_code == "SE"
-    else:
-        with pytest.raises(HTTPException):
-            auth.update_my_profile(body, vehicle_db, user)
-        assert stored.primary_country_code == "CH"
+    with pytest.raises(HTTPException) as denied:
+        auth.update_my_profile(auth.UserProfileBody(primaryCountry="SE"), vehicle_db, user)
+    assert denied.value.status_code == 403 and stored.primary_country_code == "CH"
     with pytest.raises(HTTPException):
         auth.update_my_profile(auth.UserProfileBody(brands=["CHERY"]), vehicle_db, user)
     assert stored.brands == ["OMODA"]
@@ -269,6 +282,75 @@ def test_country_fob_read_rejects_other_country_even_for_assigned_brand(vehicle_
     with pytest.raises(HTTPException) as denied:
         ordering.get_sku_fob(sku.material_code, "SE", vehicle_db, user)
     assert denied.value.status_code == 403
+
+
+def test_editor_single_fob_write_and_clear_require_assigned_country(vehicle_db):
+    _, editor = account(vehicle_db, "editor", "editor", countries=["SI"])
+    sku = _colour_sku(vehicle_db, "TESTBX001")
+    saved = ordering.patch_sku_fob(sku.material_code, {"countryCode": "si", "baseFobEur": 23000}, vehicle_db, editor)
+    assert saved["countryCode"] == "SI" and saved["baseFobEur"] == 23000
+    for value in (21000, None):
+        with pytest.raises(HTTPException) as denied:
+            ordering.patch_sku_fob(sku.material_code, {"country_code": "SE", "baseFobEur": value}, vehicle_db, editor)
+        assert denied.value.status_code == 403
+    assert vehicle_db.query(models.CountrySkuFobResolved).one().country_code == "SI"
+
+
+def test_editor_cbu_list_detail_and_save_stay_within_country_and_brand(vehicle_db):
+    stored, editor = account(vehicle_db, "editor", "editor")
+    _colour_sku(vehicle_db, "TESTBX001")
+    _colour_sku(vehicle_db, "OTHERBX002", bom_template="OTHER**002", brand="JAECOO")
+    vehicle_db.commit()
+
+    def rows(country="CH", brand=None):
+        return ordering.list_country_material_finance(
+            country, brand, None, None, None, None, vehicle_db, editor,
+        )["items"]
+
+    assert [row["materialCode"] for row in rows()] == ["TEST**001"]
+    assert rows(brand="JAECOO") == []
+    for operation in (
+        lambda: rows(country="SE"),
+        lambda: ordering.get_material_sku_country_finance("TEST**001", "SE", vehicle_db, editor),
+        lambda: ordering.patch_material_sku_country_finance("TESTBX001", {"countryCode": "SE", "fobEur": 1}, vehicle_db, editor),
+    ):
+        with pytest.raises(HTTPException) as denied:
+            operation()
+        assert denied.value.status_code == 403
+    for code in ("OTHER**002", "OTHERBX002"):
+        with pytest.raises(HTTPException) as hidden:
+            ordering.get_material_sku_country_finance(code, "CH", vehicle_db, editor)
+        assert hidden.value.status_code == 404
+        with pytest.raises(HTTPException) as denied:
+            ordering.patch_material_sku_country_finance(code, {"countryCode": "CH", "fobEur": 1}, vehicle_db, editor)
+        assert denied.value.status_code == 404
+    assert vehicle_db.query(models.CountryMaterialFinance).count() == 0
+    assert vehicle_db.query(models.CountrySkuFobResolved).count() == 0
+
+    saved = ordering.patch_material_sku_country_finance("TEST**001", {"countryCode": "CH", "costEur": 19000}, vehicle_db, editor)
+    assert saved["costEur"] == 19000
+    assert ordering.get_material_sku_country_finance("TESTBX001", "CH", vehicle_db, editor)["costEur"] == 19000
+    stored.brands = []
+    vehicle_db.commit()
+    assert rows() == []
+
+
+def test_editor_cbu_mixed_brand_template_rejected_before_finance_or_fob_write(vehicle_db):
+    _, editor = account(vehicle_db, "editor", "editor")
+    _colour_sku(vehicle_db, "TESTBX001")
+    _colour_sku(vehicle_db, "TESTZZ001", brand="JAECOO")
+    vehicle_db.commit()
+    assert ordering.list_country_material_finance("CH", "OMODA", None, None, None, None, vehicle_db, editor)["items"] == []
+    with pytest.raises(HTTPException) as hidden:
+        ordering.get_material_sku_country_finance("TESTBX001", "CH", vehicle_db, editor)
+    assert hidden.value.status_code == 404
+    with pytest.raises(HTTPException) as denied:
+        ordering.patch_material_sku_country_finance("TEST**001", {"countryCode": "CH", "fobEur": 1}, vehicle_db, editor)
+    assert denied.value.status_code == 404
+    assert vehicle_db.query(models.CountryMaterialFinance).count() == 0
+    assert vehicle_db.query(models.CountrySkuFobResolved).count() == 0
+    admin = UserContext(role="admin", name="admin")
+    assert ordering.get_material_sku_country_finance("TEST**001", "SE", vehicle_db, admin)["sourcePayload"]["skuCount"] == 2
 
 
 def test_editor_surcharge_reprice_uses_stored_brand_not_name_guess(vehicle_db):

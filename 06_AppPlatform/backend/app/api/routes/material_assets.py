@@ -133,7 +133,7 @@ def save_completed_upload(upload_id: str, body: SaveUpload, session: Session, us
             group, files = svc.create_photo_group(session, materials, target, [(state["filename"], content)], user.name)
             file = files[0]
     file.upload_id = upload_id
-    commit(session)
+    commit(session, check_capacity=True)
     upload_engine.cleanup_upload_session(uploads.root(user.name), upload_id)
     return {"saved": True, "groupId": str(group.asset_group_id) if group else None, "rowVersion": group.row_version if group else None}
 
@@ -152,8 +152,10 @@ def editable(user) -> bool:
     return ROLE_LEVEL[user.role] >= ROLE_LEVEL["editor"]
 
 
-def commit(session: Session) -> None:
+def commit(session: Session, *, check_capacity: bool = False) -> None:
     try:
+        if check_capacity:
+            svc.enforce_active_capacity(session)
         session.commit()
     except IntegrityError as exc:
         session.rollback()
@@ -193,7 +195,7 @@ async def create_group(material_key: str = Form(), kind: str = Form(), colour_ke
                        files: list[UploadFile] = File(), session: Session = Depends(get_db_session), user=Depends(writer)) -> dict:
     target = {"materialKey": material_key, "kind": kind, "colourKey": colour_key, "rowVersion": row_version}
     group, _ = svc.create_photo_group(session, svc.catalog_materials(session, user), target, await read_photos(files), user.name, name.strip())
-    commit(session)
+    commit(session, check_capacity=True)
     return {"groupId": str(group.asset_group_id)}
 
 
@@ -201,7 +203,7 @@ async def create_group(material_key: str = Form(), kind: str = Form(), colour_ke
 async def add_files(group_id: UUID, row_version: int = Form(ge=1), files: list[UploadFile] = File(), session: Session = Depends(get_db_session), user=Depends(writer)) -> dict:
     group = svc.group_access(session, group_id, svc.catalog_materials(session, user), editor=True, lock=True)
     svc.add_photos(session, group, await read_photos(files), user.name, expected_row_version=row_version)
-    commit(session)
+    commit(session, check_capacity=True)
     return {"saved": True}
 
 
@@ -276,7 +278,7 @@ def get_file(file_id: UUID, download: bool = False, variant: str = Query("displa
             raise HTTPException(404, "Photo unavailable / 图片不可用")
         if file.thumbnail is None or file.display_image is None:
             _, _, file.thumbnail, file.display_image = svc.prepare_image(file.content)
-        commit(session)
+        commit(session, check_capacity=True)
     content = (file.thumbnail if variant == "thumbnail" else file.display_image) if image_variant else file.content
     return StreamingResponse(io.BytesIO(content), media_type="image/webp" if image_variant else file.content_type, headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
         "Content-Disposition": ("attachment" if download else "inline") + "; filename*=UTF-8''" + quote(file.filename)})
@@ -295,7 +297,7 @@ async def upload_config(material_key: str = Form(), source_column: int = Form(ge
     materials = svc.catalog_materials(session, user)
     content = await file.read(svc.MAX_CONFIG_BYTES + 1)
     version = svc.attach_configuration(session, materials, material_key, content, file.filename or "config.xlsx", source_column, row_version, user.name, source_sheet)
-    commit(session)
+    commit(session, check_capacity=True)
     return {"versionId": str(version.version_id)}
 
 
@@ -325,12 +327,12 @@ def restore_file(file_id: UUID, session: Session = Depends(get_db_session), user
     else:
         session.get(ConfigVersion, file.config_version_id).deleted_at_utc = None
     file.deleted_at_utc, file.deleted_by = None, None
-    commit(session)
+    commit(session, check_capacity=True)
     return {"restored": True}
 
 
 @router.delete("/trash/{file_id}")
-def purge_file(file_id: UUID, confirmed: bool = Query(False), session: Session = Depends(get_db_session), user=Depends(writer)) -> dict:
+def purge_file(file_id: UUID, confirmed: bool = Query(False), session: Session = Depends(get_db_session), user=Depends(require_min_role("admin"))) -> dict:
     file = svc.trash_file_access(session, file_id, svc.catalog_materials(session, user))
     if not confirmed:
         raise HTTPException(409, "Confirm permanent deletion; this cannot be undone / 永久删除不可恢复，请确认")

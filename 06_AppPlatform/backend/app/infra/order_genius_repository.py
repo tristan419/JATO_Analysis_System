@@ -2147,6 +2147,7 @@ def list_country_material_finance(
     country_code: str,
     *,
     material_codes: list[str] | None = None,
+    allowed_brands: set[str] | None = None,
     brand: str | None = None,
     model_name: str | None = None,
     powertrain: str | None = None,
@@ -2168,6 +2169,7 @@ def list_country_material_finance(
     skus = list_all_material_skus_for_admin(
         session,
         brand=normalized_brand,
+        allowed_brands=allowed_brands,
         limit=limit,
     )
     filtered_skus: list[MaterialSkuMaster] = []
@@ -2185,6 +2187,15 @@ def list_country_material_finance(
         filtered_skus.append(sku)
     if not filtered_skus:
         return []
+
+    # Finance belongs to the whole template, not just the colours visible in a filtered list.
+    if allowed_brands is not None:
+        templates = {sku.bom_template for sku in filtered_skus if sku.bom_template}
+        restricted = set(session.scalars(select(MaterialSkuMaster.bom_template).where(
+            MaterialSkuMaster.bom_template.in_(templates),
+            func.upper(MaterialSkuMaster.brand).not_in(allowed_brands),
+        )))
+        filtered_skus = [sku for sku in filtered_skus if sku.bom_template not in restricted]
 
     codes = [sku.material_code for sku in filtered_skus]
     fobs = session.execute(
@@ -2255,8 +2266,9 @@ def upsert_country_material_finance(
     values: dict,
     *,
     updated_by: str | None = None,
+    allowed_brands: set[str] | None = None,
 ) -> dict | None:
-    """Create or update one country finance/CBU row without changing BOM FOB."""
+    """Save an accessible finance row and propagate any explicit FOB to its SKUs."""
     country = clean_text(country_code).upper()
     material = clean_text(material_code).upper()
     if "**" in material:
@@ -2272,6 +2284,11 @@ def upsert_country_material_finance(
         sku = get_sku_by_material_code_any_status(session, material)
         template_skus = [sku] if sku is not None else []
     if sku is None:
+        return None
+    # A shared template update can change every member's FOB. Never save a partial group.
+    if allowed_brands is not None and any(
+        clean_text(member.brand).upper() not in allowed_brands for member in template_skus
+    ):
         return None
 
     finance = session.execute(

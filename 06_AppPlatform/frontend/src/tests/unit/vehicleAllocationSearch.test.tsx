@@ -79,6 +79,20 @@ describe("business allocation search", () => {
     await waitFor(() => expect(search.mock.calls.at(-1)?.[1]).toEqual(["LVTDB21B9RD123458"]));
     fireEvent.keyDown(input, { key: "Backspace" }); expect(onApply).toHaveBeenLastCalledWith("", null);
   });
+  it("removes stale ship information when the next search fails or becomes too short", async () => {
+    vi.spyOn(api, "searchVehicleAllocation").mockResolvedValueOnce({ ...result, vehicles: vehicles.map(v => ({
+      ...v, shipmentBatchCode: "LG-001", shipName: "Sea Wind", eta: "2026-11-15",
+    })) }).mockRejectedValueOnce(new Error("Offline"));
+    const { input, onPreview } = setup();
+    fireEvent.change(input, { target: { value: "LG-001" } });
+    await screen.findByText(/LG-001 · Sea Wind · ETA 2026-11-15/);
+    fireEvent.change(input, { target: { value: "L" } });
+    expect(onPreview).toHaveBeenLastCalledWith([]);
+    fireEvent.change(input, { target: { value: "LG-002" } });
+    await screen.findByText("Offline");
+    expect(screen.queryByText(/Sea Wind/)).toBeNull();
+    expect(onPreview).toHaveBeenLastCalledWith([]);
+  });
   it("distinguishes short input, failure and empty results without an empty dropdown", async () => {
     const search = vi.spyOn(api, "searchVehicleAllocation").mockRejectedValueOnce(new Error("Search unavailable")).mockResolvedValue({ ...result, vehicles: [], matched: 0, total: 0, items: [] });
     const { input, onPreview } = setup(); fireEvent.change(input, { target: { value: "C" } }); expect(search).not.toHaveBeenCalled();

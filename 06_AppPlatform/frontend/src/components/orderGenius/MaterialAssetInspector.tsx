@@ -51,7 +51,7 @@ export function MaterialAssetInspector({ material, catalog, editor, t, scope, on
       <div className="mw-toolbar"><span className="mw-swatch" style={{ background: parseOrderGeniusColourSwatch(kind === "interior" ? group?.interiorHex : colour.hex).background }} /><strong>{colour.code ?? colour.name}</strong><span className="mw-muted">{colour.name !== colour.code ? colour.name : ""}</span></div>
       {group ? <MaterialPhotoThumbnail group={group} scope={scope} onClick={() => setPhoto(group)} /> : <div className="mw-gallery-empty">{t("No photos", "暂无图片")}</div>}
       {canWrite ? <>
-        {kind === "interior" && group ? <InteriorSwatchEditor key={`${group.id}:${group.rowVersion}`} group={group} scope={scope}
+        {kind === "interior" && group ? <InteriorSwatchEditor key={`${group.id}:${group.rowVersion}`} group={group}
           t={t} busy={busy} onSave={hex => void act(() => materialAssets.saveInteriorSwatch(group.id, group.rowVersion, hex))} /> : null}
         <select aria-label={`${t("Photo group", "图片组")} ${kind} ${colour.code ?? colour.name}`} disabled={busy} value={group?.id ?? ""} onChange={e => { const id = e.target.value; if (!id) setRemove({ message: t("Unlink this material? Shared originals stay available.", "解除此物料关联？共享原图仍会保留。"), run: () => materialAssets.bind([change(material, kind, colour.key, null)]) }); else void act(() => materialAssets.bind([change(material, kind, colour.key, id)])); }}>
           <option value="">{t("Unlinked", "未关联")}</option>{available.map(g => <option key={g.id} value={g.id}>{g.name} · {g.files.length}</option>)}

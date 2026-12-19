@@ -72,7 +72,7 @@ COLUMN_LABELS = dict(zip([
     "dealerCode", "dealerName", "customerRef", "allocationStatus", "logisticsStatus", "readyForPickupDate",
     "shippingScheduleUrl", "feishuTrackingUrl", "remark",
 ], HEADERS))
-COLUMN_LABELS.update({"config": "Config", "fobEur": "FOB (EUR)", "cocPdf": "COC PDF", "orderMonth": "Order month",
+COLUMN_LABELS.update({"shipmentBatchCode": "Shipment batch", "config": "Config", "fobEur": "FOB (EUR)", "cocPdf": "COC PDF", "orderMonth": "Order month",
                       "freightEur": "Freight / 运费 (EUR)", "insuranceEur": "Insurance / 保费 (EUR)",
                       "actualDepartureDate": "Actual departure", "actualArrivalDate": "Actual arrival",
                       "piCode": "PI", "materialCode": "Material", "exteriorColorName": "Exterior",

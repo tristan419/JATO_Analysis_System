@@ -13,6 +13,7 @@ export interface AssetMaterial {
 export interface AssetFile { id: string; filename: string; contentType: string; sha256: string }
 export interface AssetGroup {
   interiorHex?: string | null;
+  automaticSwatch?: boolean;
   id: string; brand: string; modelName: string; kind: "exterior" | "interior"; colourKey: string;
   name: string; rowVersion: number; references: string[]; files: AssetFile[];
 }
@@ -27,7 +28,7 @@ export interface AssetBinding {
 }
 export interface AssetCatalog {
   today: string; materials: AssetMaterial[]; bindings: AssetBinding[]; groups: AssetGroup[]; versions: AssetVersion[];
-  usedBytes: number; trashCapacity: AssetCapacity | null;
+  usedBytes: number; activeCapacity?: AssetCapacity | null; trashCapacity: AssetCapacity | null;
 }
 export interface AssetLinkChange {
   materialKey: string; kind: AssetKind; colourKey: string; groupId: string | null; versionId: string | null; rowVersion: number;

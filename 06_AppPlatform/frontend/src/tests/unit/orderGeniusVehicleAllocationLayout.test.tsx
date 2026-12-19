@@ -304,6 +304,17 @@ async function chooseOctober() {
 }
 
 describe("vehicle detail search and view", () => {
+  it("switches to shipments and back without losing the active PI or vehicle selection", async () => {
+    await selectPi();
+    fireEvent.click(screen.getByLabelText("Select CAR-1"));
+    fireEvent.click(screen.getByRole("button", { name: "Hide PIs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(screen.getByText("Shipments by ETA")).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "Vehicle details" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    expect(screen.getByRole("button", { name: "Show PIs" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("checkbox", { name: "Select CAR-1", checked: true })).toBeTruthy();
+  });
   it("does not clip admin browse queries to the primary country", async () => {
     await selectPi();
     expect(vi.mocked(api.getVehicleAllocationPis).mock.calls.at(-1)?.[0]?.country).toBe("");

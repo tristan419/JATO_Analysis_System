@@ -18,7 +18,7 @@ from starlette.background import BackgroundTask
 from sqlalchemy.orm import Session
 
 from app.core.config import COC_MATCH_JOB_ROOT
-from app.core.security import (UserContext, require_min_role, require_roles, validate_country_access,
+from app.core.security import (UserContext, require_roles, validate_country_access,
                                validate_brand_access, ordering_brands, ordering_countries, is_admin)
 from app.infra import order_genius_repository as ordering_repo
 from app.db.session import get_db_session
@@ -93,7 +93,7 @@ def _coc_pi_vehicles(session: Session, user: UserContext, pi_code: str) -> list:
 
 @router.get("/pi/{pi_code}/coc-library")
 def lookup_pi_cocs(pi_code: str, session: Session = Depends(get_db_session),
-                   user: UserContext = Depends(require_roles("viewer", "editor", "admin", "order_filler"))) -> dict:
+                   user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> dict:
     from app.services.coc_library_service import lookup_vins
     vehicles = _coc_pi_vehicles(session, user, pi_code)
     matches = lookup_vins([v.vin for v in vehicles if v.vin])
@@ -107,7 +107,7 @@ def lookup_pi_cocs(pi_code: str, session: Session = Depends(get_db_session),
 
 @router.post("/pi/{pi_code}/coc-download")
 def download_pi_cocs(pi_code: str, payload: dict, session: Session = Depends(get_db_session),
-                      user: UserContext = Depends(require_roles("viewer", "editor", "admin", "order_filler"))) -> FileResponse:
+                      user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> FileResponse:
     from app.services.coc_library_service import write_pdf_zip
     vehicles = {v.car_code: v for v in _coc_pi_vehicles(session, user, pi_code)}
     codes = payload.get("carCodes")
@@ -407,7 +407,7 @@ def list_pi_months(
     year: int = Query(ge=1, le=9999),
     country: str | None = Query(default=None),
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     selected_country = _country(country)
     _validate_optional_country(session, user, selected_country)
@@ -425,7 +425,7 @@ def list_pi_orders(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=50, ge=1, le=200),
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     selected_country = _country(country)
     _validate_optional_country(session, user, selected_country)
@@ -468,7 +468,7 @@ def create_pi_order(
 def get_pi_order(
     pi_code: str,
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     return _accessible_pi_detail(session, user, pi_code.upper())
 
@@ -730,7 +730,7 @@ def order_invoice_templates(body: dict, session: Session = Depends(get_db_sessio
 
 @router.get("/pi/{pi_code}/invoice")
 def preview_pi_invoice(pi_code: str, session: Session = Depends(get_db_session),
-                       user: UserContext = Depends(require_min_role("viewer"))) -> dict:
+                       user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> dict:
     try:
         return pi_invoice_context(_invoice_detail(session, user, pi_code), _selected_template(session, user, pi_code))
     except (ValueError, PermissionError, FileNotFoundError) as exc:
@@ -749,7 +749,7 @@ def selected_invoice_context(pi_code: str, template_id: str, session: Session = 
 @router.post("/pi/{pi_code}/invoice")
 def export_pi_invoice(pi_code: str, body: dict,
                       session: Session = Depends(get_db_session),
-                      user: UserContext = Depends(require_min_role("viewer"))) -> StreamingResponse:
+                      user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> StreamingResponse:
     try:
         detail = _invoice_detail(session, user, pi_code)
         template = _selected_template(session, user, pi_code, body.get("templateId", ""))
@@ -887,7 +887,7 @@ def list_vehicles(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=100, ge=1, le=500),
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     filters = _vehicle_filters(
         keyword=keyword,
@@ -926,7 +926,7 @@ def list_vehicles(
 def get_vehicle(
     car_code: str,
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     vehicle = get_vehicle_detail(session, car_code.upper())
     _validate_vehicle_access(session, user, vehicle)
@@ -965,7 +965,7 @@ def get_status_flow_config(
     country: str | None = Query(default=None),
     ordering_account: str | None = Query(default=None),
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     selected_country = _country(country)
     _validate_optional_country(session, user, selected_country)
@@ -974,7 +974,7 @@ def get_status_flow_config(
 
 @router.get("/custom-columns")
 def list_custom_columns(session: Session = Depends(get_db_session),
-                        user: UserContext = Depends(require_min_role("viewer"))) -> dict:
+                        user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> dict:
     columns = session.scalars(select(VehicleCustomColumn).where(VehicleCustomColumn.is_active.is_(True))
                               .order_by(VehicleCustomColumn.created_at_utc, VehicleCustomColumn.column_id)).all()
     return {"items": [{"id": c.column_id, "label": c.label, "createdBy": c.created_by,
@@ -983,7 +983,7 @@ def list_custom_columns(session: Session = Depends(get_db_session),
 
 @router.post("/custom-columns")
 def create_custom_column(body: dict, session: Session = Depends(get_db_session),
-                         user: UserContext = Depends(require_min_role("viewer"))) -> dict:
+                         user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> dict:
     from app.services.order_genius_vehicle_exporter import COLUMN_LABELS
     label = body.get("label")
     reserved = {text.casefold() for text in [*COLUMN_LABELS, *COLUMN_LABELS.values()]}
@@ -1005,7 +1005,7 @@ def create_custom_column(body: dict, session: Session = Depends(get_db_session),
 
 @router.delete("/custom-columns/{column_id}")
 def delete_custom_column(column_id: str, session: Session = Depends(get_db_session),
-                         user: UserContext = Depends(require_min_role("viewer"))) -> dict:
+                         user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> dict:
     column = session.scalar(select(VehicleCustomColumn).where(VehicleCustomColumn.column_id == column_id).with_for_update())
     if column is None:
         raise HTTPException(404, "Custom column not found; system columns cannot be deleted / 自定义列不存在，系统列不可删除")
@@ -1018,7 +1018,7 @@ def delete_custom_column(column_id: str, session: Session = Depends(get_db_sessi
 
 @router.post("/custom-values")
 def update_custom_values(body: dict, session: Session = Depends(get_db_session),
-                         user: UserContext = Depends(require_min_role("viewer"))) -> dict:
+                         user: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> dict:
     # Viewing access grants only shared-text editing, never logistics, VIN or prices.
     if set(body) - {"carCodes", "rowVersions", "fields"} or not isinstance(body.get("fields"), dict) or set(body["fields"]) != {"customValues"}:
         raise HTTPException(400, "Only shared custom values / 此入口仅可填写自定义列")
@@ -1032,7 +1032,7 @@ def update_custom_values(body: dict, session: Session = Depends(get_db_session),
 def search_allocation(
     body: dict,
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     keyword, vins = body.get("keyword", ""), body.get("vins")
     if not isinstance(keyword, str) or (vins is not None and (not isinstance(vins, list) or
@@ -1051,7 +1051,7 @@ def get_order_matrix_plan(
     year: int = Query(ge=2000),
     month: int = Query(ge=1, le=12),
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
     selected_country = _country(country)
     _validate_country(session, user, selected_country)
@@ -1209,7 +1209,7 @@ def apply_import(
 def export_vehicle_allocation(
     body: dict | None = None,
     session: Session = Depends(get_db_session),
-    user: UserContext = Depends(require_min_role("viewer")),
+    user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> StreamingResponse:
     payload = body or {}
     pi_codes = payload.get("piCodes")

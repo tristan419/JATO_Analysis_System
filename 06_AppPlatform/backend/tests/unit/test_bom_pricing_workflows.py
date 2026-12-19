@@ -2119,7 +2119,7 @@ def test_timeline_http_uses_saved_country_brand_and_existing_role_guard(monkeypa
     from fastapi.testclient import TestClient
     from app.core.security import UserContext, get_current_user
     from app.db.session import get_db_session
-    account = SimpleNamespace(primary_country_code="SE", secondary_country_codes=[], brands=brands)
+    account = SimpleNamespace(id="test-account", primary_country_code="SE", secondary_country_codes=[], brands=brands)
     class AccountQuery:
         def filter(self, *_args):
             return self
@@ -2131,15 +2131,24 @@ def test_timeline_http_uses_saved_country_brand_and_existing_role_guard(monkeypa
         calls.append((country_code, allowed_brands))
         return {"countryCode": country_code, "nodes": []}
     monkeypatch.setattr(routes, "build_material_timeline", read)
+    def notices(_session, projection, *, user_id, username):
+        assert (user_id, username) == (account.id, "test")
+        assert projection == {"countryCode": country, "nodes": []}
+        return [{"key": "personal", "read": True}]
+    monkeypatch.setattr(routes, "material_notices", notices)
     app = FastAPI()
     app.include_router(routes.router)
     app.dependency_overrides[get_current_user] = lambda: UserContext(name="test", role=role)
     app.dependency_overrides[get_db_session] = lambda: session
     with TestClient(app) as client:
-        response = client.get(f"/order-genius/material-timeline?country={country}&brand=OMODA")
+        response = client.get(f"/order-genius/material-timeline?country={country}&brand=OMODA&include_notices=true")
     assert response.status_code == expected
     if expected == 200:
         assert calls == [(country, None if role in {"admin", "developer"} else set(brands))]
+        assert response.json()["notices"] == [{"key": "personal", "read": True}]
+        assert routes.get_material_notices(country, session, UserContext(name="test", role=role)) == {
+            "countryCode": country, "notices": response.json()["notices"],
+        }
     else:
         assert calls == []
 
@@ -2173,6 +2182,7 @@ def test_timeline_wvta_opt_in_keeps_bom_projection_unchanged(db, monkeypatch):
     monkeypatch.setattr(routes, "read_wvta_reference", read)
     user = SimpleNamespace(name="admin", role="admin")
     plain = routes.get_material_timeline("CH", db, user)
+    assert "notices" not in plain
     assert calls == []
     overlay = routes.get_material_timeline("CH", db, user, True)
     assert calls == [("CH", [value.bom_template])]

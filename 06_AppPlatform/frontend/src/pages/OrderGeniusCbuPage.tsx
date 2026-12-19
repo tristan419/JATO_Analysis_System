@@ -17,7 +17,7 @@ function firstCountry(countries: CountryPaymentTerm[], preferred: string): strin
   const codes = countries.map((country) => country.countryCode);
   if (codes.includes(preferred)) return preferred;
   if (codes.includes("NL")) return "NL";
-  return codes[0] ?? preferred;
+  return codes[0] ?? "";
 }
 
 function cleanParam(value: string | null): string {
@@ -34,7 +34,7 @@ function formatHistoryValue(value: unknown): string {
 export function OrderGeniusCbuPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [countryOptions, setCountryOptions] = useState<CountryPaymentTerm[]>([]);
-  const [countryCode, setCountryCode] = useState(() => cleanParam(searchParams.get("country")).toUpperCase() || "NL");
+  const [countryCode, setCountryCode] = useState("");
   const [brand, setBrand] = useState(() => cleanParam(searchParams.get("brand")));
   const [modelName, setModelName] = useState(() => cleanParam(searchParams.get("model")));
   const [powertrain, setPowertrain] = useState(() => cleanParam(searchParams.get("powertrain")));
@@ -98,13 +98,18 @@ export function OrderGeniusCbuPage() {
 
   useEffect(() => {
     let cancelled = false;
-    api.getAccountCountryOptions()
+    const preferred = cleanParam(searchParams.get("country")).toUpperCase();
+    api.getOrderGeniusCountries()
       .then((response) => {
         if (cancelled) return;
+        const resolvedCountry = firstCountry(response.items, preferred);
+        if (!resolvedCountry) {
+          setError("No countries assigned. Contact your administrator.");
+          return;
+        }
         setCountryOptions(response.items);
-        const resolvedCountry = firstCountry(response.items, countryCode);
-        if (resolvedCountry !== countryCode) {
-          setCountryCode(resolvedCountry);
+        setCountryCode(resolvedCountry);
+        if (resolvedCountry !== preferred) {
           syncUrl({ countryCode: resolvedCountry });
         }
       })
@@ -202,6 +207,15 @@ export function OrderGeniusCbuPage() {
       setHistoryLoading(false);
     }
   };
+
+  if (!countryCode) {
+    return (
+      <section className="crud-shell material-finance-page">
+        <h1>CBU Finance Detail</h1>
+        <p role={error ? "alert" : "status"}>{error || "Loading assigned countries…"}</p>
+      </section>
+    );
+  }
 
   return (
     <section className="crud-shell material-finance-page">

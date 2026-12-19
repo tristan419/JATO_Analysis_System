@@ -218,12 +218,13 @@ def search_allocation_preview(session: Session, keyword: str, *, vins: list[str]
               vehicle.exterior_color_code, vehicle.interior_color_name, vehicle.country_code, vehicle.ship_name,
               vehicle.dealer_code, vehicle.dealer_name, vehicle.customer_ref, vehicle.remark,
               vehicle.allocation_status, vehicle.logistics_status, PiOrderHeader.order_month,
-              PiOrderHeader.official_pi_no]
+              PiOrderHeader.official_pi_no, PiOrderHeader.shipment_batch_code, PiOrderHeader.ship_name]
     fields.extend(case(status_labels, value=column, else_=column)
                   for column in (vehicle.allocation_status, vehicle.logistics_status))
     base = select(vehicle).join(PiOrderHeader, vehicle.pi_id == PiOrderHeader.pi_id).where(*permitted)
     facet_columns = [vehicle.country_code, PiOrderHeader.order_month, vehicle.brand, vehicle.powertrain,
-                     vehicle.model_name, vehicle.version, vehicle.material_code, vehicle.exterior_color_code]
+                     vehicle.model_name, vehicle.version, vehicle.material_code, vehicle.exterior_color_code,
+                     PiOrderHeader.shipment_batch_code]
     vocabulary = session.execute(base.with_only_columns(*facet_columns).distinct()).all() if vins is None else []
     facets = [([column], facet_words(row[i] for row in vocabulary)) for i, column in enumerate(facet_columns)]
     from app.services.country_service import COUNTRY_ALIAS_GROUPS
@@ -232,7 +233,8 @@ def search_allocation_preview(session: Session, keyword: str, *, vins: list[str]
         facets[0][1].update(session.scalars(select(PiOrderHeader.country_code).distinct()).all())
     facets[3][1].update({"EV", "SHS"})
     terms = [term.upper() for term in re.split(r"[\s,，;；]+", keyword) if term]
-    facets[6][1].update(term for term in terms if re.fullmatch(r"\d{2,5}", term) or re.fullmatch(r"T\d[A-Z0-9]+", term))
+    facets[6][1].update(term for term in terms if term not in facets[8][1] and (
+        re.fullmatch(r"\d{2,5}", term) or re.fullmatch(r"T\d[A-Z0-9]+", term)))
     # Country/month/powertrain are exact business facets, never substring guesses.
     expression = search_expression(keyword, fields, facets)
     if vins is not None:

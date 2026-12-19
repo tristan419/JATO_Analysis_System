@@ -75,7 +75,8 @@ function MaterialAssetsWorkspace({ scope, editor, request, onClose }: Props & { 
   return <section className={`mw-workspace${onClose ? " is-embedded" : ""}`}>
     <header className="mw-page-header"><h1>{t("Material Assets", "物料资料")}</h1>
       {catalog ? <div className="mw-assets-usage">
-        <span>{t("In use", "在用资料")} · {formatBytes(catalog.usedBytes)}</span>
+        {catalog.activeCapacity ? <MaterialAssetCapacity label={t("In use", "在用资料")} {...catalog.activeCapacity} />
+          : <span>{t("In use", "在用资料")} · {formatBytes(catalog.usedBytes)}</span>}
         {catalog.trashCapacity ? <MaterialAssetCapacity label={t("Recycle bin", "回收站")} {...catalog.trashCapacity} /> : null}
       </div> : null}
       <span className="mw-spacer" /><button type="button" disabled={!catalog} onClick={() => setDownloading(true)}>{t("Download", "下载")}</button>{editor ? <button type="button" onClick={() => setTrash(true)}>{t("Recycle bin", "回收站")}</button> : null}<button type="button" onClick={() => setRevision(v => v + 1)}>{t("Reload", "重读")}</button><button type="button" onClick={() => setLanguage(language === "en" ? "zh" : "en")}>{language === "en" ? "中文" : "EN"}</button>{onClose ? <button type="button" aria-label={t("Close Material Assets", "关闭物料资料")} onClick={onClose}>{t("Close", "关闭")}</button> : null}</header>

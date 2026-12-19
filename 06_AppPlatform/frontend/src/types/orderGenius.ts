@@ -48,6 +48,7 @@ export interface MaterialTimelineResponse {
   windowFrom: string;
   windowTo: string;
   nodes: MaterialTimelineNode[];
+  notices?: MaterialNotice[];
   links: Array<{ from: string; to: string; note?: string }>;
   events: Array<{ bomTemplate: string; kind: "start" | "end"; date: string }>;
   wvtaReference?: {

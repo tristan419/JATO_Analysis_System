@@ -39,7 +39,7 @@ def search_expression(keyword: str, fields: list, facets: list[tuple[list, set[s
                 expressions.append(value == target if exact else value.contains(target, autoescape=True))
             return or_(*expressions)
         conditions = [or_(*(contains(facets[i][0], term, exact=facets[i][0][0].name in
-                       {"country_code", "order_month", "powertrain", "brand", "exterior_color_code"}) for term in terms)) for i, terms in typed.items()]
+                       {"country_code", "order_month", "powertrain", "brand", "exterior_color_code", "shipment_batch_code"}) for term in terms)) for i, terms in typed.items()]
         conditions.extend(contains(fields, term) for term in words)
         if conditions:
             groups.append(and_(*conditions))

@@ -1550,6 +1550,20 @@ def test_pi_read_and_search_hide_other_market_vehicles(vehicle_db, mixed_market_
     assert vehicle_route.get_pi_order(pi, vehicle_db, UserContext(role="editor", name="editor"))["vehicleTotal"] == 4
 
 
+def test_search_multiple_shipment_batches_and_ship_names_obeys_country_access(vehicle_db):
+    for batch, country in (("LG-001", "CH"), ("LG-002", "CH"), ("LG-003", "CH"), ("LG-002", "HR")):
+        pi, cars = _vin_fill_pi(vehicle_db, country=country, quantity=1)
+        header = vehicle_repo.get_header_by_code(vehicle_db, pi)
+        header.shipment_batch_code = batch
+        header.ship_name = cars[0].ship_name = "Ocean Blue" if batch == "LG-001" else "Sea Wind"
+    vehicle_db.flush()
+    result = vehicle_service.search_vehicle_allocation(vehicle_db, "LG-001, LG-002", allowed_countries={"CH"})
+    assert result["matched"] == 2
+    assert {(v["shipmentBatchCode"], v["shipName"]) for v in result["vehicles"]} == {
+        ("LG-001", "Ocean Blue"), ("LG-002", "Sea Wind")}
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, "Ocean Blue")["matched"] == 1
+
+
 def test_search_combines_terms_on_one_vehicle_and_normalizes_months(vehicle_db):
     pi, cars = _vin_fill_pi(vehicle_db, quantity=2)
     cars[0].model_name, cars[0].powertrain, cars[0].exterior_color_code = "JAECOO5", "BEV", "BW"
@@ -2366,12 +2380,15 @@ def test_shared_custom_values_reuse_vehicle_scope_versions_and_exports(vehicle_d
     pi, cars = mixed_market_pi
     column = vehicle_route.create_custom_column({"label": "船批参考"}, vehicle_db, UserContext(role="admin", name="admin"))
     key = column["id"]
-    viewer = models.User(username="shared-viewer", password_hash="test", role="viewer", is_active=True,
+    editor = models.User(username="shared-editor", password_hash="test", role="editor", is_active=True,
                          primary_country_code="CH", secondary_country_codes=[], brands=["OMODA"])
-    vehicle_db.add(viewer); vehicle_db.commit()
-    user = UserContext(role="viewer", name=viewer.username)
+    vehicle_db.add(editor); vehicle_db.commit()
+    user = UserContext(role="editor", name=editor.username)
     payload = {"carCodes": [cars[0].car_code], "rowVersions": {cars[0].car_code: cars[0].row_version}, "fields": {"customValues": {key: "=not a formula"}}}
     before = vehicle_service.get_pi_detail(vehicle_db, pi)
+    with pytest.raises(HTTPException) as denied:
+        vehicle_route.update_custom_values(payload, vehicle_db, UserContext(role="viewer", name="readonly"))
+    assert denied.value.status_code == 403
     vehicle_route.update_custom_values(payload, vehicle_db, user)
     result = vehicle_service.get_pi_detail(vehicle_db, pi)
     assert result["header"] == before["header"] and result["lines"] == before["lines"]

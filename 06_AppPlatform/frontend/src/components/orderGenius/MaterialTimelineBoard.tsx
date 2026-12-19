@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { MaterialAssetRequest, MaterialIdentity } from "../../types/materialAssets";
 import { comparisonIndex, MaterialCompareLabel } from "./materialComparison";
@@ -64,33 +64,8 @@ export function timelineBar(node: MaterialTimelineNode, from: number, to: number
   const end = Math.min(right, node.effectiveTo ? day(node.effectiveTo) + 86400000 : right);
   return end <= start ? null : { left: `${100 * (start - left) / (right - left)}%`, width: `${100 * (end - start) / (right - left)}%` };
 }
-export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
-  const { language, setLanguage, t } = useAssetLanguage();
-  const [expanded, setExpanded] = useState(true);
-  const [showWvta, setShowWvta] = useState(false);
-  const [revision, setRevision] = useState(0);
-  const [range, setRange] = useState<{ anchor: string; from: number; to: number } | null>(null);
-  const countryKey = [...new Set(countries)].sort().join(",");
-  const scope = `${authorizationKey}|${countryKey}|${showWvta}`;
-  const [load, setLoad] = useState<{ scope: string; data: MaterialTimelineResponse[]; error: boolean }>({ scope: "", data: [], error: false });
-  useEffect(() => {
-    let current = true;
-    if (bomEditing) return;
-    const requested = countryKey ? countryKey.split(",") : [];
-    void Promise.all(requested.map(country => api.getMaterialTimeline(country, showWvta))).then(data => {
-      if (!current) return;
-      if (data.some((item, index) => item.countryCode !== requested[index] || item.today !== data[0]?.today || (showWvta && item.wvtaReference?.sha256 !== data[0]?.wvtaReference?.sha256))) throw new Error("Scope changed");
-      setLoad({ scope, data, error: false });
-    }).catch(() => { if (current) setLoad({ scope, data: [], error: true }); });
-    return () => { current = false; };
-  }, [scope, countryKey, showWvta, revision, bomEditing]);
-  const ready = !bomEditing && load.scope === scope;
-  const data = ready ? load.data : [];
-  const today = data[0]?.today ?? new Date().toISOString().slice(0, 10);
-  const now = monthIndex(today), minimum = now - 36, maximum = now + 36;
-  const from = range?.anchor === today ? range.from : now - 3, to = range?.anchor === today ? range.to : now;
-  const setWindow = (left: number, right: number): void => setRange({ anchor: today, from: left, to: right });
-  const rows: TimelineRow[] = [];
+function visibleRows(data: MaterialTimelineResponse[], selectionRows: Props["selectionRows"]): TimelineRow[] {
+  const rows = new Map<string, TimelineRow>();
   for (const response of data) {
     const visible = new Set(response.nodes.filter(n => !selectionRows || selectionRows.some(row =>
       row._countryCode === response.countryCode && row.brand === n.brand && row.modelName === n.modelName
@@ -105,17 +80,18 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
     for (const node of response.nodes.filter(n => visible.has(n.bomTemplate))) {
       const target = response.links.find(link => link.from === node.bomTemplate)?.to;
       const id = JSON.stringify([node.brand, node.modelName, node.version, node.bomTemplate, node.effectiveFrom, node.effectiveTo, node.issues, target]);
-      const existing = rows.find(r => r.id === id);
-      if (existing) existing.countries.push(response.countryCode); else rows.push({ id, node, countries: [response.countryCode], target });
+      const existing = rows.get(id);
+      if (existing) existing.countries.push(response.countryCode); else rows.set(id, { id, node, countries: [response.countryCode], target });
     }
   }
-  rows.sort((a, b) => a.node.brand.localeCompare(b.node.brand) || a.node.modelName.localeCompare(b.node.modelName) || a.node.version.localeCompare(b.node.version) || (a.node.effectiveFrom ?? "9999").localeCompare(b.node.effectiveFrom ?? "9999") || a.node.bomTemplate.localeCompare(b.node.bomTemplate));
-  const showNotice = (notice: MaterialNotice): boolean => !selectionRows || rows.some(({ node, countries }) =>
-    countries.includes(notice.countryCode) && node.brand === notice.brand && node.modelName === notice.modelName
-    && (node.bomTemplate === notice.bomTemplate || node.bomTemplate === notice.target),
-  );
+  return [...rows.values()];
+}
+
+interface Lane { key: string; members: TimelineRow[]; countries: string[] }
+function calendarLanes(data: MaterialTimelineResponse[], visible: TimelineRow[]): Lane[] {
+  const rows = [...visible].sort((a, b) => a.node.brand.localeCompare(b.node.brand) || a.node.modelName.localeCompare(b.node.modelName) || a.node.version.localeCompare(b.node.version) || (a.node.effectiveFrom ?? "9999").localeCompare(b.node.effectiveFrom ?? "9999") || a.node.bomTemplate.localeCompare(b.node.bomTemplate));
   const chains = replacementChains(data);
-  const lanes: Array<{ key: string; members: TimelineRow[]; countries: string[] }> = [];
+  const lanes: Lane[] = [];
   const linked = new Set<string>();
   for (const chain of chains) for (const country of chain.countries) {
     const members = chain.materials.map(base => rows.find(row => row.node.brand === chain.brand && row.node.modelName === chain.model && row.node.bomTemplate === base && row.countries.includes(country)));
@@ -131,6 +107,45 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
     if (unlinked.length) lanes.push({ key: row.id, members: [row], countries: unlinked });
   }
   lanes.sort((a, b) => rows.indexOf(a.members[0]) - rows.indexOf(b.members[0]));
+  return lanes;
+}
+export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
+  const { language, setLanguage, t } = useAssetLanguage();
+  const [expanded, setExpanded] = useState(false);
+  const [showWvta, setShowWvta] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [range, setRange] = useState<{ anchor: string; from: number; to: number } | null>(null);
+  const countryKey = [...new Set(countries)].sort().join(",");
+  const scope = `${authorizationKey}|${countryKey}|${showWvta}`;
+  const [load, setLoad] = useState<{ scope: string; data: MaterialTimelineResponse[]; error: boolean }>({ scope: "", data: [], error: false });
+  useEffect(() => {
+    let current = true;
+    if (bomEditing) return;
+    const requested = countryKey ? countryKey.split(",") : [];
+    void Promise.all(requested.map(country => api.getMaterialTimeline(country, showWvta, true))).then(data => {
+      if (!current) return;
+      if (data.some((item, index) => item.countryCode !== requested[index] || item.today !== data[0]?.today
+        || !item.notices || item.notices.some(notice => notice.countryCode !== item.countryCode)
+        || (showWvta && item.wvtaReference?.sha256 !== data[0]?.wvtaReference?.sha256))) throw new Error("Scope changed");
+      setLoad({ scope, data, error: false });
+    }).catch(() => { if (current) setLoad({ scope, data: [], error: true }); });
+    return () => { current = false; };
+  }, [scope, countryKey, showWvta, revision, bomEditing]);
+  const ready = !bomEditing && load.scope === scope;
+  const data = ready ? load.data : [];
+  const today = data[0]?.today ?? new Date().toISOString().slice(0, 10);
+  const now = monthIndex(today), minimum = now - 36, maximum = now + 36;
+  const from = range?.anchor === today ? range.from : now - 3, to = range?.anchor === today ? range.to : now;
+  const setWindow = (left: number, right: number): void => setRange({ anchor: today, from: left, to: right });
+  const rows = useMemo(() => visibleRows(data, selectionRows), [data, selectionRows]);
+  const notices = useMemo(() => {
+    const all = data.flatMap(item => item.notices ?? []);
+    return selectionRows ? all.filter((notice: MaterialNotice) => rows.some(({ node, countries }) =>
+      countries.includes(notice.countryCode) && node.brand === notice.brand && node.modelName === notice.modelName
+      && (node.bomTemplate === notice.bomTemplate || node.bomTemplate === notice.target),
+    )) : all;
+  }, [data, rows, selectionRows]);
+  const lanes = useMemo(() => expanded ? calendarLanes(data, rows) : [], [expanded, data, rows]);
   const openAssets = (nodes: MaterialTimelineNode[], compare = false): void => onOpenAssets({ materials: nodes.map(({ brand, modelName, bomTemplate }) => ({ brand, modelName, bomTemplate })), compare });
   const months = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const pan = (direction: number): void => { const offset = Math.min(Math.max(direction * months.length, minimum - from), maximum - to); setWindow(from + offset, to + offset); };
@@ -142,8 +157,8 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
       <button type="button" onClick={() => setLanguage(language === "en" ? "zh" : "en")}>{language === "en" ? "中文" : "EN"}</button>
     </header>
     {ready && load.error ? <p role="alert">{t("Unable to load this scope. Retry or sign in again.", "当前范围读取失败，请重试或重新登录。")}</p> : null}
-    {!bomEditing ? <MaterialNotices compact={!expanded} countries={countries} authorizationKey={authorizationKey} revision={revision} language={language}
-      showNotice={showNotice} onViewModel={(brand, model, country) => { setExpanded(true); onViewModel(brand, model, country); }} /> : null}
+    {ready && !load.error ? <MaterialNotices key={scope} compact={!expanded} notices={notices} language={language}
+      onReload={() => setRevision(v => v + 1)} onViewModel={(brand, model, country) => { setExpanded(true); onViewModel(brand, model, country); }} /> : null}
     {expanded ? <>
       <div className="mw-toolbar mw-calendar-tools"><button type="button" aria-label={t("Previous window", "上一窗口")} disabled={from === minimum} onClick={() => pan(-1)}>←</button>
         <input type="month" aria-label={t("Window start", "窗口开始")} value={monthIso(from)} min={monthIso(minimum)} max={monthIso(to)} onChange={e => { if (e.target.value) setWindow(Math.max(minimum, Math.min(to, monthIndex(e.target.value))), to); }} />

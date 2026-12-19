@@ -37,7 +37,6 @@ async function waitForInitialRouteProbe(): Promise<void> {
 }
 
 async function bootApp(): Promise<void> {
-  await waitForInitialRouteProbe();
   const cssPromise = import("./index.css");
   const appModulesPromise = Promise.all([
     import("react"),
@@ -47,6 +46,7 @@ async function bootApp(): Promise<void> {
   const [, [{ default: React }, ReactDOM, { default: App }]] = await Promise.all([
     cssPromise,
     appModulesPromise,
+    waitForInitialRouteProbe(),
   ]);
   const root = document.getElementById("root");
   if (!root) return;

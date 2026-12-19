@@ -52,14 +52,14 @@ describe("Explicit material relationship maintenance", () => {
 
   it("marks only the current account notice and re-reads, without hiding the reminder", async () => {
     const notice: MaterialNotice = { key: "key", countryCode: "SE", kind: "start", date: "2026-10-30", bomTemplate: "NEW", brand: "JAECOO", modelName: "JAECOO5 BEV", target: null, note: "", read: false };
-    const request = vi.spyOn(api, "getMaterialNotices").mockImplementation(async () => ({ countryCode: "SE", notices: [{ ...notice }] }));
+    const reload = vi.fn();
     const mark = vi.spyOn(api, "readMaterialNotice").mockImplementation(async () => { notice.read = true; return { read: true }; });
-    render(<MaterialNotices countries={["SE"]} authorizationKey="filler" revision={0} defaultExpanded onViewModel={vi.fn()} />);
+    render(<MaterialNotices notices={[notice]} onReload={reload} defaultExpanded onViewModel={vi.fn()} />);
     await screen.findByRole("button", { name: "JAECOO5 BEV" });
     fireEvent.click(screen.getByRole("button", { name: /Mark read/ }));
     await screen.findByRole("button", { name: /Mark unread/ });
     expect(mark).toHaveBeenCalledWith("key", "SE", true);
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledOnce();
     expect(screen.getByTitle("SE · NEW")).toBeTruthy();
   });
 });

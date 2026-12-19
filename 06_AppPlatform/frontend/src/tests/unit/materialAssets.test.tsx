@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { materialAssets } from "../../api/materialAssets";
 import { MaterialAssetsPage } from "../../pages/MaterialAssetsPage";
 import { MaterialAssetInspector } from "../../components/orderGenius/MaterialAssetInspector";
-import { dominantHex } from "../../components/orderGenius/InteriorSwatchEditor";
+
 import { MaterialAssetUpload } from "../../components/orderGenius/MaterialAssetUpload";
 import { MaterialAssetDownload } from "../../components/orderGenius/MaterialAssetDownload";
 import * as assetApi from "../../api/materialAssets";
@@ -15,7 +15,7 @@ vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: { usernam
 const t = (en: string): string => en;
 const base = (key: string, model = "J7", historical = false): AssetMaterial => ({ key, brand: "JAECOO", modelName: model, bomTemplate: `T7150D**${key}`, version: "Large battery FWD", powertrain: "PHEV", effectiveFrom: "2026-01-01", effectiveTo: null, historical, colours: [{ key: "code:CL", code: "CL", name: "Black", hex: "#000000" }], interiors: [{ key: "name:BLACK", code: null, name: "Black", hex: null }], notes: [], issues: [] });
 function catalog(): AssetCatalog {
-  return { today: "2026-10-31", usedBytes: 8e6, trashCapacity: { usedBytes: 5e8, maxBytes: 2e9 }, materials: [base("A"), base("B"), base("C", "J8"), base("H", "J7", true)], bindings: [{ id: "link", materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", versionId: null, rowVersion: 1 }], groups: [{ id: "album", brand: "JAECOO", modelName: "J7", kind: "exterior", colourKey: "code:CL", name: "Shared black", rowVersion: 1, references: ["A"], files: [{ id: "photo", filename: "black.png", contentType: "image/png", sha256: "hash" }] }], versions: [] };
+  return { today: "2026-10-31", usedBytes: 8e6, activeCapacity: { usedBytes: 8e6, maxBytes: 1e10 }, trashCapacity: { usedBytes: 5e8, maxBytes: 2e9 }, materials: [base("A"), base("B"), base("C", "J8"), base("H", "J7", true)], bindings: [{ id: "link", materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", versionId: null, rowVersion: 1 }], groups: [{ id: "album", brand: "JAECOO", modelName: "J7", kind: "exterior", colourKey: "code:CL", name: "Shared black", rowVersion: 1, references: ["A"], files: [{ id: "photo", filename: "black.png", contentType: "image/png", sha256: "hash" }] }], versions: [] };
 }
 const blobArrayBuffer = Object.getOwnPropertyDescriptor(Blob.prototype, "arrayBuffer");
 function downloadPreview(month = "2026-10"): AssetDownloadPreview {
@@ -36,20 +36,16 @@ afterEach(() => {
   if (blobArrayBuffer) Object.defineProperty(Blob.prototype, "arrayBuffer", blobArrayBuffer); else Reflect.deleteProperty(Blob.prototype, "arrayBuffer");
 });
 describe("Material Assets", () => {
-  it("averages the dominant colour bin and ignores transparent pixels and outliers", () => {
-    expect(dominantHex(new Uint8ClampedArray([10, 20, 30, 255, 255, 255, 255, 255,
-      12, 22, 28, 255, 255, 255, 255, 0, 255, 255, 255, 0]))).toBe("#0B151D");
-    expect(dominantHex(new Uint8ClampedArray([1, 2, 3, 0]))).toBeNull();
-  });
   it("only saves a valid interior swatch on explicit confirmation, never as an exterior change", async () => {
     const data = catalog();
     Object.assign(data.bindings[0], { kind: "interior", colourKey: "name:BLACK" });
-    Object.assign(data.groups[0], { kind: "interior", colourKey: "name:BLACK", files: [] });
+    Object.assign(data.groups[0], { kind: "interior", colourKey: "name:BLACK", files: [], automaticSwatch: true, interiorHex: "#14325A" });
     const save = vi.spyOn(materialAssets, "saveInteriorSwatch").mockResolvedValue({ saved: true });
     const reload = vi.fn().mockResolvedValue(undefined);
     render(<MaterialAssetInspector catalog={data} material={data.materials[0]} editor t={t} scope="test" onReload={reload} />);
     fireEvent.click(screen.getByText(/Interior swatch/));
-    const first = screen.getByLabelText("Interior HEX 1");
+    const first = screen.getByLabelText<HTMLInputElement>("Interior HEX 1");
+    expect(first.value).toBe("#14325A");
     fireEvent.change(first, { target: { value: "#12" } });
     const button = screen.getByRole<HTMLButtonElement>("button", { name: "Save swatch" });
     expect(button.disabled).toBe(true);
@@ -86,7 +82,7 @@ describe("Material Assets", () => {
     render(<MemoryRouter><MaterialAssetsPage /></MemoryRouter>);
     const meter = await screen.findByRole("progressbar", { name: "Recycle bin" });
     expect(meter.getAttribute("aria-valuetext")).toBe("500.0 MB / 2.0 GB");
-    expect(screen.getByText("In use · 8.0 MB")).toBeTruthy();
+    expect(screen.getByRole("progressbar", { name: "In use" }).getAttribute("aria-valuetext")).toBe("8.0 MB / 10.0 GB");
   });
   it("selects all materials in the current download month and can clear the explicit selection", async () => {
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
@@ -254,6 +250,7 @@ describe("Material Assets", () => {
     await screen.findByText("422 matrix unavailable"); expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
   });
   it("exposes the recycle bin only to maintainers and separates the two folders", async () => {
+    auth.role = "admin";
     vi.spyOn(materialAssets, "trash").mockResolvedValue({ usedBytes: 12, maxBytes: 2e9, entries: [{ id: "deleted", filename: "old.xlsx", contentType: "x", sha256: "s", folder: "configurations", modelName: "J7", label: "T7150D**A", bytes: 12, deletedAt: "2026-11-01", deletedBy: "e" }] });
     render(<MemoryRouter><MaterialAssetsPage /></MemoryRouter>); await screen.findByRole("heading", { name: "T7150D**A" });
     fireEvent.click(screen.getByRole("button", { name: "Recycle bin" })); await screen.findByRole("tab", { name: "Configurations 1" });

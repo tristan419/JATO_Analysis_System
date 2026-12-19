@@ -150,7 +150,7 @@ export function VehicleAllocationGrid({ vehicles, ordinaryVehicles, columns, gro
   const currentSelected = ordinaryRows.current.filter((vehicle) => selectedCodes.has(vehicle.carCode)).length;
   return <section className="va-grid" aria-label="Vehicle details">
     <div className="va-grid-toolbar">
-      <span role="status">{filteredCount} filtered / 筛选 · {selectedCodes.size} selected / 已选 · Current filtered selected / 当前筛选已选 {currentSelected}/{ordinaryRows.current.length} · Global selected / 全局已选 {selectedCodes.size}/{vehicles.length} · Outside current filters / 筛选外已选 {selectedCodes.size - currentSelected}</span>
+      <span role="status">{filteredCount} filtered · {currentSelected} selected here · {selectedCodes.size} selected total{selectedCodes.size > currentSelected ? ` · ${selectedCodes.size - currentSelected} outside filters` : ""}</span>
       <label><input type="checkbox" checked={showSelected} disabled={busy} onChange={(event) => toggleSelectedView(event.target.checked)} />Show selected / 只看勾选</label>
       <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
         const scope = showSelected ? ordinaryRows.current : grid.current?.api ? rows(grid.current.api) : [];
