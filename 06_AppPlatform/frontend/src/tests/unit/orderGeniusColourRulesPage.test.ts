@@ -54,7 +54,8 @@ describe("Order Genius colour rule page contract", () => {
     expect(pageSource).toContain("pendingLoadKeyRef.current = loadKey;");
     expect(pageSource.includes("if (latestLoadKeyRef.current === loadKey) {")).toBe(true);
     expect(pageSource.includes("loaded = await load(pendingLoadKey);")).toBe(true);
-    expect(pageSource).toContain("void load(nextSearch);");
+    expect(pageSource).not.toContain("void load(nextSearch);");
+    expect(pageSource).toContain("setTimeout(() => setDebouncedSearch(searchText.trim()), 350)");
     expect(pageSource).toContain("await load(\"\");");
     expect(pageSource).toContain("load(debouncedSearch);");
   });
