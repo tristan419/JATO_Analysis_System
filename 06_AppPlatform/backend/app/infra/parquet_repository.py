@@ -356,9 +356,10 @@ def read_projected_frame(
     for column, choices in values.items():
         field = ds.field(column)
         non_null = [choice for choice in choices if choice is not None]
-        match = field.is_null() if not non_null else field.isin(
-            pa.array(non_null, type=dataset.schema.field(column).type)
-        )
+        dtype = dataset.schema.field(column).type
+        if pa.types.is_dictionary(dtype):
+            dtype = dtype.value_type
+        match = field.is_null() if not non_null else field.isin(pa.array(non_null, type=dtype))
         predicates.append(match | field.is_null() if non_null and None in choices else match)
     for column, (lower, upper) in ranges.items():
         if lower is not None:

@@ -65,6 +65,41 @@ def test_discovery_and_country_specific_fields_follow_snapshot(warehouse):
     assert "2026-10" in updated["months"]
 
 
+def test_full_projection_and_export_follow_the_same_authorized_catalog(warehouse):
+    client, path, data = warehouse
+    private = {"VIN", "customer_email", "FOB (EUR)", "Order_Number", "configuration_file", "_internal"}
+    data.assign(**{
+        **{name: "hidden" for name in private},
+        **{f"Local attribute {index}": index for index in range(75)},
+        "Make": "Example", "车型规整": "Normalized A", "YTD 2026 (Sep)": 90,
+        "Unreported": None,
+        "District": pd.Categorical(["North", "South", "South", "South"]),
+    }).to_parquet(path, index=False)
+    schema = market.describe_schema("registrations")
+    fields = {field["id"]: field for field in schema["fields"]}
+    assert len(fields) > 80 and not private.intersection(fields)
+    assert all(field["definition"] for field in fields.values())
+    assert "do not sum" in fields["YTD 2026 (Sep)"]["definition"]
+    assert fields["District"]["type"] == "string"
+    assert schema["dashboardFields"]["brand"] == "Make"
+    assert schema["dashboardFields"]["modelTrend"] == "车型规整"
+    assert schema["dashboardFields"]["powertrain"] == "动总规整"
+    assert market.get_field_values("registrations", "District", MarketFilters())["values"] == ["North", "South"]
+    body = {"columns": ["*"], "filters": {"fields": {"District": ["North"]}}, "dataset_version": schema["datasetVersion"]}
+    result = client.post(PATH, json=body).json()
+    assert result["columns"] == list(fields)
+    assert result["total"] == 1 and result["items"][0]["Model"] == "A"
+    assert result["items"][0]["Unreported"] is None
+    assert result["items"] == client.post(PATH, json={**body, "columns": list(fields)}).json()["items"]
+    exported = client.post(PATH + "/export", json={"query": body, "format": "json"}).json()
+    assert exported["items"] == result["items"]
+    for name in private:
+        assert client.post(PATH, json={"columns": [name]}).json()["detail"]["code"] == "field_unavailable"
+    assert client.post(PATH, json={"columns": ["*", "VIN"]}).status_code == 422
+    client.app.dependency_overrides[get_authenticated_user] = lambda: UserContext("viewer", "tester")
+    assert client.post(PATH, json=body).status_code == 403
+
+
 def test_latest_snapshot_defaults_to_observed_intersection(warehouse):
     client, path, data = warehouse
     query = {"filters": {"countries": ["SE", "DK"]}, "group_by": ["Country"]}
