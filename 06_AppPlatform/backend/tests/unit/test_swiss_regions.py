@@ -1,0 +1,99 @@
+from io import BytesIO
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+from app.api.routes import market_scan, msrp_monthly_update
+from app.core.security import UserContext, get_authenticated_user
+from app.db.session import get_db_session
+from app.services import swiss_regions as swiss
+
+
+COLUMNS = ["Countries", "Region level 1", "Vehicle/Volumes type", "2026 Nov", "2026", "YTD 2026 (Nov)"]
+CARS, LCV = swiss.VEHICLES
+
+
+def test_months_do_not_include_annual_ytd_or_empty_periods():
+    months = swiss._aggregate(iter([
+        [*COLUMNS, "2026 Oct", "2026 Dec"],
+        ["Switzerland", "Zuerich", CARS, 7, 100, 40, 1, ""],
+        ["Switzerland", "Zuerich", CARS, 4, 100, 40, 2, ""],
+        ["Switzerland", "Berne", LCV, 5, 100, 40, 0, ""],
+        ["Switzerland", "Furstentum Liechtenstein", CARS, 3, 100, 40, "", ""],
+        ["Switzerland", "?", CARS, 2, 100, 40, "", ""],
+    ]))
+    assert months == {
+        "2026-11": {"cars": {"ZH": 11, "FL": 3, "unknown": 2}, "lcv": {"BE": 5}},
+        "2026-10": {"cars": {"ZH": 3}, "lcv": {"BE": 0}},
+    }
+
+
+@pytest.mark.parametrize("row", [
+    ["France", "Zuerich", CARS, 1], ["Switzerland", "Total", CARS, 2],
+    ["Switzerland", "Berne", "Total", 2], ["Switzerland", "Berne", CARS, -1],
+    ["Switzerland", "Berne", CARS, 1.5], ["Switzerland", "Berne", CARS, ""],
+])
+def test_invalid_rows_fail_closed(row):
+    with pytest.raises(HTTPException, match="422"):
+        swiss._aggregate(iter([COLUMNS, row]))
+
+
+def test_invalid_file_or_duplicate_month_is_not_accepted():
+    with pytest.raises(HTTPException, match="422"):
+        swiss.digest_swiss_regions(BytesIO(b"not an excel file"))
+    with pytest.raises(HTTPException, match="重复"):
+        swiss._aggregate(iter([[*COLUMNS, "2026 NOV"]]))
+
+
+def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path / "swiss_regions")
+    monkeypatch.setattr(swiss.monthly, "MONTHLY_UPDATE_JOB_ROOT", tmp_path / "national")
+    app = FastAPI()
+    app.include_router(market_scan.router)
+    app.include_router(msrp_monthly_update.router)
+    user = UserContext("viewer", "tester")
+    db = Mock()
+    account = SimpleNamespace(primary_country_code="DE", secondary_country_codes=[])
+    db.query.return_value.filter.return_value.first.return_value = account
+    app.dependency_overrides[get_db_session] = lambda: db
+    client = TestClient(app)
+    read = "/market-scan/swiss-regions"
+    preview = "/msrp/swiss-regions/preview"
+    publish = "/msrp/swiss-regions/publish"
+    files = {"file": ("regions.xlsx", b"synthetic")}
+    assert client.get(read).status_code == 401
+    assert client.post(preview, files=files).status_code == 401
+    assert client.post(publish, data={"preview_id": "x"}).status_code == 401
+    app.dependency_overrides[get_authenticated_user] = lambda: user
+    assert client.get(read).status_code == 403
+    account.secondary_country_codes = ["CH"]
+    assert client.get(read).headers["cache-control"] == "private, no-store"
+    assert client.get(read).json() == {"months": {}}
+    user = UserContext("editor", "tester")
+    assert client.post(preview, files=files).status_code == 403
+    assert client.post(publish, data={"preview_id": "x"}).status_code == 403
+    user = UserContext("admin", "tester")
+    monkeypatch.setenv("APP_JATO_MONTHLY_ENABLED", "false")
+    assert client.post(preview, files=files).status_code == 423
+    monkeypatch.setenv("APP_JATO_MONTHLY_ENABLED", "true")
+    months = {"2026-10": {"cars": {"ZH": 2}}, "2026-11": {"cars": {"ZH": 5}}}
+    monkeypatch.setattr(swiss, "digest_swiss_regions", lambda _: months)
+    first = client.post(preview, files=files).json()
+    assert first["added"] == ["2026-10", "2026-11"]
+    assert client.get(read).json()["months"] == {}
+    assert client.post(publish, data={"preview_id": first["id"]}).json()["months"] == months
+    months = {"2026-11": {"cars": {"ZH": 8}}}
+    second = client.post(preview, files=files).json()
+    assert second["replaced"] == ["2026-11"]
+    assert client.post(publish, data={"preview_id": first["id"]}).status_code == 409
+    user = UserContext("admin", "other")
+    assert client.post(publish, data={"preview_id": second["id"]}).status_code == 409
+    user = UserContext("admin", "tester")
+    assert client.post(publish, data={"preview_id": second["id"]}).status_code == 200
+    assert client.get(read).json()["months"] == {
+        "2026-10": {"cars": {"ZH": 2}}, "2026-11": {"cars": {"ZH": 8}},
+    }
+    assert not swiss.monthly.MONTHLY_UPDATE_JOB_ROOT.exists()

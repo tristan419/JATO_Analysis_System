@@ -138,8 +138,10 @@ export function MegaMenu() {
   const closeAll = useCallback(() => setOpenId(null), []);
 
   const filteredItems = useMemo(
-    () => filterMenuByRole(MEGA_MENU_ITEMS, user?.role ?? "viewer"),
-    [user?.role],
+    () => filterMenuByRole(MEGA_MENU_ITEMS, user?.role ?? "viewer", [
+      user?.primaryCountry ?? "", ...(user?.secondaryCountries ?? []),
+    ]),
+    [user],
   );
 
   useEffect(() => { setNavOpen(false); setOpenId(null); }, [location.pathname]);

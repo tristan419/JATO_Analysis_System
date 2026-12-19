@@ -119,6 +119,7 @@ export interface MegaMenuSubItem {
   sublabel: string;
   to: string;
   minRole?: MenuRole;
+  country?: string;
 }
 
 export interface MegaMenuGroup {
@@ -131,8 +132,10 @@ export type MegaMenuItem =
   | { id: string; label: string; sublabel: string; type: "dropdown"; items: MegaMenuSubItem[]; minRole?: MenuRole }
   | { id: string; label: string; sublabel: string; type: "mega"; groups: MegaMenuGroup[]; minRole?: MenuRole };
 
-export function filterMenuByRole(items: MegaMenuItem[], userRole: string): MegaMenuItem[] {
+export function filterMenuByRole(items: MegaMenuItem[], userRole: string, countries?: string[]): MegaMenuItem[] {
   const level = ROLE_LEVEL[userRole as MenuRole] ?? 0;
+  const visible = (sub: MegaMenuSubItem): boolean => level >= ROLE_LEVEL[sub.minRole ?? "viewer"]
+    && (!sub.country || !countries || isAdminRole(userRole) || countries.includes(sub.country));
   return items
     .filter((item) => {
       const min = ROLE_LEVEL[item.minRole ?? "viewer"];
@@ -142,10 +145,7 @@ export function filterMenuByRole(items: MegaMenuItem[], userRole: string): MegaM
       if (item.type === "dropdown") {
         return {
           ...item,
-          items: item.items.filter((sub) => {
-            const subMin = ROLE_LEVEL[sub.minRole ?? "viewer"];
-            return level >= subMin;
-          }),
+          items: item.items.filter(visible),
         };
       }
       if (item.type === "mega") {
@@ -153,10 +153,7 @@ export function filterMenuByRole(items: MegaMenuItem[], userRole: string): MegaM
           ...item,
           groups: item.groups.map((group) => ({
             ...group,
-            items: group.items.filter((sub) => {
-              const subMin = ROLE_LEVEL[sub.minRole ?? "viewer"];
-              return level >= subMin;
-            }),
+            items: group.items.filter(visible),
           })),
         };
       }
@@ -269,6 +266,7 @@ export const MEGA_MENU_ITEMS: MegaMenuItem[] = [
         title: "Market Analysis / 市场分析",
         items: [
           { label: "Overview", sublabel: "市场总览", to: "/market/overview", minRole: "viewer" },
+          { label: "SwissDeck", sublabel: "瑞士网点与州级上牌", to: "/market/swiss-regions", country: "CH" },
           { label: "Share Transfer", sublabel: "份额转移分析", to: "/market/advanced-analysis", minRole: "viewer" },
           { label: "Hero Product", sublabel: "BEV 动总分析", to: "/market/advanced-analysis?mode=hero-product", minRole: "viewer" },
         ],

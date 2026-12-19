@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
-from app.core.security import UserContext, require_min_role
+from app.core.security import UserContext, get_authenticated_user, is_admin, require_min_role
 from app.services.jato_monthly_update_service import (
     abandon_jato_monthly_update_upload,
     approve_jato_monthly_update_review,
@@ -33,6 +33,7 @@ from app.services.jato_monthly_update_service import (
     run_jato_monthly_update_cleanup,
     upload_jato_monthly_update_chunk,
 )
+from app.services.swiss_regions import preview_swiss_regions, publish_swiss_regions
 
 router = APIRouter(
     prefix="/msrp",
@@ -77,6 +78,28 @@ class JatoSmartMergeResumeBody(BaseModel):
         max_length=64,
         pattern=r"^[0-9a-fA-F]{64}$",
     )
+
+
+def _swiss_admin(user: UserContext = Depends(get_authenticated_user)) -> UserContext:
+    if not is_admin(user.role):
+        raise HTTPException(403, "瑞士分州月更仅限管理员操作。")
+    return user
+
+
+@router.post("/swiss-regions/preview")
+def preview_swiss_registrations(
+    file: UploadFile = File(...),
+    user: UserContext = Depends(_swiss_admin),
+) -> dict:
+    return preview_swiss_regions(file, user.name)
+
+
+@router.post("/swiss-regions/publish")
+def publish_swiss_registrations(
+    preview_id: str = Form(...),
+    user: UserContext = Depends(_swiss_admin),
+) -> dict:
+    return publish_swiss_regions(preview_id, user.name)
 
 
 @router.post("/monthly-update-jobs")

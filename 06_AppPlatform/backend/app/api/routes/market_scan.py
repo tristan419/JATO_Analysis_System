@@ -10,7 +10,7 @@ from app.api.schemas import (
     PositioningPricingDeckRequest,
     VersionComparisonDeckRequest,
 )
-from app.core.security import UserContext, optional_viewer, require_min_role
+from app.core.security import UserContext, get_authenticated_user, optional_viewer, require_min_role, validate_country_access
 from app.db.session import get_db_session
 from sqlalchemy.orm import Session
 from app.services.customer_insight_service import (
@@ -28,8 +28,20 @@ from app.services.market_scan_service import (
     query_positioning_pricing_deck,
     query_version_comparison_deck,
 )
+from app.services.swiss_regions import read_swiss_regions
 
 router = APIRouter(prefix="/market-scan", tags=["market-scan"])
+
+
+@router.get("/swiss-regions")
+def swiss_regions(
+    response: Response,
+    user: UserContext = Depends(get_authenticated_user),
+    session: Session = Depends(get_db_session),
+) -> dict:
+    validate_country_access(session, user.name, user.role, "CH")
+    response.headers["Cache-Control"] = "private, no-store"
+    return read_swiss_regions()
 
 
 @router.post("/deck")

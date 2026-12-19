@@ -2239,6 +2239,7 @@ export function JatoMonthlyUpdatePage() {
           </div>
         </div>
 
+        <p>瑞士分州文件请前往 <a href="/market/swiss-regions">SwissDeck 独立月更</a>，不要作为全国 JATO 补丁上传。</p>
         <form className="monthly-update-upload-form" onSubmit={handleSubmit}>
           <div className="monthly-update-field-grid">
             <label className="monthly-update-field">
