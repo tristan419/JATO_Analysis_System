@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VehicleAllocationSearch } from "../../components/VehicleAllocationSearch";
+import { VehicleOverview } from "../../components/vehicleAllocation/VehicleOverview";
 import { api } from "../../api/client";
 import { matchesVehicleText, parseVehicleSearch } from "../../components/vehicleAllocationFields";
 import type { PiVehicleUnit, VehicleAllocationSearchResult } from "../../types/orderGeniusVehicle";
@@ -18,6 +19,28 @@ function setup(selectedCount = 0) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("business allocation search", () => {
+  it("shows the real location and counts only confirmed customs statuses per logistics number", () => {
+    const base = { ...vehicles[0], countryCode: "HR", physicalCountryCode: "CH", logisticsNo: "LG-1", eta: "2020-01-01" };
+    render(<VehicleOverview statusFlow={null} vehicles={[
+      { ...base, logisticsStatus: "arrived_at_port" }, { ...base, customsStatus: "ready" },
+      { ...base, logisticsNo: "LG-2", customsStatus: "cleared" },
+    ]} />);
+    const rows = screen.getAllByRole("row").slice(1).map(row => Array.from(row.querySelectorAll("td"), cell => cell.textContent));
+    expect(rows[0].slice(1, 4)).toEqual(["HR", "CH", "LG-1"]);
+    expect(rows[0].slice(-4)).toEqual(["1", "1", "0", "2"]);
+    expect(rows[1].slice(-4)).toEqual(["0", "0", "1", "1"]);
+  });
+  it("checks pasted numbers alongside VINs, including 17-character logistics numbers", async () => {
+    const search = vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue({ ...result,
+      vehicles: [{ ...vehicles[0], logisticsNo: "LG-123" }, { ...vehicles[1], logisticsNo: "OOOOOOOOOOOOOOOOO" }] });
+    const { input } = setup();
+    fireEvent.paste(input, { clipboardData: { getData: () => "LG-123\nOOOOOOOOOOOOOOOOO\nLVTDB21B9RD123451" } });
+    await screen.findByText(/Logistics No LG-123/);
+    expect(search.mock.calls[0].slice(0, 2)).toEqual(["LG-123\nOOOOOOOOOOOOOOOOO", ["LVTDB21B9RD123451"]]);
+    expect(screen.queryByText(/异常/)).toBeNull();
+    fireEvent.paste(input, { clipboardData: { getData: () => "OOOOOOOOOOOOOOOOO" } });
+    await waitFor(() => expect(search.mock.calls[1]?.slice(0, 2)).toEqual(["OOOOOOOOOOOOOOOOO", []]));
+  });
   it("retains snapshot matching, exact VIN parsing and the shared powertrain palette", () => {
     const v = { countryCode: "CH", orderMonth: "2026-08", modelName: "JAECOO5", powertrain: "BEV" } as PiVehicleUnit;
     expect(matchesVehicleText(v, "CH 2026/08 JAECOO5 BEV")).toBe(true);
@@ -63,10 +86,11 @@ describe("business allocation search", () => {
   });
   it("selects every vehicle beyond eight PIs and only offers append when selection exists", async () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ ...vehicles[0], carCode: `CAR-${i}`, piCode: `PI-${i}` }));
-    vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue({ ...result, vehicles: many, total: 10, matched: 10 });
-    const { input, onAdd } = setup(3); fireEvent.change(input, { target: { value: "CH" } });
+    vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue({ ...result, vehicles: many, total: 10, matched: 10, missingLogisticsNos: ["MISSING"] });
+    const query = "LG-1，MISSING\nLG-2";
+    const { input, onAdd } = setup(3); fireEvent.paste(input, { clipboardData: { getData: () => query } });
     fireEvent.click(await screen.findByRole("button", { name: "追加" }));
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith(many.map((v) => v.piCode), many.map((v) => v.carCode), "CH", null, false));
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith(many.map((v) => v.piCode), many.map((v) => v.carCode), query, null, false));
   });
   it("requeries the identical batch without clear and supports replacement or Backspace", async () => {
     const search = vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue(result);

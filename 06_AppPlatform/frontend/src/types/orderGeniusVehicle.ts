@@ -106,6 +106,8 @@ export type AllocationStatus =
   | "delivered"
   | "cancelled";
 
+export type CustomsStatus = "ready" | "cleared";
+
 export type LogisticsStatus =
   | "pending"
   | "in_production"
@@ -221,6 +223,9 @@ export interface PiVehicleUnit {
   carCode: string;
   vin: string | null;
   engineId?: string | null;
+  logisticsNo?: string | null;
+  physicalCountryCode?: string | null;
+  customsStatus?: CustomsStatus | null;
   customValues?: Record<string, string | null>;
   materialCode: string | null;
   bom: string | null;
@@ -330,6 +335,7 @@ export interface VehicleAllocationSearchResult {
   page: number;
   pageSize: number;
   missingVins: string[];
+  missingLogisticsNos?: string[];
 }
 
 export interface VehicleAllocationLineItem {
@@ -401,6 +407,8 @@ export interface VehicleImportPreviewRow {
   sheetRow?: number | null;
   countryCode?: string | null;
   shipName?: string | null;
+  logisticsNo?: string | null;
+  inputLogisticsNo?: string | null;
   etd?: string | null;
   eta?: string | null;
   logisticsInput?: {
@@ -485,6 +493,9 @@ export interface VehicleVinListExtract {
 export interface UpdateVehiclePayload {
   customValues?: Record<string, string | null>;
   engineId?: string | null;
+  logisticsNo?: string | null;
+  physicalCountryCode?: string | null;
+  customsStatus?: CustomsStatus | null;
   rowVersion?: number;
   freightEur?: number | null;
   insuranceEur?: number | null;

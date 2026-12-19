@@ -25,7 +25,7 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
   const request = useRef(0);
   const abort = useRef<AbortController | null>(null);
   const showResults = useRef(onPreview); showResults.current = onPreview;
-  const parsed = parseVehicleSearch(query);
+  const parsed = parseVehicleSearch(query, true);
   const eligible = !composing && query.trim().length >= 2 && !parsed.error;
 
   useEffect(() => {
@@ -35,7 +35,7 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
     const controller = new AbortController(); abort.current = controller; setLoading(true);
     const timer = window.setTimeout(async () => {
       try {
-        const next = await api.searchVehicleAllocation(parsed.vins ? "" : query, parsed.vins ?? undefined, 1, controller.signal);
+        const next = await api.searchVehicleAllocation(parsed.vins ? parsed.invalid.join("\n") : query, parsed.vins ?? undefined, 1, controller.signal);
         if (controller.signal.aborted || identity !== request.current) return;
         setResult(next); showResults.current(next.vehicles);
       } catch (reason: unknown) {
@@ -71,17 +71,20 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
     }
   }
   function submit(event: FormEvent<HTMLFormElement>): void { event.preventDefault(); setOpen(true); if (error) setRetry((value) => value + 1); }
-  const missing = result?.missingVins ?? [];
+  const numbers = new Set(result?.vehicles.map((v) => v.logisticsNo?.toUpperCase()));
+  const matchedNumbers = parsed.invalid.filter((id) => numbers.has(id));
+  const mixed = matchedNumbers.length > 0 || parsed.vins?.some((id) => numbers.has(id)) || parsed.vins?.length === 0;
+  const missing = [...(result?.missingLogisticsNos ?? parsed.invalid.filter((id) => !numbers.has(id))), ...(result?.missingVins ?? [])];
   const shipments = open && result ? [...new Set(result.vehicles.map(v =>
-    [v.piCode, v.shipmentBatchCode, v.shipName, v.eta && `ETA ${v.eta}`].filter(Boolean).join(" · ")
+    [v.piCode, v.logisticsNo && `Logistics No ${v.logisticsNo}`, v.shipmentBatchCode, v.shipName, v.eta && `ETA ${v.eta}`].filter(Boolean).join(" · ")
   ))] : [];
   return <div className="va-search-container" ref={root} onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); setRawOpen(false); } }}>
     <form className="va-search" onSubmit={submit}>
       <div className="va-search-control">
         <button type="submit" className="btn-ghost va-search-icon" aria-label="Search / 搜索" disabled={busy || !eligible}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg></button>
         <input disabled={busy} aria-label="Search PI, VIN, material / 搜索" role="combobox" aria-expanded={open && Boolean(result?.matched)}
-          readOnly={parsed.vins !== null} value={parsed.vins !== null ? `${parsed.vins.length} VINs · 查看` : query}
-          placeholder="Search country, model, material, PI, shipment batch or ship, or paste VINs…" onChange={(event) => edit(event.target.value)}
+          readOnly={parsed.vins !== null} value={parsed.vins !== null ? mixed ? `${parsed.vins.length + parsed.invalid.length} VIN / 物流号 · 查看` : `${parsed.vins.length} VINs · 查看` : query}
+          placeholder="Search PI, country, model, ship, batch, Logistics No, VIN or location:CH…" onChange={(event) => edit(event.target.value)}
           onPaste={(event) => { const text = event.clipboardData.getData("text"); if (event.currentTarget.readOnly || /[\n\r\t]/.test(text)) { event.preventDefault(); edit(text); } }}
           onClick={() => { setOpen(true); if (parsed.vins !== null) setRawOpen(true); }} onFocus={() => setOpen(true)}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
@@ -96,9 +99,9 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
     </form>
     <div className="va-search-feedback" role="status">{loading ? "Searching…" : parsed.error || error || (eligible && result && !result.matched ? "No matches / 无匹配结果" : "")}</div>
     {open && (rawOpen || (!loading && !error && Boolean(result?.matched))) && <section className="va-search-preview" aria-label="Search preview / 搜索预览">
-      {rawOpen && <label>VIN 原文<textarea aria-label="VIN source / VIN原文" value={query} onChange={(event) => edit(event.target.value)} /><button type="button" className="btn-ghost" onClick={() => setRawOpen(false)}>收起原文</button></label>}
+      {rawOpen && <label>VIN / 物流号原文<textarea aria-label="VIN source / VIN原文" value={query} onChange={(event) => edit(event.target.value)} /><button type="button" className="btn-ghost" onClick={() => setRawOpen(false)}>收起原文</button></label>}
       {parsed.duplicates > 0 && <small>已去重 {parsed.duplicates} 条</small>}
-      {(parsed.invalid.length > 0 || missing.length > 0) && <details><summary>异常 {parsed.invalid.length + missing.length} 条（格式错误／未匹配或无权访问）</summary><textarea readOnly aria-label="VIN exceptions / VIN异常项" value={[...parsed.invalid, ...missing].join("\n")} /></details>}
+      {missing.length > 0 && <details><summary>异常 {missing.length} 条（格式错误／未匹配或无权访问）</summary><textarea readOnly aria-label="VIN exceptions / VIN异常项" value={missing.join("\n")} /></details>}
       {!loading && !error && result && result.matched > 0 && <div className="va-search-summary">
         <span>匹配 {result.matched} 台 · {new Set(result.vehicles.map((v) => v.countryCode)).size} 个国家 · {result.total} 张 PI</span>
         <button type="button" className="va-search-select" disabled={busy} onClick={() => void select(true)}>勾选这 {result.matched} 台</button>

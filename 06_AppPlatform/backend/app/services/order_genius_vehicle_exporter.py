@@ -51,6 +51,9 @@ HEADERS = [
     "Shipping Schedule URL",
     "Feishu Tracking URL",
     "Remark",
+    "Logistics No",
+    "Customs Status",
+    "Physical Country",
 ]
 
 HEADER_FILL = PatternFill(start_color="1F4E78", end_color="1F4E78", fill_type="solid")
@@ -71,6 +74,7 @@ COLUMN_LABELS = dict(zip([
     "exteriorColorName", "interiorColorName", "orderDate", "productionDate", "etd", "eta", "shipName", "countryCode",
     "dealerCode", "dealerName", "customerRef", "allocationStatus", "logisticsStatus", "readyForPickupDate",
     "shippingScheduleUrl", "feishuTrackingUrl", "remark",
+    "logisticsNo", "customsStatus", "physicalCountryCode",
 ], HEADERS))
 COLUMN_LABELS.update({"shipmentBatchCode": "Shipment batch", "config": "Config", "fobEur": "FOB (EUR)", "cocPdf": "COC PDF", "orderMonth": "Order month",
                       "freightEur": "Freight / 运费 (EUR)", "insuranceEur": "Insurance / 保费 (EUR)",
@@ -126,6 +130,9 @@ def generate_vehicle_allocation_excel(vehicles: list[dict], columns: list[str] |
             vehicle.get("shippingScheduleUrl"),
             vehicle.get("feishuTrackingUrl"),
             vehicle.get("remark"),
+            vehicle.get("logisticsNo"),
+            vehicle.get("customsStatus"),
+            vehicle.get("physicalCountryCode"),
         ])
         row_fill = STRIPED_FILL if row_idx % 2 == 0 else None
         for col_idx, value in enumerate(row_values, 1):
