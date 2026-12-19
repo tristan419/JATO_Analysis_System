@@ -3,6 +3,7 @@ import type { RankingTrendResponse } from "../types";
 import { api } from "../api/client";
 import { LazyPlotlyChart as PlotlyChart } from "./LazyPlotlyChart";
 import { LoadingSurface } from "./LoadingSurface";
+import { SERIES_COLORS } from "../utils/colors";
 
 type SortMode = "sales" | "growth";
 
@@ -17,13 +18,14 @@ export interface RankingTrendTarget {
   origin?: string;
   panelFuel?: string;
   targetPeriod?: string;
+  peers?: string[];
 }
 
 interface Props extends RankingTrendTarget {
   open: boolean;
   onClose: () => void;
   onBack?: () => void;
-  onModelClick?: (model: string) => void;
+  onModelClick?: (model: string, peers: string[]) => void;
 }
 
 function formatSales(n: number): string {
@@ -37,11 +39,12 @@ function formatGrowth(n: number): string {
 
 export function RankingTrendPopover({
   open, brand, model, sourceTable, country, segment,
-  bodyType, origin, panelFuel, targetPeriod,
+  bodyType, origin, panelFuel, targetPeriod, peers,
   fuelTypes, onClose, onBack, onModelClick,
 }: Props) {
   const [data, setData] = useState<RankingTrendResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState("");
   const [sortBy, setSortBy] = useState<SortMode>("sales");
 
@@ -54,7 +57,7 @@ export function RankingTrendPopover({
 
   useEffect(() => {
     if (!open || (!brand && !model)) return;
-    let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError("");
     const params: Record<string, string> = { country, source_table: sourceTable, sort_by: sortBy };
@@ -66,12 +69,13 @@ export function RankingTrendPopover({
     if (panelFuel) params.panel_fuel = panelFuel;
     if (targetPeriod) params.target_period = targetPeriod;
     if (fuelTypes?.length) params.fuel_types = fuelTypes.join(",");
-    api.rankingTrend(params)
-      .then((result) => { if (active) setData(result); })
-      .catch((e: Error) => { if (active) setError(e.message); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [open, brand, model, sourceTable, country, segment, bodyType, origin, panelFuel, targetPeriod, fuelTypes, sortBy]);
+    const { signal } = controller;
+    api.rankingTrend(params, peers?.slice(0, 100), signal)
+      .then((result) => { if (!signal.aborted) setData(result); })
+      .catch((e: Error) => { if (!signal.aborted) setError(e.message); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [open, brand, model, sourceTable, country, segment, bodyType, origin, panelFuel, targetPeriod, fuelTypes, sortBy, peers]);
 
   // Use models[] (all) if available, fall back to topModels[] (legacy)
   const allModels = useMemo(() => data?.models ?? data?.topModels ?? [], [data]);
@@ -80,7 +84,20 @@ export function RankingTrendPopover({
 
   const trend = data?.trend ?? [];
   const summary = data?.summary;
-  const chartData = trend.length > 0 ? [{
+  const comparison = data?.comparison;
+  const base = model || brand;
+  const lines = comparison?.series.filter(({ name }) => name === base || selected.includes(name)) ?? [];
+  const chartData = comparison && lines.length ? lines.map(({ name, sales }, index) => ({
+    type: "scatter" as const,
+    mode: "lines+markers" as const,
+    x: comparison.months.map((month) => `${month}-01`),
+    y: sales,
+    name,
+    connectgaps: false,
+    line: { color: SERIES_COLORS[index % SERIES_COLORS.length], width: 2 },
+    marker: { size: 4 },
+    hovertemplate: "%{y:,.0f} 台",
+  })) : trend.length > 0 ? [{
     type: "scatter" as const,
     mode: "lines+markers" as const,
     x: trend.map((t) => `${t.month}-01`),
@@ -92,7 +109,7 @@ export function RankingTrendPopover({
 
   return (
     <div className="ranking-popover-backdrop" onClick={onClose}>
-      <div className="ranking-popover" onClick={(e) => e.stopPropagation()}>
+      <div className={`ranking-popover${peers ? " ranking-popover--compare" : ""}${peers && !model ? " is-brand" : ""}`} onClick={(e) => e.stopPropagation()}>
         <header className="ranking-popover-head">
           <div className="ranking-popover-head-left">
             {onBack ? (
@@ -103,7 +120,7 @@ export function RankingTrendPopover({
                 {[brand, model].filter(Boolean).join(" ")}
               </span>
               <span className="ranking-popover-subtitle">
-                {[data?.context.country, segment === "__ALL_SUV__" ? "全SUV" : segment, bodyType, origin, panelFuel, targetPeriod].filter(Boolean).join(" · ")}{" · "}
+                {[data?.context.country ?? country, segment === "__ALL_SUV__" ? "全SUV" : segment, bodyType, origin, panelFuel, targetPeriod].filter(Boolean).join(" · ")}{" · "}
                 {sourceTable === "ytd_brand_ranking" ? "YTD" : "Monthly"}
               </span>
             </div>
@@ -111,7 +128,7 @@ export function RankingTrendPopover({
           <button type="button" className="ranking-popover-close" onClick={onClose}>×</button>
         </header>
 
-        <div className="ranking-popover-body">
+        <div className="ranking-popover-body" aria-busy={loading}>
           {loading ? (
             <LoadingSurface mode="inline" kicker="Trend" label="加载趋势中" />
           ) : error ? (
@@ -133,10 +150,15 @@ export function RankingTrendPopover({
                   <PlotlyChart
                     data={chartData}
                     layout={{
-                      margin: { l: 40, r: 8, t: 4, b: 36 },
+                      margin: peers ? { l: 44, r: 14, t: 10, b: 36 } : { l: 40, r: 8, t: 4, b: 36 },
                       xaxis: { type: "date", tickformat: "%y.%m", tickangle: -45, nticks: 8 },
                       yaxis: { title: { text: "" } },
-                      height: 200,
+                      height: peers ? 254 : 200,
+                      ...(peers ? {
+                        hovermode: "x unified" as const,
+                        hoverlabel: { bgcolor: "#fff", bordercolor: "#cbd5e1", namelength: -1 },
+                        showlegend: false,
+                      } : {}),
                       paper_bgcolor: "transparent",
                       plot_bgcolor: "transparent",
                     }}
@@ -145,6 +167,31 @@ export function RankingTrendPopover({
                 </div>
               ) : trend.length === 0 && !loading ? (
                 <div className="market-scan-empty">无趋势数据</div>
+              ) : null}
+
+              {comparison && comparison.series.length > 1 ? (
+                <div className="ranking-compare">
+                  <div className="ranking-popover-models-head">
+                    <strong>对比{model ? "车型" : "品牌"} · 月销量</strong>
+                    <span>已选 {lines.length} · {comparison.months.at(-1)}（台）</span>
+                    {selected.length > 0 && <button type="button" onClick={() => setSelected([])}>清除对比</button>}
+                  </div>
+                  <div className="ranking-compare-options">
+                    {comparison.series.map(({ name, sales }) => {
+                      const index = lines.findIndex((line) => line.name === name);
+                      const latest = sales.at(-1);
+                      return (
+                        <button key={name} type="button" aria-pressed={index >= 0} disabled={name === base}
+                          style={index >= 0 ? { color: SERIES_COLORS[index % SERIES_COLORS.length] } : undefined}
+                          onClick={() => setSelected((current) => current.includes(name)
+                            ? current.filter((item) => item !== name) : [...current, name])}>
+                          <span aria-hidden="true">{index >= 0 ? "●" : "+"}</span>
+                          <span>{name}</span> <strong>{latest == null ? "—" : latest.toLocaleString()}</strong>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               ) : null}
 
               {allModels.length > 0 && !model ? (
@@ -174,7 +221,7 @@ export function RankingTrendPopover({
                     {allModels.map((m) => (
                       <button key={m.model} type="button"
                         className="ranking-popover-model-chip"
-                        onClick={() => onModelClick?.(m.model)}>
+                        onClick={() => onModelClick?.(m.model, allModels.map((item) => item.model))}>
                         <span className="ranking-popover-model-chip-name">{m.model}</span>
                         <span className="ranking-popover-model-chip-stats">
                           <span className="ranking-popover-model-chip-sales">

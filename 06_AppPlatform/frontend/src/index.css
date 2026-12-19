@@ -5812,6 +5812,15 @@ table.data-table tr.data-table-group-row.contains-selection td {
   box-shadow: 0 18px 48px rgba(15, 23, 42, 0.12);
 }
 
+.market-scan-content:has(> .market-scan-refresh-layer:only-child) { min-height: 60vh; }
+.market-scan-loading-indicator {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(320px, 90vw);
+}
+
 .market-scan-skeleton-hero,
 .market-scan-skeleton-copy,
 .market-scan-skeleton-panel,
@@ -7345,6 +7354,21 @@ table.data-table tr.data-table-group-row.contains-selection td {
 .ranking-popover-summary { display: flex; gap: 16px; padding: 6px 0 8px; font-size: 11px; color: #64748b; }
 .ranking-popover-summary strong { color: #1e293b; font-weight: 700; }
 .ranking-popover-chart { margin-bottom: 8px; }
+.ranking-popover--compare { width: min(720px, 94vw); height: 522px; }
+.ranking-popover--compare.is-brand { height: 728px; }
+.ranking-popover--compare .ranking-popover-body { flex: 1; }
+.ranking-popover--compare .ranking-popover-body[aria-busy="true"] { display: grid; place-items: center; }
+.ranking-compare { border-top: 1px solid #e2e8f0; padding: 10px 0; font-size: 12px; color: #334155; }
+.ranking-compare .ranking-popover-models-head { justify-content: flex-start; gap: 10px; margin-bottom: 8px; }
+.ranking-compare .ranking-popover-models-head span { color: #64748b; font-size: 11px; }
+.ranking-compare button { font: inherit; color: #1c69d4; background: transparent; border: 0; padding: 0; cursor: pointer; }
+.ranking-compare-options { display: flex; flex-wrap: wrap; gap: 6px; max-height: 110px; overflow: auto; }
+.ranking-compare-options button { display: inline-flex; gap: 6px; align-items: center; padding: 6px 9px; border: 1px solid #dbe3ec; border-radius: 5px; color: #475569; }
+.ranking-compare-options button:hover { border-color: #94a3b8; }
+.ranking-compare-options button[aria-pressed="true"] { border-color: currentColor; background: color-mix(in srgb, currentColor 6%, white); }
+.ranking-compare-options button:disabled { opacity: 1; cursor: default; }
+.ranking-compare-options button[aria-pressed="true"] span:nth-child(2) { color: #1e293b; font-weight: 600; }
+.ranking-compare-options button strong { font-variant-numeric: tabular-nums; color: #1e293b; }
 .ranking-popover-section-label { display: block; font-size: 10px; font-weight: 700; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 4px; }
 .ranking-popover-models { border-top: 1px solid rgba(15,23,42,0.06); padding-top: 8px; }
 .ranking-popover-model-chip { display: flex; justify-content: space-between; width: 100%; padding: 5px 8px; border: none; border-bottom: 1px solid rgba(15,23,42,0.04); background: transparent; cursor: pointer; font-family: inherit; font-size: 11px; text-align: left; }

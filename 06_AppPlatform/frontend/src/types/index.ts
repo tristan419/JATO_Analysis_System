@@ -951,6 +951,10 @@ export interface RankingTrendResponse {
     rankChange: number;
   };
   trend: RankingTrendPoint[];
+  comparison?: {
+    months: string[];
+    series: { name: string; sales: (number | null)[] }[];
+  };
   topModels?: { model: string; sales: number; shareWithinBrand: number; growth?: number }[];
   models?: { model: string; sales: number; shareWithinBrand: number; growth?: number }[];
 }
