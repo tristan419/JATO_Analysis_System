@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
 
@@ -10,8 +10,15 @@ const { user, request } = vi.hoisted(() => ({
 }));
 vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user }) }));
 vi.mock("../../api/core", () => ({ request }));
+vi.mock("maplibre-gl", () => ({
+  Map: class { constructor() { throw new Error("WebGL unavailable"); } },
+}));
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ elements: [] })));
+});
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   request.mockReset();
   user.role = "viewer";
   user.secondaryCountries = ["CH"];
@@ -23,11 +30,11 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
     "2026-11": { cars: { ZH: 7, FL: 3, unknown: 1 }, lcv: { ZH: 2, BE: 1 } },
   } });
   const { container } = render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
   await screen.findByText("11");
   expect(screen.queryByText(/瑞士分州月更/)).toBeNull();
-  const paths = container.querySelectorAll("svg path");
-  expect(paths.length).toBe(26);
-  expect(Array.from(paths).every(path => !/NaN|undefined/.test(path.getAttribute("d") ?? ""))).toBe(true);
+  expect(container.querySelectorAll(".swiss-ranking button").length).toBe(26);
+  fireEvent.click(screen.getByLabelText("Zürich · 7"));
   expect(screen.getByText("Zürich · 7")).toBeTruthy();
   fireEvent.click(screen.getByText("全部车辆"));
   expect(screen.getByText(/合计仅含已提供的数据/)).toBeTruthy();
@@ -38,10 +45,11 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
   expect(screen.getByText("Zürich · 2")).toBeTruthy();
   fireEvent.click(screen.getByText("乘用车"));
   fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-10" } });
-  expect(screen.getByText("Bern · 0")).toBeTruthy();
+  expect(screen.getByLabelText("Bern · 0")).toBeTruthy();
   expect(screen.getByText("Zürich · —")).toBeTruthy();
   fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "店 A,47.4,8.5\n店 B,缺失,7" } });
-  expect(container.querySelectorAll("svg circle").length).toBe(1);
+  fireEvent.click(screen.getByText("商家地图"));
+  expect(screen.getByText("店 A")).toBeTruthy();
   expect(screen.getByText(/1 行格式无效/)).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(1);
 });
@@ -50,8 +58,60 @@ it("requires CH or administrator access on navigation and direct entry", () => {
   user.secondaryCountries = [];
   render(<SwissRegionsPage />);
   expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByText("商家地图")).toBeNull();
   expect(JSON.stringify(filterMenuByRole(MEGA_MENU_ITEMS, "viewer", ["DE"]))).not.toContain("/market/swiss-regions");
   expect(JSON.stringify(filterMenuByRole(MEGA_MENU_ITEMS, "viewer", ["CH"]))).toContain("/market/swiss-regions");
+});
+
+it("opens businesses by default and keeps addresses usable without WebGL or monthly data", async () => {
+  request.mockRejectedValueOnce(new Error("No report"));
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
+    type: "way", id: 12, center: { lat: 47.36, lon: 7.31 },
+    tags: { name: "Garage A", "addr:street": "Rue du Test", "addr:housenumber": "2", website: "javascript:bad" },
+  }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  expect(screen.getByText("商家地图").getAttribute("aria-pressed")).toBe("true");
+  await screen.findByText("Garage A");
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.36,7.31,Rue 3, Develier" } });
+  fireEvent.click(screen.getByText("Garage A"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Rue du Test 2");
+  expect(screen.queryByText(/官网/)).toBeNull();
+  expect(screen.getByText(/导航 ↗/).getAttribute("href")).toContain("destination=47.360000%2C%207.310000");
+  fireEvent.click(screen.getByText("Local"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Rue 3, Develier");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).not.toContain("Local");
+});
+
+it("uses only a nearby street for public shops with no address and never looks up local pins", async () => {
+  request.mockResolvedValueOnce({ months: {} });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 8, lat: 46.53, lon: 6.63, tags: { name: "Garage B" },
+  }] })).mockResolvedValueOnce(Response.json({ results: [
+    { geometry: { coordinates: [6.64, 46.54] }, properties: { stn_label: "Too far" } },
+    { geometry: { coordinates: [6.6301, 46.53] }, properties: { stn_label: "Rue A", adr_number: "99", zip_label: "1018 Lausanne" } },
+  ] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("Garage B"));
+  await screen.findByText(/附近街道：Rue A, 1018 Lausanne/);
+  expect(screen.getByLabelText("商家详情").textContent).not.toContain("99");
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.36,7.31" } });
+  fireEvent.click(screen.getByText("Local"));
+  expect(screen.queryByText(/附近街道/)).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+it("handles lookup failure without claiming the business is an authorized dealership", async () => {
+  request.mockResolvedValueOnce({ months: {} });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  render(<SwissRegionsPage />);
+  await screen.findByText(/在线查询暂不可用/);
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Route de Delémont 63");
+  expect(screen.getByText(/公开商家不代表/)).toBeTruthy();
+  fireEvent.click(screen.getByText("州级上牌"));
+  expect(screen.getByText(/尚未发布瑞士分州月报/)).toBeTruthy();
 });
 
 it("publishes a separate Swiss preview only on explicit admin confirmation", async () => {
@@ -60,13 +120,14 @@ it("publishes a separate Swiss preview only on explicit admin confirmation", asy
     .mockResolvedValueOnce({ id: "review", filename: "ch.xlsx", added: [], replaced: ["2026-11"] })
     .mockResolvedValueOnce({ months: { "2026-11": { cars: { GE: 3 } } } });
   render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
   const input = await screen.findByLabelText(/上传含 Data Export/);
   fireEvent.change(input, { target: { files: [new File(["test"], "ch.xlsx")] } });
   await screen.findByText("整月替换：2026-11");
   expect(request.mock.calls[1][0]).toBe("/msrp/swiss-regions/preview");
   expect(request).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText("确认发布"));
-  await screen.findByText("Genève · 3");
+  await screen.findByLabelText("Genève · 3");
   expect(request.mock.calls[2][0]).toBe("/msrp/swiss-regions/publish");
   expect(request.mock.calls[2][1].body.get("preview_id")).toBe("review");
 });
