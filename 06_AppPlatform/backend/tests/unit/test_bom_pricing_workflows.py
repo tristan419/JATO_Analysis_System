@@ -1,10 +1,10 @@
 """Real SQLAlchemy transactions: exercise public pricing paths, not mock prices."""
 from datetime import date, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import MetaData, create_engine, select
+from sqlalchemy import MetaData, Uuid, create_engine, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
@@ -41,6 +41,10 @@ def db():
     metadata = MetaData()
     for model in tables:
         table = model.__table__.to_metadata(metadata)
+        # SQLite gives PostgreSQL UUID numeric affinity and may coerce hex IDs like 123e4.
+        for column in table.columns:
+            if isinstance(column.type, Uuid):
+                column.type = Uuid(native_uuid=False)
         # SQLite supports partial indexes, but does not read postgresql_where.
         for index in table.indexes:
             predicate = index.dialect_options["postgresql"].get("where")
@@ -69,6 +73,14 @@ def sku(db, code, tier, brand="JAECOO", template="T**001", model="JAECOO7 SHS", 
     db.add(value)
     db.flush()
     return value
+
+
+def test_baseline_uuid_that_looks_like_scientific_notation_round_trips(db):
+    key = UUID("12345678-1234-4567-8930-0000e0000012")
+    baseline = repo.create_baseline_version(db, "sample", None, "sample", "test")
+    baseline.baseline_version_id = key
+    db.commit()
+    assert repo.get_baseline_by_id(db, key).baseline_version_id == key
 
 
 def test_country_term_uses_active_rule_on_create_and_edit(db, monkeypatch):
