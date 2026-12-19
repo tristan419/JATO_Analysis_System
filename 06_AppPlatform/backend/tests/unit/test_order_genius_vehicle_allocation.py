@@ -84,6 +84,7 @@ def vehicle_db():
         models.PiVehicleUnit,
         models.VehicleCustomColumn,
         models.CountryMaterialFinance,
+        models.CountryMaterialFinanceHistory,
     ):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
