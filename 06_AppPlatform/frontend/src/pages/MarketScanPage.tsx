@@ -51,7 +51,7 @@ import { optionMatchesCompactSearch } from "../utils/searchMatching";
 import { useArrowCountryNavigation } from "../utils/useArrowCountryNavigation";
 import { useFixedCanvasPreview } from "../utils/useFixedCanvasPreview";
 import { SlideFitSummary } from "../components/SlideFitSummary";
-import { RankingTrendPopover } from "../components/RankingTrendDrawer";
+import { RankingTrendPopover, type RankingTrendTarget } from "../components/RankingTrendDrawer";
 import {
   buildDefaultMarketScanSlideLayouts,
   buildMarketScanSlideFitAssessment,
@@ -1455,10 +1455,12 @@ function RankingGroup({
   group,
   compact = false,
   fuelType,
+  onModelClick,
 }: {
   group: MarketScanRankingGroup;
   compact?: boolean;
   fuelType?: string;
+  onModelClick?: (model: string) => void;
 }) {
   if (group.items.length === 0) {
     return <div className="market-scan-empty">暂无排行数据。</div>;
@@ -1487,10 +1489,21 @@ function RankingGroup({
             .filter((value): value is string => Boolean(value))
             .join(" · ");
 
+          const model = item.model;
+          const openTrend = model && onModelClick ? () => onModelClick(model) : undefined;
           return (
             <article
               key={`${rankingItemLabel(item)}-${item.rank}`}
               className={`market-scan-ranking-row${isFuelRanking ? " market-scan-ranking-row--fuel" : ""}`}
+              role={openTrend ? "button" : undefined}
+              tabIndex={openTrend ? 0 : undefined}
+              onClick={openTrend}
+              onKeyDown={(event) => {
+                if (openTrend && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  openTrend();
+                }
+              }}
             >
               <div className="market-scan-ranking-row-rank">{String(item.rank).padStart(2, "0")}</div>
               <div className="market-scan-ranking-row-info">
@@ -2199,8 +2212,10 @@ function FuelPanel({
   salesMode,
   customRangeActive = false,
   compact = false,
+  onModelClick,
 }: {
   panel: MarketScanFuelPanel;
+  onModelClick?: (model: string) => void;
   salesMode: MarketScanSalesMode;
   customRangeActive?: boolean;
   compact?: boolean;
@@ -2220,6 +2235,7 @@ function FuelPanel({
         group={{ title: activeTitle, currentLabel: activeTitle, items: activeRanking }}
         compact={dense || compact}
         fuelType={panel.fuelType}
+        onModelClick={onModelClick}
       />
     </Panel>
   );
@@ -2236,8 +2252,10 @@ export function DrilldownSection({
   compact = false,
   rankingLimit = 10,
   onRankingLimitChange,
+  onModelClick,
 }: {
   page: MarketScanDrilldownPage;
+  onModelClick?: (model: string, panelFuel?: string, origin?: string) => void;
   fuelOrder: string[];
   salesMode: MarketScanSalesMode;
   customRangeActive?: boolean;
@@ -2287,6 +2305,10 @@ export function DrilldownSection({
           {activeTotalRanking.items.length > 0 ? (
             <div className="market-scan-ranking-chart-shell">
               <PlotlyChart
+                onClick={({ points }) => {
+                  const model = points[0]?.y;
+                  if (typeof model === "string") onModelClick?.(model);
+                }}
                 data={applyMarketScanExportToTraces(
                   buildTotalRankingChartData(activeTotalRanking.items, showDataLabels),
                   exportSettings,
@@ -2349,6 +2371,7 @@ export function DrilldownSection({
           <FuelPanel
             key={`${page.segment}-${panel.fuelType}`}
             panel={panel}
+            onModelClick={onModelClick && ((model) => onModelClick(model, panel.fuelType))}
             salesMode={salesMode}
             customRangeActive={customRangeActive}
             compact={compact}
@@ -2364,6 +2387,7 @@ export function DrilldownSection({
             <FuelPanel
               key={`${page.segment}-${og.origin}-${panel.fuelType}`}
               panel={panel}
+              onModelClick={onModelClick && ((model) => onModelClick(model, panel.fuelType, og.originLabel))}
               salesMode={salesMode}
               customRangeActive={customRangeActive}
               compact={compact}
@@ -2430,9 +2454,7 @@ export function MarketScanPage({
       localStorage.setItem("ms_color_overrides", JSON.stringify(exportSettings.seriesColors));
     }
   }, [exportSettings.seriesColors]);
-  const [trendDrawer, setTrendDrawer] = useState<{
-    open: boolean; brand: string; model?: string; sourceTable: string;
-  }>({ open: false, brand: "", sourceTable: "monthly_brand_ranking" });
+  const [trendDrawer, setTrendDrawer] = useState<RankingTrendTarget | null>(null);
   const [slideEditMode, setSlideEditMode] = useState(false);
   const [slideLayouts, setSlideLayouts] = useState<Record<MarketScanPageKey, SlideLayoutSettings>>(
     () => readStoredSlideLayouts(
@@ -2844,11 +2866,13 @@ export function MarketScanPage({
           showDataLabels={showDataLabels}
           exportSettings={exportSettings}
           compact={compact}
-          onBrandClick={(brand, sourceTable) => setTrendDrawer({ open: true, brand, sourceTable })}
+          onBrandClick={(brand, sourceTable) => setTrendDrawer({
+            brand, sourceTable, country: d.metadata.selectedCountry, fuelTypes: d.metadata.selectedFuelTypes,
+          })}
         />
       );
     }
-    if (activePage === "origin") {
+    if (pageKey === "origin") {
       return (
         <OriginSection
           page={d.results.origin}
@@ -2861,7 +2885,7 @@ export function MarketScanPage({
         />
       );
     }
-    if (activePage === "segment") {
+    if (pageKey === "segment") {
       return (
         <SegmentSection
           page={d.results.segment}
@@ -2875,82 +2899,27 @@ export function MarketScanPage({
         />
       );
     }
-    if (activePage === "drilldown") {
-      return (
-        <DrilldownSection
-          page={d.results.drilldown}
-          fuelOrder={d.metadata.selectedFuelTypes}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          customRangeLabel={customRangeLabel}
-          showDataLabels={showDataLabels}
-          exportSettings={exportSettings}
-          compact={compact}
-          rankingLimit={rankingLimit}
-          onRankingLimitChange={compact ? undefined : setRankingLimit}
-        />
-      );
-    }
-    if (activePage === "suvAll") {
-      return (
-        <DrilldownSection
-          page={d.results.suvAll}
-          fuelOrder={d.metadata.selectedFuelTypes}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          customRangeLabel={customRangeLabel}
-          showDataLabels={showDataLabels}
-          exportSettings={exportSettings}
-          compact={compact}
-          rankingLimit={rankingLimit}
-          onRankingLimitChange={compact ? undefined : setRankingLimit}
-        />
-      );
-    }
-    if (activePage === "suvA") {
-      return (
-        <DrilldownSection
-          page={d.results.suvA}
-          fuelOrder={d.metadata.selectedFuelTypes}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          customRangeLabel={customRangeLabel}
-          showDataLabels={showDataLabels}
-          exportSettings={exportSettings}
-          compact={compact}
-          rankingLimit={rankingLimit}
-          onRankingLimitChange={compact ? undefined : setRankingLimit}
-        />
-      );
-    }
-    if (activePage === "bodyType") {
-      return (
-        <DrilldownSection
-          page={d.results.bodyType}
-          fuelOrder={d.metadata.selectedFuelTypes}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          customRangeLabel={customRangeLabel}
-          showDataLabels={showDataLabels}
-          exportSettings={exportSettings}
-          compact={compact}
-          rankingLimit={rankingLimit}
-          onRankingLimitChange={compact ? undefined : setRankingLimit}
-        />
-      );
-    }
+    const page = d.results[pageKey];
     return (
-        <DrilldownSection
-          page={d.results.suvB}
-          fuelOrder={d.metadata.selectedFuelTypes}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          customRangeLabel={customRangeLabel}
-          showDataLabels={showDataLabels}
-          exportSettings={exportSettings}
+      <DrilldownSection
+        page={page}
+        fuelOrder={d.metadata.selectedFuelTypes}
+        salesMode={salesMode}
+        customRangeActive={customRangeActive}
+        customRangeLabel={customRangeLabel}
+        showDataLabels={showDataLabels}
+        exportSettings={exportSettings}
         compact={compact}
         rankingLimit={rankingLimit}
         onRankingLimitChange={compact ? undefined : setRankingLimit}
+        onModelClick={(model, panelFuel, origin) => setTrendDrawer({
+          model, panelFuel, origin,
+          sourceTable: "monthly_model_ranking",
+          country: d.metadata.selectedCountry,
+          targetPeriod: d.metadata.resolvedPeriod,
+          fuelTypes: d.metadata.selectedFuelTypes,
+          ...(pageKey === "bodyType" ? { bodyType: page.segment } : { segment: page.segment }),
+        })}
       />
     );
   }
@@ -3488,18 +3457,17 @@ export function MarketScanPage({
         ) : null}
       </div>
     </div>
-    <RankingTrendPopover
-      open={trendDrawer.open}
-      brand={trendDrawer.brand}
-      model={trendDrawer.model}
-      sourceTable={trendDrawer.sourceTable}
-      country={currentCountry}
-      segment={activePage === "drilldown" ? selectedDrilldownSegments[0] : undefined}
-      fuelTypes={selectedFuelTypes}
-      onClose={() => setTrendDrawer({ open: false, brand: "", sourceTable: "monthly_brand_ranking" })}
-      onBack={trendDrawer.model ? () => setTrendDrawer((p) => ({ ...p, model: undefined })) : undefined}
-      onModelClick={(m) => setTrendDrawer((p) => ({ ...p, model: m }))}
-    />
+    {trendDrawer && (
+      <RankingTrendPopover
+        {...trendDrawer}
+        open
+        onClose={() => setTrendDrawer(null)}
+        onBack={trendDrawer.brand && trendDrawer.model
+          ? () => setTrendDrawer({ ...trendDrawer, model: undefined })
+          : undefined}
+        onModelClick={(model) => setTrendDrawer({ ...trendDrawer, model })}
+      />
+    )}
     </>
   );
 }

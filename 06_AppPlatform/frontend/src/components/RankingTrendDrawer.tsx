@@ -6,14 +6,21 @@ import { LoadingSurface } from "./LoadingSurface";
 
 type SortMode = "sales" | "growth";
 
-interface Props {
-  open: boolean;
-  brand: string;
+export interface RankingTrendTarget {
+  brand?: string;
   model?: string;
   sourceTable: string;
   country: string;
   segment?: string;
   fuelTypes?: string[];
+  bodyType?: string;
+  origin?: string;
+  panelFuel?: string;
+  targetPeriod?: string;
+}
+
+interface Props extends RankingTrendTarget {
+  open: boolean;
   onClose: () => void;
   onBack?: () => void;
   onModelClick?: (model: string) => void;
@@ -30,6 +37,7 @@ function formatGrowth(n: number): string {
 
 export function RankingTrendPopover({
   open, brand, model, sourceTable, country, segment,
+  bodyType, origin, panelFuel, targetPeriod,
   fuelTypes, onClose, onBack, onModelClick,
 }: Props) {
   const [data, setData] = useState<RankingTrendResponse | null>(null);
@@ -45,18 +53,25 @@ export function RankingTrendPopover({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (!open || !brand) return;
+    if (!open || (!brand && !model)) return;
+    let active = true;
     setLoading(true);
     setError("");
-    const params: Record<string, string> = { country, brand, source_table: sourceTable, sort_by: sortBy };
+    const params: Record<string, string> = { country, source_table: sourceTable, sort_by: sortBy };
+    if (brand) params.brand = brand;
     if (model) params.model = model;
     if (segment) params.segment = segment;
+    if (bodyType) params.body_type = bodyType;
+    if (origin) params.origin = origin;
+    if (panelFuel) params.panel_fuel = panelFuel;
+    if (targetPeriod) params.target_period = targetPeriod;
     if (fuelTypes?.length) params.fuel_types = fuelTypes.join(",");
     api.rankingTrend(params)
-      .then(setData)
-      .catch((e: Error) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [open, brand, model, sourceTable, country, segment, fuelTypes, sortBy]);
+      .then((result) => { if (active) setData(result); })
+      .catch((e: Error) => { if (active) setError(e.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [open, brand, model, sourceTable, country, segment, bodyType, origin, panelFuel, targetPeriod, fuelTypes, sortBy]);
 
   // Use models[] (all) if available, fall back to topModels[] (legacy)
   const allModels = useMemo(() => data?.models ?? data?.topModels ?? [], [data]);
@@ -85,10 +100,10 @@ export function RankingTrendPopover({
             ) : null}
             <div>
               <span className="ranking-popover-title">
-                {model ? `${brand} ${model}` : brand}
+                {[brand, model].filter(Boolean).join(" ")}
               </span>
               <span className="ranking-popover-subtitle">
-                {data?.context.country}{segment ? ` · ${segment}` : ""}{" · "}
+                {[data?.context.country, segment === "__ALL_SUV__" ? "全SUV" : segment, bodyType, origin, panelFuel, targetPeriod].filter(Boolean).join(" · ")}{" · "}
                 {sourceTable === "ytd_brand_ranking" ? "YTD" : "Monthly"}
               </span>
             </div>
