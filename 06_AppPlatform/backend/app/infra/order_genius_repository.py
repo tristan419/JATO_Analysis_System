@@ -16,6 +16,7 @@ from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
+from pydantic.alias_generators import to_camel
 from sqlalchemy import and_, delete, func, inspect, literal, or_, select, text, update
 from sqlalchemy.orm import Session
 
@@ -23,6 +24,7 @@ from app.db.models import (
     BrandColourSurchargeRule,
     BrandColourSwatchRule,
     CountryMaterialFinance,
+    CountryMaterialFinanceHistory,
     CountryFobSourceMapping,
     CountryPaymentTermMaster,
     CountrySkuFobResolved,
@@ -2060,6 +2062,16 @@ def _optional_float(value: object) -> float | None:
     return float(value)
 
 
+FINANCE_NUMERIC_FIELDS = {field: to_camel(field) for field in COUNTRY_MATERIAL_FINANCE_VALUE_FIELDS if field != "memo"}
+
+
+def _finance_values(finance: CountryMaterialFinance | None) -> dict:
+    return {
+        **{key: _optional_float(getattr(finance, field, None)) for field, key in FINANCE_NUMERIC_FIELDS.items()},
+        "memo": finance.memo if finance else None,
+    }
+
+
 def _country_material_finance_payload(
     sku: MaterialSkuMaster,
     country_code: str,
@@ -2067,11 +2079,9 @@ def _country_material_finance_payload(
     finance: CountryMaterialFinance | None,
 ) -> dict:
     bom_fob_eur = float(fob.final_fob_eur) if fob and fob.final_fob_eur is not None else None
-    finance_fob_eur = (
-        float(finance.fob_eur)
-        if finance and finance.fob_eur is not None
-        else bom_fob_eur
-    )
+    values = _finance_values(finance)
+    if values["fobEur"] is None:
+        values["fobEur"] = bom_fob_eur
     return {
         "financeId": str(finance.country_material_finance_id) if finance else None,
         "countryCode": country_code,
@@ -2084,20 +2094,7 @@ def _country_material_finance_payload(
         "colourCode": sku.exterior_color_code,
         "bomTemplate": sku.bom_template,
         "bomFobEur": bom_fob_eur,
-        "fobEur": finance_fob_eur,
-        "retailPriceEur": _optional_float(finance.retail_price_eur) if finance else None,
-        "wholesalePriceEur": _optional_float(finance.wholesale_price_eur) if finance else None,
-        "dealerPriceEur": _optional_float(finance.dealer_price_eur) if finance else None,
-        "costEur": _optional_float(finance.cost_eur) if finance else None,
-        "marginEur": _optional_float(finance.margin_eur) if finance else None,
-        "marginRate": _optional_float(finance.margin_rate) if finance else None,
-        "vehicleMarginEur": _optional_float(finance.vehicle_margin_eur) if finance else None,
-        "vehicleMarginRate": _optional_float(finance.vehicle_margin_rate) if finance else None,
-        "vehicleProfitEur": _optional_float(finance.vehicle_profit_eur) if finance else None,
-        "vehicleProfitRate": _optional_float(finance.vehicle_profit_rate) if finance else None,
-        "fobDeltaEur": _optional_float(finance.fob_delta_eur) if finance else None,
-        "marginDeltaEur": _optional_float(finance.margin_delta_eur) if finance else None,
-        "memo": finance.memo if finance else None,
+        **values,
         "sourceMode": finance.source_mode if finance else None,
         "sourcePayload": finance.source_payload_json if finance else None,
         "updatedBy": finance.updated_by if finance else None,
@@ -2152,7 +2149,7 @@ def list_country_material_finance(
     model_name: str | None = None,
     powertrain: str | None = None,
     version: str | None = None,
-    limit: int = 1000,
+    limit: int | None = 1000,
 ) -> list[dict]:
     """Return country finance rows over active BOM SKUs with FOB as reference."""
     country = clean_text(country_code).upper()
@@ -2170,7 +2167,7 @@ def list_country_material_finance(
         session,
         brand=normalized_brand,
         allowed_brands=allowed_brands,
-        limit=limit,
+        limit=None,  # Filter and group first: an SKU cutoff can split or hide a requested template.
     )
     filtered_skus: list[MaterialSkuMaster] = []
     for sku in skus:
@@ -2255,8 +2252,31 @@ def list_country_material_finance(
                 item[1][0].version or "",
                 item[0],
             ),
-        )
+        )[:None if requested_codes else limit]
     ]
+
+
+def list_country_material_finance_history(
+    session: Session, country: str, material_code: str, limit: int,
+) -> list[dict]:
+    history = CountryMaterialFinanceHistory
+    rows = session.scalars(
+        select(history).where(history.country_code == country, history.material_code == material_code)
+        .order_by(history.changed_at_utc.desc(), history.finance_history_id.desc()).limit(limit)
+    )
+    return [{
+        "historyId": str(row.finance_history_id),
+        "financeId": str(row.country_material_finance_id) if row.country_material_finance_id else None,
+        "countryCode": row.country_code,
+        "materialCode": row.material_code,
+        "oldValues": row.old_values_json,
+        "newValues": row.new_values_json,
+        "changedFields": row.changed_fields_json,
+        "sourceMode": row.source_mode,
+        "sourcePayload": row.source_payload_json,
+        "changedBy": row.changed_by,
+        "changedAtUtc": row.changed_at_utc.isoformat(),
+    } for row in rows]
 
 
 def upsert_country_material_finance(
@@ -2296,8 +2316,9 @@ def upsert_country_material_finance(
             CountryMaterialFinance.country_code == country,
             CountryMaterialFinance.material_code == material,
             CountryMaterialFinance.is_active == True,
-        )
+        ).with_for_update().execution_options(populate_existing=True)
     ).scalar_one_or_none()
+    old_values = _finance_values(finance) if finance else None
     if finance is None:
         finance = CountryMaterialFinance(
             country_code=country,
@@ -2308,22 +2329,7 @@ def upsert_country_material_finance(
         )
         session.add(finance)
 
-    numeric_fields = {
-        "fob_eur": "fob_eur",
-        "retail_price_eur": "retail_price_eur",
-        "wholesale_price_eur": "wholesale_price_eur",
-        "dealer_price_eur": "dealer_price_eur",
-        "cost_eur": "cost_eur",
-        "margin_eur": "margin_eur",
-        "margin_rate": "margin_rate",
-        "vehicle_margin_eur": "vehicle_margin_eur",
-        "vehicle_margin_rate": "vehicle_margin_rate",
-        "vehicle_profit_eur": "vehicle_profit_eur",
-        "vehicle_profit_rate": "vehicle_profit_rate",
-        "fob_delta_eur": "fob_delta_eur",
-        "margin_delta_eur": "margin_delta_eur",
-    }
-    for field_name in numeric_fields:
+    for field_name in FINANCE_NUMERIC_FIELDS:
         if field_name in values:
             setattr(finance, field_name, values[field_name])
     if "memo" in values:
@@ -2334,6 +2340,17 @@ def upsert_country_material_finance(
     finance.updated_by = updated_by
     finance.updated_at_utc = datetime.now(timezone.utc)
     session.flush()
+    session.refresh(finance)  # Compare stored precision, not the unrounded input.
+    new_values = _finance_values(finance)
+    changed = [key for key, value in new_values.items() if (old_values or {}).get(key) != value]
+    if changed:
+        session.add(CountryMaterialFinanceHistory(
+            country_material_finance_id=finance.country_material_finance_id,
+            country_code=country, material_code=material,
+            old_values_json=old_values, new_values_json=new_values, changed_fields_json=changed,
+            source_mode=finance.source_mode, source_payload_json=finance.source_payload_json,
+            changed_by=updated_by, changed_at_utc=finance.updated_at_utc,
+        ))
 
     if "**" in material:
         concrete_codes = [item.material_code for item in template_skus if item.material_code]

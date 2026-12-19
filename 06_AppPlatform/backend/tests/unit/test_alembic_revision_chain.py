@@ -68,7 +68,23 @@ def test_alembic_revision_chain_has_single_head() -> None:
             _revision_values(_literal_assignment(module, "down_revision"))
         )
 
-    assert sorted(revisions - parent_revisions) == ["20261219_0064"]
+    assert sorted(revisions - parent_revisions) == ["20261219_0065"]
+
+
+def test_vehicle_logistics_migration_only_adds_nullable_fields() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "pi_logistics_0065", VERSIONS_DIR / "20261219_0065_pi_vehicle_logistics.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    output = StringIO()
+    module.op = Operations(MigrationContext.configure(dialect_name="postgresql", opts={"as_sql": True, "output_buffer": output}))
+    module.upgrade()
+    statements = [line.strip() for line in output.getvalue().splitlines() if line.strip()]
+    assert sorted(statements) == [
+        f"ALTER TABLE ordering.pi_vehicle_unit ADD COLUMN {name} TEXT;"
+        for name in ("customs_status", "logistics_no", "physical_country_code")
+    ]
 
 
 def test_material_asset_trash_migration_only_adds_nullable_metadata_and_renditions() -> None:

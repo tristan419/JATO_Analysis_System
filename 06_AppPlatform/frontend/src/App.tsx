@@ -52,6 +52,7 @@ const NotFoundPage = lazy(() => import("./pages/NotFoundPage").then(m => ({ defa
 const SpecificationPage = lazy(() => import("./pages/SpecificationPage").then(m => ({ default: m.SpecificationPage })));
 const EngineeringConfigPage = lazy(() => import("./pages/EngineeringConfigPage").then(m => ({ default: m.EngineeringConfigPage })));
 const MarketOverviewPage = lazy(() => import("./pages/MarketOverviewPage").then(m => ({ default: m.MarketOverviewPage })));
+const SwissRegionsPage = lazy(() => import("./pages/SwissRegionsPage"));
 const MarketSegmentsPage = lazy(() => import("./pages/MarketSegmentsPage").then(m => ({ default: m.MarketSegmentsPage })));
 const MarketBrandRankingPage = lazy(() => import("./pages/MarketBrandRankingPage").then(m => ({ default: m.MarketBrandRankingPage })));
 const MarketModelRankingPage = lazy(() => import("./pages/MarketModelRankingPage").then(m => ({ default: m.MarketModelRankingPage })));
@@ -265,6 +266,7 @@ const router = createBrowserRouter([
     { index: true, element: withSharedFilterScope(withDashboardLoader(<DashboardPage />)) },
     { path: "dashboard", element: withSharedFilterScope(withDashboardLoader(<DashboardPage />)) },
     { path: "market/overview", element: withPageLoader(<MarketOverviewPage />) },
+    { path: "market/swiss-regions", element: withPageLoader(<SwissRegionsPage />) },
     { path: "market/segments", element: withPageLoader(<MarketSegmentsPage />) },
     { path: "market/ranking/brand", element: withPageLoader(<MarketBrandRankingPage />) },
     { path: "market/ranking/model", element: withPageLoader(<MarketModelRankingPage />) },

@@ -84,6 +84,7 @@ def vehicle_db():
         models.PiVehicleUnit,
         models.VehicleCustomColumn,
         models.CountryMaterialFinance,
+        models.CountryMaterialFinanceHistory,
     ):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
@@ -1564,6 +1565,67 @@ def test_search_multiple_shipment_batches_and_ship_names_obeys_country_access(ve
     assert vehicle_service.search_vehicle_allocation(vehicle_db, "Ocean Blue")["matched"] == 1
 
 
+def test_logistics_numbers_search_across_vins_but_not_markets_or_brands(vehicle_db):
+    pi, cars = _vin_fill_pi(vehicle_db, quantity=5, country="HR")
+    _, (foreign,) = _vin_fill_pi(vehicle_db, quantity=1, country="CH")
+    vehicle_repo.get_header_by_code(vehicle_db, pi).shipment_batch_code = "BATCH-1"
+    for car, number in zip(cars, ["LG-12", "LG-123", "LG-12", "00123", "LVTDB21B9RD123456"]):
+        car.logistics_no = number
+    foreign.logistics_no = "LG-12"
+    cars[1].vin = "LVTDB21B9RD123457"
+    vehicle_db.flush()
+    result = vehicle_service.search_vehicle_allocation(vehicle_db, "lg-12,00123", allowed_countries={"HR"})
+    assert result["matched"] == 3
+    assert {v["logisticsNo"] for v in result["vehicles"]} == {"LG-12", "00123"}
+    assert all(v["shipmentBatchCode"] == "BATCH-1" and v["shipName"] is None for v in result["vehicles"])
+    mixed = vehicle_service.search_vehicle_allocation(vehicle_db, "LG-12", vins=[cars[1].vin, cars[4].logistics_no],
+                                                       allowed_countries={"HR"})
+    assert mixed["matched"] == 4 and not mixed["missingVins"]
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, "LG-12", allowed_brands={"JAECOO"})["matched"] == 0
+
+
+def test_pasted_logistics_numbers_keep_every_matching_pi_and_ignore_unknowns(vehicle_db):
+    for i in range(10):
+        _, (car,) = _vin_fill_pi(vehicle_db, quantity=1)
+        car.logistics_no = "LG-1" if i < 9 else "LG-2"
+    vehicle_db.flush()
+    result = vehicle_service.search_vehicle_allocation(vehicle_db, "LG-1，NOT-FOUND\nLG-2，LG-1")
+    assert result["matched"] == len(result["vehicles"]) == result["total"] == len(result["items"]) == 10
+    assert result["missingLogisticsNos"] == ["NOT-FOUND"]
+    assert {v["carCode"] for v in result["vehicles"]} == {code for pi in result["items"] for code in pi["carCodes"]}
+    batch = "\n".join(f"LG-{i}" for i in range(65))
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, batch)["matched"] == 10
+    with pytest.raises(HTTPException, match="64"):
+        vehicle_service.search_vehicle_allocation(vehicle_db, "search " * 65)
+
+
+def test_customs_and_physical_country_never_change_ownership_or_follow_eta(vehicle_db):
+    pi, cars = _vin_fill_pi(vehicle_db, quantity=2, country="HR")
+    first, second = cars
+    updated = vehicle_service.update_vehicle_unit(vehicle_db, first.car_code, {
+        "rowVersion": first.row_version, "logisticsNo": "LG-5", "logisticsStatus": "arrived_at_port",
+        "eta": "2020-01-01", "physicalCountryCode": "ch", "countryCode": "CH",
+    }, "tester")
+    assert updated["customsStatus"] is None and updated["physicalCountryCode"] == "CH"
+    assert updated["countryCode"] == "HR" and updated["piCode"] == pi
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, "CH")["matched"] == 0
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, "location:CH", allowed_countries={"HR"})["matched"] == 1
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, "location:ch", allowed_countries={"CH"})["matched"] == 0
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, "LG-5", allowed_countries={"CH"})["matched"] == 0
+    payload = {"carCodes": [v.car_code for v in cars], "rowVersions": {v.car_code: v.row_version for v in cars},
+               "fields": {"physicalCountryCode": "CH", "customsStatus": "ready", "logisticsNo": "LG-5"}}
+    with pytest.raises(HTTPException) as denied:
+        bulk_update_vehicle_units(vehicle_db, payload, "other", allowed_countries={"CH"})
+    assert denied.value.status_code == 403 and second.logistics_no is None
+    bulk_update_vehicle_units(vehicle_db, payload, "tester", allowed_countries={"HR"})
+    assert all((v.country_code, v.physical_country_code, v.customs_status, v.logistics_no) == ("HR", "CH", "ready", "LG-5") for v in cars)
+    for changes in ({"customsStatus": "arrived_at_port"}, {"physicalCountryCode": "CHE"}):
+        with pytest.raises(HTTPException):
+            vehicle_service.update_vehicle_unit(vehicle_db, first.car_code, {"rowVersion": first.row_version, **changes}, "tester")
+    vehicle_service.update_vehicle_unit(vehicle_db, first.car_code, {"rowVersion": first.row_version, "customsStatus": "cleared"}, "tester")
+    assert first.customs_status == "cleared" and first.logistics_status == "arrived_at_port"
+
+
 def test_search_combines_terms_on_one_vehicle_and_normalizes_months(vehicle_db):
     pi, cars = _vin_fill_pi(vehicle_db, quantity=2)
     cars[0].model_name, cars[0].powertrain, cars[0].exterior_color_code = "JAECOO5", "BEV", "BW"
@@ -2218,6 +2280,25 @@ def test_vin_fill_parser_rejects_material_group_header(tmp_path):
 def _shipping_row(**overrides):
     return {**_vin_rows("BOM-A", 1)[0], "sourceSheet": "Vessels", "sheetRow": 7, "ship_name": "Wave",
             "etd": "2026-10-02", "eta": "2026-11-05", **overrides}
+
+
+def test_plain_vin_import_can_fill_but_not_replace_a_logistics_number(vehicle_db):
+    pi, (car,) = _vin_fill_pi(vehicle_db, quantity=1)
+    row = _shipping_row(sourceSheet=None, logistics_no="000123", customs_status="cleared", physical_country_code="HR")
+    car.vin = row["vin"]
+    vehicle_db.commit()
+    preview = vehicle_service.preview_vehicle_import(vehicle_db, [row], pi_code=pi)
+    item, = preview["previewRows"]
+    assert item["action"] == "update" and item["logisticsNo"] == "000123" and car.logistics_no is None
+    vehicle_service.apply_vehicle_import(vehicle_db, [row], "tester", vin_preview=preview)
+    assert car.logistics_no == "000123" and car.ship_name is car.customs_status is car.physical_country_code is None
+    for number in ("000123", None, "other"):
+        row["logistics_no"] = number
+        preview = vehicle_service.preview_vehicle_import(vehicle_db, [row], pi_code=pi)
+        item, = preview["previewRows"]
+        assert item["action"] == "skip" and bool(item["warnings"]) == (number == "other")
+        vehicle_service.apply_vehicle_import(vehicle_db, [row], "tester", vin_preview=preview)
+    assert car.logistics_no == "000123"
 
 
 def test_shipping_fills_only_blanks_and_repeat_is_noop(vehicle_db):

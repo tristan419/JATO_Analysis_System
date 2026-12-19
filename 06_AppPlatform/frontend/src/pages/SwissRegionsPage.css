@@ -1,0 +1,39 @@
+.swiss-page { font-size: 14px; }
+.swiss-page .header-card, .swiss-controls, .swiss-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.swiss-controls { gap: 6px; }
+.swiss-controls select { padding: 8px; font: inherit; border: 1px solid var(--c-border-soft); }
+.swiss-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; }
+.swiss-map { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+.swiss-data { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; color: var(--c-text-secondary); }
+.swiss-data strong { display: block; font-size: clamp(20px, 2vw, 30px); color: var(--c-text); }
+.swiss-map svg { display: block; width: 100%; max-height: 58vh; }
+.swiss-map path { cursor: pointer; stroke: white; stroke-width: 1.3; }
+.swiss-map path:hover, .swiss-map path.active { stroke: #111; stroke-width: 3; }
+.swiss-map circle { fill: #dd3223; stroke: white; stroke-width: 1.6; }
+.swiss-legend, .swiss-page > p, .swiss-tools label { color: var(--c-text-secondary); font-size: 13px; }
+.swiss-legend a { margin-left: auto; color: inherit; }
+.swiss-legend i { display: inline-block; width: 86px; height: 10px; background: linear-gradient(90deg, hsl(213 68% 94%), hsl(213 68% 31%)); }
+.swiss-list { display: flex; flex-direction: column; gap: 10px; }
+.swiss-list h2 { font-size: 16px; }
+.swiss-list > div { flex: 1 1 0; overflow: auto; min-height: 260px; }
+.swiss-list button {
+  display: grid; grid-template-columns: 32px 1fr auto; width: 100%; padding: 10px 6px;
+  font: inherit; text-align: left; background: transparent; border: 0;
+  border-bottom: 1px solid var(--c-border-light); cursor: pointer; color: inherit;
+}
+.swiss-list button:hover, .swiss-list button[aria-pressed="true"] { background: var(--c-primary-light); }
+.swiss-list b { color: var(--c-primary); }
+.swiss-tools summary { cursor: pointer; font-weight: 600; }
+.swiss-tools label { display: grid; gap: 8px; margin: 12px 0; }
+.swiss-tools textarea { width: 100%; padding: 10px; resize: vertical; }
+.swiss-tools [role="alert"] { color: var(--c-danger); }
+@media (max-width: 1000px) {
+  .swiss-grid { grid-template-columns: minmax(0, 1fr); }
+  .swiss-list > div { flex-basis: 320px; }
+}
+@media (max-width: 640px) {
+  .swiss-data { grid-template-columns: repeat(2, 1fr); }
+  .swiss-page .header-card h1 { font-size: 24px; }
+  .swiss-controls .btn { padding-inline: 8px; }
+  .swiss-legend a { margin-left: 0; }
+}

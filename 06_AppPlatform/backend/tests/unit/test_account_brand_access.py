@@ -1,12 +1,15 @@
 """Country × saved-brand permissions, using the existing ordering DB fixture."""
 from contextlib import contextmanager
 import importlib.util
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import openpyxl
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.api.routes import auth, order_genius as ordering, order_genius_vehicle_allocation as allocation
@@ -333,6 +336,127 @@ def test_editor_cbu_list_detail_and_save_stay_within_country_and_brand(vehicle_d
     stored.brands = []
     vehicle_db.commit()
     assert rows() == []
+
+
+def test_cbu_options_and_preview_share_template_scope_without_writes(vehicle_db):
+    _, editor = account(vehicle_db, "editor", "editor")
+    _colour_sku(vehicle_db, "TESTBX001")
+    _colour_sku(vehicle_db, "ALTWH002", bom_template="ALT**002", model_name="Second", version="Base")
+    _colour_sku(vehicle_db, "OTHERBX003", bom_template="OTHER**003", brand="JAECOO")
+    _colour_sku(vehicle_db, "MIXBX004", bom_template="MIX**004")
+    _colour_sku(vehicle_db, "MIXWH004", bom_template="MIX**004", brand="JAECOO")
+    vehicle_db.commit()
+    options = ordering.get_country_material_finance_options(
+        "ch", "OMODA", "Test model", None, None, vehicle_db, editor,
+    )
+    assert options["brands"] == ["OMODA"] and options["models"] == ["Second", "Test model"]
+    assert options["versions"] == ["Premium"] and options["materialCodes"] == ["TEST**001"]
+    data = "Material Code\tCost\nTEST**001\t100\nOTHER**003\t200\nMIX**004\t300\nUNKNOWN**005\t400"
+    preview = ordering.preview_country_material_finance_import("ch", None, data, vehicle_db, editor)
+    first, *hidden = preview["rows"]
+    assert first["update"]["costEur"] == 100 and first["update"]["countryCode"] == "CH"
+    assert all(row["error"] and row["update"] is None for row in hidden)
+    for table in (models.CountryMaterialFinance, models.CountryMaterialFinanceHistory, models.CountrySkuFobResolved):
+        assert vehicle_db.query(table).count() == 0
+    for operation in (
+        lambda: ordering.get_country_material_finance_options("SE", None, None, None, None, vehicle_db, editor),
+        lambda: ordering.list_country_material_finance_history("SE", "TEST**001", 80, vehicle_db, editor),
+        lambda: ordering.preview_country_material_finance_import("SE", None, data, vehicle_db, editor),
+    ):
+        with pytest.raises(HTTPException) as denied:
+            operation()
+        assert denied.value.status_code == 403
+    for code in ("OTHER**003", "MIX**004"):
+        with pytest.raises(HTTPException) as hidden:
+            ordering.list_country_material_finance_history("CH", code, 80, vehicle_db, editor)
+        assert hidden.value.status_code == 404
+
+
+def test_cbu_template_selection_is_not_cut_off_by_the_first_thousand_skus(vehicle_db):
+    _, editor = account(vehicle_db, "editor", "editor")
+    for index in range(1000):
+        _colour_sku(vehicle_db, f"A{index:04}", bom_template="EARLY**001")
+    _colour_sku(vehicle_db, "ZZZBX002", bom_template="ZZZ**002", model_name="Late model")
+    vehicle_db.commit()
+    options = ordering.get_country_material_finance_options("CH", None, None, None, None, vehicle_db, editor)
+    assert options["materialCodes"] == ["EARLY**001", "ZZZ**002"]
+    assert ordering.list_country_material_finance_history("CH", "ZZZ**002", 80, vehicle_db, editor)["items"] == []
+    data = "Material Code\tCost\nZZZ**002\t200"
+    row = ordering.preview_country_material_finance_import("CH", None, data, vehicle_db, editor)["rows"][0]
+    assert row["error"] == "" and row["update"]["costEur"] == 200
+
+
+def test_cbu_history_records_only_real_changes_in_the_save_transaction(vehicle_db):
+    _, editor = account(vehicle_db, "editor", "editor", countries=["SE"])
+    _colour_sku(vehicle_db, "TESTBX001")
+    vehicle_db.commit()
+
+    def save(country, cost):
+        return ordering.patch_material_sku_country_finance(
+            "TEST**001", {"countryCode": country, "costEur": cost, "sourceMode": "uploaded"}, vehicle_db, editor,
+        )
+
+    def history(limit=80):
+        return ordering.list_country_material_finance_history("ch", "TEST**001", limit, vehicle_db, editor)["items"]
+
+    assert history() == []
+    saved = save("CH", 100.45)
+    save("CH", 100.451)
+    save("CH", None)
+    save("SE", 250)
+    recent, initial = history()
+    assert initial["financeId"] == saved["financeId"] and initial["oldValues"] is None
+    assert initial["newValues"]["costEur"] == 100.45
+    assert recent["changedFields"] == ["costEur"] and recent["oldValues"]["costEur"] == 100.45
+    assert recent["newValues"]["costEur"] is None and recent["sourceMode"] == "uploaded"
+    assert recent["changedBy"] == editor.name and history(1) == [recent]
+    materials.upsert_country_material_finance(vehicle_db, "CH", "TEST**001", {"cost_eur": 99})
+    vehicle_db.flush()
+    assert len(history()) == 3
+    vehicle_db.rollback()
+    assert history() == [recent, initial]
+    ordering.patch_material_sku_country_finance("TESTBX001", {"countryCode": "CH", "memo": "SKU"}, vehicle_db, editor)
+    sku_history = ordering.list_country_material_finance_history("CH", "testbx001", 80, vehicle_db, editor)["items"]
+    assert sku_history[0]["newValues"]["memo"] == "SKU" and history() == [recent, initial]
+
+
+def test_cbu_http_routes_require_editor_and_accept_form_uploads(monkeypatch):
+    app = FastAPI()
+    app.include_router(ordering.router)
+    app.dependency_overrides[db_session.get_db_session] = lambda: None
+    app.dependency_overrides[security.get_current_user] = lambda: UserContext(role="order_filler", name="filler")
+    client = TestClient(app)
+    path = "/order-genius/country-material-finance"
+    assert client.get(f"{path}/options?country=CH").status_code == 403
+    assert client.get(f"{path}/history?country=CH&material_code=TEST**001").status_code == 403
+    assert client.post(f"{path}/import-preview", data={"country": "CH", "text": "x"}).status_code == 403
+    app.dependency_overrides[security.get_current_user] = lambda: UserContext(role="admin", name="admin")
+    monkeypatch.setattr(materials, "list_country_material_finance", lambda *a, **kw: [{"materialCode": "TEST**001"}])
+    preview = f"{path}/import-preview"
+    response = client.post(preview, data={"country": "CH"}, files={
+        "file": ("cbu.csv", b'Material Code,Cost\nTEST**001,"1,250"', "text/csv"),
+    })
+    assert response.status_code == 200 and response.json()["rows"][0]["update"]["costEur"] == 1250
+    book = openpyxl.Workbook()
+    book.active.append(["Material Code", "Margin %"])
+    book.active.append(["TEST**001", 0.125])
+    content = BytesIO()
+    book.save(content)
+    result = client.post(preview, data={"country": "CH"}, files={"file": ("test.xlsx", content.getvalue())})
+    assert result.json()["rows"][0]["update"]["vehicleMarginRate"] == 0.125
+    book.active.cell(row=10001, column=65, value="outside")
+    content = BytesIO()
+    book.save(content)
+    result = client.post(preview, data={"country": "CH"}, files={"file": ("large.xlsx", content.getvalue())})
+    assert result.json()["rows"] == [] and "10,000 rows" in result.json()["warnings"][0]
+    assert client.post(preview, data={"country": "CH"}).status_code == 400
+    assert client.post(preview, data={"country": "CH"}, files={"file": ("bad.xlsx", b"bad")}).status_code == 400
+    assert client.get(f"{path}/history?country=CH&material_code=TEST**001&limit=0").status_code == 422
+    assert client.get(f"{path}/history?country=CH&material_code=%20").status_code == 400
+    monkeypatch.setattr(ordering.finance_import, "_parse_country_material_finance_image_with_gemini",
+                        lambda *a, **kw: pytest.fail("Finance uploads must stay local"))
+    result = client.post(preview, data={"country": "CH"}, files={"file": ("bad.png", b"bad", "image/png")})
+    assert result.status_code == 200 and result.json()["warnings"][0].startswith("Local OCR")
 
 
 def test_editor_cbu_mixed_brand_template_rejected_before_finance_or_fob_write(vehicle_db):

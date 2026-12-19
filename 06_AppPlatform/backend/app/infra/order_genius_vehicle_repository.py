@@ -5,11 +5,12 @@ from __future__ import annotations
 from datetime import date
 import re
 
+from fastapi import HTTPException
 from sqlalchemy import Integer, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import PiOrderHeader, PiOrderLine, PiOrderLineAllocation, PiVehicleUnit
-from app.infra.business_search import search_expression, facet_words
+from app.infra.business_search import compact, search_expression, facet_words
 
 
 def next_pi_sequence(session: Session, country_code: str, order_month: str) -> int:
@@ -216,7 +217,8 @@ def search_allocation_preview(session: Session, keyword: str, *, vins: list[str]
     fields = [vehicle.pi_code, vehicle.pi_line_code, vehicle.car_code, vehicle.vin, vehicle.engine_id, vehicle.material_code, vehicle.bom,
               vehicle.brand, vehicle.model_name, vehicle.version, vehicle.powertrain, vehicle.exterior_color_name,
               vehicle.exterior_color_code, vehicle.interior_color_name, vehicle.country_code, vehicle.ship_name,
-              vehicle.dealer_code, vehicle.dealer_name, vehicle.customer_ref, vehicle.remark,
+              vehicle.dealer_code, vehicle.dealer_name, vehicle.customer_ref, vehicle.remark, vehicle.logistics_no,
+              vehicle.physical_country_code, vehicle.customs_status,
               vehicle.allocation_status, vehicle.logistics_status, PiOrderHeader.order_month,
               PiOrderHeader.official_pi_no, PiOrderHeader.shipment_batch_code, PiOrderHeader.ship_name]
     fields.extend(case(status_labels, value=column, else_=column)
@@ -224,34 +226,42 @@ def search_allocation_preview(session: Session, keyword: str, *, vins: list[str]
     base = select(vehicle).join(PiOrderHeader, vehicle.pi_id == PiOrderHeader.pi_id).where(*permitted)
     facet_columns = [vehicle.country_code, PiOrderHeader.order_month, vehicle.brand, vehicle.powertrain,
                      vehicle.model_name, vehicle.version, vehicle.material_code, vehicle.exterior_color_code,
-                     PiOrderHeader.shipment_batch_code]
-    vocabulary = session.execute(base.with_only_columns(*facet_columns).distinct()).all() if vins is None else []
+                     PiOrderHeader.shipment_batch_code, vehicle.logistics_no]
+    location = re.fullmatch(r"location:\s*([A-Z]{2})", keyword, re.IGNORECASE)
+    vocabulary = session.execute(base.with_only_columns(*facet_columns).distinct()).all() if vins is None and not location else []
     facets = [([column], facet_words(row[i] for row in vocabulary)) for i, column in enumerate(facet_columns)]
     from app.services.country_service import COUNTRY_ALIAS_GROUPS
     facets[0][1].update(alias.upper() for values in COUNTRY_ALIAS_GROUPS.values() for alias in values if len(alias) == 2 and alias.isascii())
-    if vins is None:
+    if vins is None and not location:
         facets[0][1].update(session.scalars(select(PiOrderHeader.country_code).distinct()).all())
     facets[3][1].update({"EV", "SHS"})
     terms = [term.upper() for term in re.split(r"[\s,，;；]+", keyword) if term]
-    facets[6][1].update(term for term in terms if term not in facets[8][1] and (
+    numbers = {row[-1].upper() for row in vocabulary if row[-1]}
+    # Unknown or inaccessible numbers in a paste cannot erase the authorized matches.
+    number_list = vins is not None or bool(numbers.intersection(terms) and not any(
+        term not in numbers and any(compact(term) in words for _, words in facets[:-1]) for term in terms))
+    facets[6][1].update(term for term in terms if compact(term) not in facets[8][1] and compact(term) not in facets[9][1] and (
         re.fullmatch(r"\d{2,5}", term) or re.fullmatch(r"T\d[A-Z0-9]+", term)))
     # Country/month/powertrain are exact business facets, never substring guesses.
-    expression = search_expression(keyword, fields, facets)
-    if vins is not None:
-        match = func.upper(vehicle.vin).in_(vins)
-    elif expression is not None:
-        match = expression
+    if number_list:
+        # A logistics number can itself look like a VIN; a paste can contain both.
+        identifiers = [*(vins or []), *terms]
+        match = or_(func.upper(vehicle.vin).in_(identifiers), func.upper(vehicle.logistics_no).in_(identifiers))
+    elif location:
+        match = vehicle.physical_country_code == location.group(1).upper()
     else:
-        match = vehicle.car_code.is_(None)
+        if len(terms) > 64:
+            raise HTTPException(400, "Use at most 64 search terms / 组合搜索最多64个词")
+        expression = search_expression(keyword, fields, facets)
+        match = expression if expression is not None else vehicle.car_code.is_(None)
     matched = base.where(match)
     grouped = matched.with_only_columns(vehicle.pi_code, func.count().label("matched")).group_by(vehicle.pi_code).subquery()
     total = session.scalar(select(func.count()).select_from(grouped)) or 0
     matched_total = session.scalar(select(func.count()).select_from(matched.subquery())) or 0
     if matched_total > 10000:
-        from fastapi import HTTPException
         raise HTTPException(400, "More than 10,000 matches; add a country, month or model / 超过10000台，请增加国家、月份或车型")
-    # A VIN batch selects vehicles, not a page of PI candidates.
-    if vins is not None:
+    # Identifier batches select vehicles, not a page of PI candidates.
+    if number_list:
         page, page_size = 1, max(1, total)
     headers = session.execute(select(PiOrderHeader, grouped.c.matched).join(
         grouped, PiOrderHeader.pi_code == grouped.c.pi_code).order_by(PiOrderHeader.order_month.desc(), PiOrderHeader.pi_code)
@@ -268,8 +278,9 @@ def search_allocation_preview(session: Session, keyword: str, *, vins: list[str]
                       "powertrains": sorted({row.powertrain for row in scope if row.powertrain}),
                       "matched": count, "vehicleTotal": len(scope),
                       "carCodes": [row.car_code for row in matches if row.pi_code == header.pi_code]})
-    found = set(session.scalars(matched.with_only_columns(func.upper(vehicle.vin))).all()) if vins is not None else set()
+    found = {value.upper() for row in matches for value in (row.vin, row.logistics_no) if value} if number_list else set()
     return {"items": items, "total": total, "matched": matched_total, "page": page, "pageSize": page_size,
+            "missingLogisticsNos": [term for term in dict.fromkeys(terms) if term not in found] if number_list else [],
             "missingVins": [vin for vin in vins or [] if vin not in found], "vehicles": matches}
 
 
@@ -464,6 +475,7 @@ def list_vehicles(
             PiVehicleUnit.powertrain.ilike(pattern),
             PiVehicleUnit.country_code.ilike(pattern),
             PiVehicleUnit.ship_name.ilike(pattern),
+            PiVehicleUnit.logistics_no.ilike(pattern),
             PiVehicleUnit.dealer_code.ilike(pattern),
             PiVehicleUnit.dealer_name.ilike(pattern),
             PiVehicleUnit.customer_ref.ilike(pattern),

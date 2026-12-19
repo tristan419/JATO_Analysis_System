@@ -52,10 +52,25 @@ def test_logistics_tracks_source_and_skips_hidden_or_unrelated_sheets(tmp_path):
     assert [r["ship_name"] for r in rows] == ["Ocean Blue", "Ocean Blue", "Pacific"]
     assert all((r["etd"], r["eta"]) == ("2026-12-01", "2027-01-02") for r in rows)
     for row in rows:
-        assert not {"logisticsWarning", "pi_code", "country_code", "car_code", "logistics_status"} & row.keys()
+        assert not {"logisticsWarning", "pi_code", "country_code", "car_code", "logistics_status", "logistics_no"} & row.keys()
     assert parse_vehicle_vin_list_xlsx(path) == ["VIN-1", "VIN-4"]
     with pytest.raises(ValueError, match="Missing PI"):
         parse_vehicle_allocation_xlsx(path)
+
+
+@pytest.mark.parametrize("label", ["Logistics No", "Logistics No.", "Logistics Number", "物流号", "物流单号"])
+def test_detail_uses_only_explicit_logistics_number_headers(tmp_path, label):
+    book = _plan()
+    detail = _detail(book, "2611-Ocean Blue", "vin-1")
+    detail.append([2, "SKU-A", "vin-2", ETD, ETA])
+    for col, name in enumerate([label, "SAL", "商检号", "NO"], 7):
+        detail.cell(1, col, name)
+        detail.cell(2, col, "00123" if name == label else "NOT-LOGISTICS")
+    path = tmp_path / "numbers.xlsx"
+    book.save(path)
+    first, second = parse_vehicle_allocation_xlsx(path, vin_fill=True)
+    assert first["logistics_no"] == "00123" and second["logistics_no"] is None
+    assert first["ship_name"] == "Ocean Blue" and first["eta"] == ETA.isoformat()
 
 
 @pytest.mark.parametrize(("eta", "reason"), [

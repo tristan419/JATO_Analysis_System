@@ -642,7 +642,8 @@ def bulk_update_vehicle_units(session: Session, payload: dict[str, Any], usernam
     field_payload = _bulk_field_payload(payload.get("fields"))
     vin_list = _bulk_vin_list(payload.get("vinList") or payload.get("vins"))
     if not pi_code and (vin_list or not isinstance(payload.get("fields"), dict)
-            or set(payload["fields"]) - {"shipName", "logisticsStatus", "etd", "eta", "actualDepartureDate",
+            or set(payload["fields"]) - {"logisticsNo", "physicalCountryCode", "customsStatus",
+                                        "shipName", "logisticsStatus", "etd", "eta", "actualDepartureDate",
                                         "actualArrivalDate", "readyForPickupDate", "remark", "freightEur", "insuranceEur", "customValues"}):
         raise HTTPException(400, "Cross-PI edits support logistics and freight/insurance; use file preview for VIN/Engine ID / 跨PI仅物流及运保费；VIN和发动机序号请逐行预览")
     if not field_payload and not vin_list:
@@ -687,11 +688,10 @@ def search_vehicle_allocation(session: Session, keyword: str, *, vins: list[str]
                               allowed_countries: set[str] | None = None, allowed_brands: set[str] | None = None,
                               page: int = 1, page_size: int = 8) -> dict:
     vins = [vin.strip().upper() for vin in vins] if vins is not None else None
-    if len(keyword) > 20000 or (vins is not None and (len(vins) > 1000 or
-            any(not re.fullmatch(r"[A-HJ-NPR-Z0-9]{17}", vin) for vin in vins))):
-        raise HTTPException(400, "Use at most 1,000 complete VINs / 最多1000个完整VIN")
-    if vins is None and len(re.findall(r"[^\s,;，；]+", keyword)) > 64:
-        raise HTTPException(400, "Use at most 64 search terms / 组合搜索最多64个词")
+    terms = re.findall(r"[^\s,;，；]+", keyword)
+    if (len(keyword) > 20000 or len(vins or []) + len(terms) > 1000
+            or any(not VIN_CODE_RE.fullmatch(vin) for vin in vins or [])):
+        raise HTTPException(400, "Use at most 1,000 VINs or logistics numbers / 最多1000个VIN或物流号")
     flow = get_vehicle_status_flow_config(None, None)
     labels = {step["key"]: f'{step["key"]} {step["labelEn"]} {step.get("labelZh", "")}'
               for step in [*flow["allocation"], *flow["logistics"]]}
@@ -746,6 +746,7 @@ def preview_vehicle_import(
                 new_lines.add(line_code)
         else:
             updated_units += 1
+        logistics_no = _missing_logistics_no(row, vehicle, row_warnings)
         warnings.extend(f"Row {row.get('sourceRow')}: {msg}" for msg in row_warnings)
         errors.extend(f"Row {row.get('sourceRow')}: {msg}" for msg in row_errors)
         preview_rows.append({
@@ -754,6 +755,7 @@ def preview_vehicle_import(
             "piCode": _clean(row.get("pi_code")),
             "carCode": car_code,
             "vin": vin,
+            "logisticsNo": logistics_no,
             "materialCode": _clean(row.get("material_code")),
             "warnings": row_warnings,
             "errors": row_errors,
@@ -796,12 +798,21 @@ def apply_vehicle_import(
             header = repo.get_header_by_code(session, vehicle.pi_code)
             if header:
                 _apply_header_import_updates(header, row, username)
-            _apply_vehicle_updates(session, vehicle, _import_row_to_update_payload(row), username)
+            _apply_vehicle_updates(session, vehicle, _import_row_to_update_payload(row, vehicle), username)
             updated += 1
         else:
             _create_vehicle_from_import_row(session, row, username)
             created += 1
     return {"createdUnits": created, "updatedUnits": updated, "warnings": preview["warnings"]}
+
+
+def _missing_logistics_no(row: dict, target: PiVehicleUnit | None, warnings: list[str]) -> str | None:
+    number = _clean(row.get("logistics_no"))
+    if number and target and target.logistics_no:
+        if number.casefold() != target.logistics_no.casefold():
+            warnings.append(f"Logistics No {number} differs; kept {target.logistics_no} / 物流号不符，保留原值")
+        return None
+    return number
 
 
 def _vin_logistics_updates(row: dict, target: PiVehicleUnit, warnings: list[str]) -> dict[str, str]:
@@ -904,13 +915,16 @@ def _preview_pi_vin_fill(
         warnings: list[str] = []
         logistics_input = None
         logistics = {}
+        number = None
+        if not remove_vins and target and not issues and (action != "replace" or allow_replacing):
+            number = _missing_logistics_no(row, target, warnings)
         if row.get("sourceSheet") and row.get("sheetRow") and not remove_vins:
             logistics_input = {key: row.get(key) for key in ("ship_name", "etd", "eta", "logisticsWarning")}
             if warning := _clean(row.get("logisticsWarning")):
                 warnings.append(warning)
             if target and not issues and (action != "replace" or allow_replacing):
                 logistics = _vin_logistics_updates(logistics_input, target, warnings)
-        if not remove_vins and action == "skip" and target and (logistics or (engine_id and engine_id != target.engine_id)):
+        if not remove_vins and action == "skip" and target and (number or logistics or (engine_id and engine_id != target.engine_id)):
             action = "update"
         if action == "replace" and not allow_replacing:
             issues.append("Replacement is off: enable and confirm old → new VIN / 替换未开启，请勾选并确认旧→新 VIN")
@@ -923,6 +937,7 @@ def _preview_pi_vin_fill(
             "sourceRow": row.get("sourceRow"), "action": action, "piCode": target.pi_code if target else None,
             "carCode": target.car_code if target else None, "vin": vin, "materialCode": material,
             "engineId": engine_id, "oldEngineId": target.engine_id if target else None,
+            "logisticsNo": number, "inputLogisticsNo": _clean(row.get("logistics_no")),
             "oldVin": target.vin if target else None, "rowVersion": target.row_version if target else None,
             "requestedCarCode": row["car_code"] or None, "inputOldVin": row["old_vin"] or None,
             "sourceSheet": row.get("sourceSheet"), "sheetRow": row.get("sheetRow"),
@@ -977,7 +992,7 @@ def _apply_pi_vin_fill(session: Session, preview: dict, username: str, allowed_c
                 if row["action"] != "skip":
                     fields = {"vin": None if row["action"] == "remove" else row["vin"]}
                     if row["action"] != "remove":
-                        fields.update({key: row[key] for key in ("engineId", "shipName", "etd", "eta") if row.get(key)})
+                        fields.update({key: row[key] for key in ("engineId", "logisticsNo", "shipName", "etd", "eta") if row.get(key)})
                     _apply_vehicle_updates(session, by_car[row["carCode"]], fields, username)
             session.flush()
     except IntegrityError as exc:
@@ -1139,6 +1154,9 @@ def vehicle_to_dict(
         "carCode": vehicle.car_code,
         "vin": vehicle.vin,
         "engineId": vehicle.engine_id,
+        "logisticsNo": vehicle.logistics_no,
+        "physicalCountryCode": vehicle.physical_country_code,
+        "customsStatus": vehicle.customs_status,
         "customValues": dict(vehicle.custom_values or {}),
         "fobEur": prices[key],
         "freightEur": _float(vehicle.freight_eur),
@@ -1707,9 +1725,20 @@ def _apply_vehicle_updates(session: Session, vehicle: PiVehicleUnit, payload: di
         existing = repo.get_vehicle_by_vin(session, vin)
         if existing and existing.vehicle_unit_id != vehicle.vehicle_unit_id:
             raise HTTPException(status_code=409, detail=f"VIN already assigned: {vin}")
+    country = _clean(payload.get("physicalCountryCode"))
+    if country and not re.fullmatch("[a-zA-Z]{2}", country):
+        raise HTTPException(400, "Use a two-letter physical country code / 所在国请填写两位国家代码")
+    if "customsStatus" in payload:
+        customs = _clean(payload["customsStatus"])
+        if customs and customs not in {"ready", "cleared"}:
+            raise HTTPException(400, "Invalid customs status / 清关状态无效")
+        vehicle.customs_status = customs
+    if "physicalCountryCode" in payload:
+        vehicle.physical_country_code = country.upper() if country else None
     string_fields = {
         "vin": "vin",
         "engine_id": "engineId",
+        "logistics_no": "logisticsNo",
         "dealer_code": "dealerCode",
         "dealer_name": "dealerName",
         "customer_ref": "customerRef",
@@ -1754,6 +1783,9 @@ def _bulk_field_payload(raw_fields: Any) -> dict[str, Any]:
         "actualDepartureDate",
         "actualArrivalDate",
         "readyForPickupDate",
+        "logisticsNo",
+        "physicalCountryCode",
+        "customsStatus",
         "shipName",
         "dealerCode",
         "dealerName",
@@ -1844,8 +1876,10 @@ def _line_code_for_import_row(session: Session, row: dict[str, Any]) -> str | No
     return build_pi_line_code(pi_code.upper(), next_seq)
 
 
-def _import_row_to_update_payload(row: dict[str, Any]) -> dict[str, Any]:
+def _import_row_to_update_payload(row: dict[str, Any], vehicle: PiVehicleUnit | None = None) -> dict[str, Any]:
+    number = _missing_logistics_no(row, vehicle, [])
     return {
+        **({"logisticsNo": number} if number else {}),
         **({"engineId": _clean(row["engine_id"])} if _clean(row.get("engine_id")) else {}),
         "vin": _clean(row.get("vin")),
         "productionDate": row.get("production_date"),

@@ -165,6 +165,7 @@ function vehicleCell(vehicle: PiVehicleUnit, key: VehicleColumnKey): ReactNode {
   if (key.startsWith("custom:")) return display(vehicle.customValues?.[key.slice(7)]);
   if (key === "freightEur" || key === "insuranceEur") return vehicle[key] == null ? "—" : vehicle[key].toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (key === "cocPdf") return "—";
+  if (key === "customsStatus") return vehicle.customsStatus === "ready" ? "Ready / 可清关" : vehicle.customsStatus === "cleared" ? "Cleared / 已清关" : "Unconfirmed / 未确认";
   if (key === "fobEur") return <span title={vehicle.fobEur == null ? "No confirmed market price snapshot; check PI details / 缺已确认的市场价格快照，请核对 PI 明细" : "Confirmed PI market price snapshot; not today's BOM price / 已确认的 PI 市场价格快照；不是当前 BOM 价格"}>{vehicle.fobEur == null ? "—" : vehicle.fobEur.toLocaleString("en-GB")}</span>;
   if (key === "config" || key === "materialCode") return <span className="va-product-text" style={{ color: ptColor(vehicle.powertrain) }}>{key === "config" ? `${display(vehicle.modelName)} / ${display(vehicle.version)}` : display(vehicle.materialCode)}</span>;
   if (key === "allocationStatus" || key === "logisticsStatus") {
@@ -550,6 +551,7 @@ export function OrderGeniusVehicleAllocationPage() {
       sourceRow: row.sourceRow, material_code: row.materialCode, vin: row.vin,
       ...(row.sourceSheet ? { sourceSheet: row.sourceSheet, sheetRow: row.sheetRow, ...row.logisticsInput } : {}),
       engine_id: row.engineId,
+      logistics_no: row.inputLogisticsNo,
       old_vin: row.inputOldVin, car_code: row.sourceRow === sourceRow ? carCode : row.requestedCarCode,
     }));
     setImportBusy(true); setImportError(null); setImportPreview(null);
@@ -890,8 +892,11 @@ export function OrderGeniusVehicleAllocationPage() {
         <VehicleAllocationSearch key={authorizationKey} busy={scopeBusy}
           selectedCount={selectedCarCodes.size} onPreview={(rows) => { setSearchResults(rows); setEditorTargets([]); setInspection(null); }}
           onApply={runSearch}
-          onAdd={(pis, cars, query, vins, replace) => readWorkspace([...new Set([...checkedPiCodes, ...pis])], cars,
-            (v) => vins !== null ? Boolean(v.vin && vins.includes(v.vin.toUpperCase())) : cars.includes(v.carCode), replace)} />
+          onAdd={(pis, cars, query, vins, replace) => {
+            const identifiers = new Set(query.toUpperCase().split(/[\s,;，；]+/));
+            return readWorkspace([...new Set([...checkedPiCodes, ...pis])], cars,
+              (v) => vins === null || Boolean(v.vin && identifiers.has(v.vin.toUpperCase()) || v.logisticsNo && identifiers.has(v.logisticsNo.toUpperCase())), replace);
+          }} />
       </div>
 
       {(error || notice) && (
@@ -961,7 +966,7 @@ export function OrderGeniusVehicleAllocationPage() {
                 <strong>BOM + VIN file import / 物料号与 VIN 文件导入</strong>
                 <p>{checkedPiCodes.length ? `${checkedPiCodes.length} PIs / 匹配所选授权PI，不受明细或页码限制；跨PI有歧义须指定CarCode。` : "Select PIs first / 请先选择目标PI范围"}</p>
                 <p>BOM / Material Code / 物料号 + VIN; use complete material codes, not groups. / 物料号列填完整颜色物料号，不用“物料号组”；纠错可加 Car Code 或 Old VIN。</p>
-                <p>Optional: Engine ID / 发动机序号。Logistics plans: Overview + one sheet per voyage. / 可直接上传汇总和分船明细。</p>
+                <p>Optional: Engine ID / 发动机序号、Logistics No / 物流号。Logistics plans: Overview + one sheet per voyage. / 可直接上传汇总和分船明细，NO 序号不作物流号。</p>
                 <label className="va-check"><input type="checkbox" checked={includeHidden} disabled={scopeBusy}
                   onChange={(event) => { setIncludeHidden(event.target.checked); setImportPreview(null); }} />Include hidden rows / 包含隐藏行（默认仅可见行；切换后重传）</label>
                 <label className="va-check"><input type="checkbox" checked={removeVins} disabled={scopeBusy || joint}

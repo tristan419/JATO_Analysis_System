@@ -199,7 +199,10 @@ describe("quantity save → PI readiness", () => {
     const fetch = vi.fn(async () => Response.json({ detail: status === 401 ? "Authentication required" : "Forbidden" }, { status }));
     vi.stubGlobal("fetch", fetch);
     const save = vi.spyOn(api, "updateQuantityCell");
-    fireEvent.click(screen.getByText("Save 15"));
+    // Flush the failed save and its focus listener before simulating a tab switch.
+    await act(async () => {
+      fireEvent.click(screen.getByText("Save 15"));
+    });
     const login = await screen.findByRole("link", { name: "Sign in again" });
     expect(login.getAttribute("target")).toBe("_blank");
     expect(login.getAttribute("rel")).toBe("noopener noreferrer");
@@ -213,6 +216,7 @@ describe("quantity save → PI readiness", () => {
     expect(authState.refreshUser).toHaveBeenCalledTimes(status === 401 ? 0 : 1);
     localStorage.setItem("jato_auth_token", "renewed-session");
     await act(async () => { fireEvent(window, new Event("focus")); });
+    expect(authState.refreshUser).toHaveBeenCalledTimes(status === 401 ? 1 : 2);
     fireEvent.click(await screen.findByRole("button", { name: "Continue editing" }));
     expect(authState.refreshUser).toHaveBeenCalledWith({ preserveSession: true, requireSession: true });
     expect(save).toHaveBeenCalledTimes(1);

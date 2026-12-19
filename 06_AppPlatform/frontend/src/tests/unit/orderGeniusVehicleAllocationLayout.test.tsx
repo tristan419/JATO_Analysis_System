@@ -237,6 +237,9 @@ it("selects a VIN subset across PIs and confirms one logistics-only bulk request
   const form = document.getElementById("vehicle-edit-form"); if (!form) throw new Error("Editor missing");
   expect(within(form).getByText(/Costs \/ 运保费/)).toBeTruthy();
   expect(within(form).queryByLabelText("VIN")).toBeNull();
+  fireEvent.change(within(form).getByLabelText("Logistics No / 物流号"), { target: { value: "LG-27" } });
+  fireEvent.change(within(form).getByLabelText("Physical country / 实际所在国"), { target: { value: "ch" } });
+  fireEvent.change(within(form).getByDisplayValue("Unconfirmed / 未确认"), { target: { value: "ready" } });
   fireEvent.change(within(form).getByLabelText("Ship"), { target: { value: "SHIP ALPHA" } });
   fireEvent.change(within(form).getByLabelText("ETA"), { target: { value: "2026-11-01" } });
   fireEvent.change(within(form).getByLabelText("Freight / 运费 (EUR)"), { target: { value: "1700" } });
@@ -247,7 +250,8 @@ it("selects a VIN subset across PIs and confirms one logistics-only bulk request
   fireEvent.click(within(dialog).getByRole("button", { name: /Confirm save/ }));
   await waitFor(() => expect(api.bulkUpdateVehicleAllocationVehicles).toHaveBeenCalledTimes(1));
   expect(vi.mocked(api.bulkUpdateVehicleAllocationVehicles).mock.calls[0][0]).toEqual({ piCode: undefined,
-    carCodes: [first.carCode, second.carCode], rowVersions: { [first.carCode]: 1, [second.carCode]: 1 }, fields: { shipName: "SHIP ALPHA", eta: "2026-11-01", freightEur: 1700 } });
+    carCodes: [first.carCode, second.carCode], rowVersions: { [first.carCode]: 1, [second.carCode]: 1 },
+    fields: { shipName: "SHIP ALPHA", eta: "2026-11-01", freightEur: 1700, logisticsNo: "LG-27", physicalCountryCode: "CH", customsStatus: "ready" } });
 });
 
 it("composes multi-axis metrics and filters, folds rows, and keeps drill selection explicit", () => {
@@ -592,7 +596,7 @@ describe("PI-scoped BOM + VIN import", () => {
     const preview = vinPreview();
     const schedule = { ship_name: "Wave", etd: "2026-10-02", eta: "2026-11-05", logisticsWarning: null };
     const row = { ...preview.previewRows[0], sourceSheet: "Oct-Wave", sheetRow: 2, countryCode: "CH",
-      shipName: "Wave", etd: schedule.etd, eta: schedule.eta, logisticsInput: schedule };
+      shipName: "Wave", etd: schedule.etd, eta: schedule.eta, logisticsInput: schedule, inputLogisticsNo: "LG-27", logisticsNo: "LG-27" };
     const other = { ...preview.previewRows[1], sourceSheet: "Nov-Sea", sheetRow: 2, warnings: ["ETA precedes ETD"] };
     vi.spyOn(api, "previewVehicleAllocationImport").mockResolvedValue({ ...preview, previewRows: [row, other] });
     const recheck = vi.spyOn(api, "previewVehicleAllocationParsedRows").mockResolvedValue({
@@ -609,7 +613,7 @@ describe("PI-scoped BOM + VIN import", () => {
     fireEvent.click(screen.getByRole("button", { name: "Choose target row 2" }));
     fireEvent.change(screen.getByLabelText("Target CarCode row 2"), { target: { value: "CAR-21" } });
     await waitFor(() => expect(recheck).toHaveBeenCalledTimes(2));
-    expect(recheck.mock.calls[1][0].rows).toEqual([expect.objectContaining({ car_code: "CAR-21", ...schedule })]);
+    expect(recheck.mock.calls[1][0].rows).toEqual([expect.objectContaining({ car_code: "CAR-21", logistics_no: "LG-27", ...schedule })]);
     expect(apply).not.toHaveBeenCalled();
   });
 

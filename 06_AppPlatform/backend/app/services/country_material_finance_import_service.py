@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import io
 import base64
+import csv
 import json
+import math
 import re
+from contextlib import closing
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -128,7 +131,7 @@ def _split_line(line: str) -> list[str]:
     if "\t" in line:
         return line.split("\t")
     if "," in line:
-        return line.split(",")
+        return next(csv.reader([line]))
     return re.split(r"\s{2,}", line.strip())
 
 
@@ -150,6 +153,8 @@ def _parse_number(value: str, *, rate: bool) -> tuple[float | None, str]:
     try:
         parsed = float(normalized)
     except ValueError:
+        return None, f"{value} is not numeric"
+    if not math.isfinite(parsed):
         return None, f"{value} is not numeric"
     if negative:
         parsed = -parsed
@@ -283,12 +288,17 @@ def parse_country_material_finance_xlsx(
     *,
     file_name: str,
 ) -> dict[str, Any]:
-    workbook = openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)
-    sheet = workbook[workbook.sheetnames[0]]
-    rows = [
-        [_cell_text(cell) for cell in row]
-        for row in sheet.iter_rows(values_only=True)
-    ]
+    with closing(openpyxl.load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=True)) as workbook:
+        sheet = workbook.worksheets[0]
+        max_rows, max_columns = 10_000, 64
+        too_large = {"rows": [], "warnings": ["CBU sheets support up to 10,000 rows and 64 columns."]}
+        if (sheet.max_row or 0) > max_rows or (sheet.max_column or 0) > max_columns:
+            return too_large
+        rows = []
+        for row in sheet.iter_rows(values_only=True):
+            if len(rows) >= max_rows or len(row) > max_columns:
+                return too_large
+            rows.append([_cell_text(cell) for cell in row])
     result = parse_country_material_finance_cells(
         rows,
         country_code,
@@ -399,6 +409,13 @@ def parse_country_material_finance_image(
     )
     if gemini_result is not None:
         return gemini_result
+    return parse_country_material_finance_image_local(file_bytes, country_code, file_name=file_name)
+
+
+def parse_country_material_finance_image_local(
+    file_bytes: bytes, country_code: str, *, file_name: str,
+) -> dict[str, Any]:
+    """Keep finance preview images on this server."""
 
     try:
         from PIL import Image
@@ -406,19 +423,16 @@ def parse_country_material_finance_image(
     except Exception:
         return {
             "rows": [],
-            "warnings": [
-                "Image parsing is wired to the same digest flow, but neither Gemini vision nor local OCR is configured on this server.",
-                "Configure GEMINI_API_KEY/GOOGLE_API_KEY or install OCR dependencies to parse image tables.",
-            ],
+            "warnings": ["Local OCR is unavailable. Paste the text or upload an XLSX or CSV file."],
         }
 
     try:
-        image = Image.open(io.BytesIO(file_bytes))
-        text = pytesseract.image_to_string(image)
-    except Exception as exc:
+        with Image.open(io.BytesIO(file_bytes)) as image:
+            text = pytesseract.image_to_string(image, timeout=30)
+    except Exception:
         return {
             "rows": [],
-            "warnings": [f"Image OCR failed: {exc}"],
+            "warnings": ["Local OCR failed. Paste the text or upload an XLSX or CSV file."],
         }
     if not text.strip():
         return {"rows": [], "warnings": ["Image OCR returned no text."]}
