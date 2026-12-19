@@ -588,6 +588,31 @@ async function uploadVinFile() {
 }
 
 describe("PI-scoped BOM + VIN import", () => {
+  it("re-previews only the selected voyage, keeping the source schedule when retargeting", async () => {
+    const preview = vinPreview();
+    const schedule = { ship_name: "Wave", etd: "2026-10-02", eta: "2026-11-05", logisticsWarning: null };
+    const row = { ...preview.previewRows[0], sourceSheet: "Oct-Wave", sheetRow: 2, countryCode: "CH",
+      shipName: "Wave", etd: schedule.etd, eta: schedule.eta, logisticsInput: schedule };
+    const other = { ...preview.previewRows[1], sourceSheet: "Nov-Sea", sheetRow: 2, warnings: ["ETA precedes ETD"] };
+    vi.spyOn(api, "previewVehicleAllocationImport").mockResolvedValue({ ...preview, previewRows: [row, other] });
+    const recheck = vi.spyOn(api, "previewVehicleAllocationParsedRows").mockResolvedValue({
+      ...preview, totalRows: 1, previewRows: [{ ...row, etd: null }],
+    });
+    const apply = vi.spyOn(api, "applyVehicleAllocationImport");
+    await selectPi(); await uploadVinFile();
+    expect(await screen.findByText("ETA precedes ETD")).toBeTruthy();
+    expect(screen.getByText("CH · Wave · 2026-10-02 → 2026-11-05")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/Voyage \/ 船次/), { target: { value: "Oct-Wave" } });
+    await screen.findByText("CH · Wave · — → 2026-11-05");
+    expect(recheck.mock.calls[0][0].rows).toEqual([expect.objectContaining({ sourceSheet: "Oct-Wave", sheetRow: 2, ...schedule })]);
+    expect(screen.queryByText("ETA precedes ETD")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Choose target row 2" }));
+    fireEvent.change(screen.getByLabelText("Target CarCode row 2"), { target: { value: "CAR-21" } });
+    await waitFor(() => expect(recheck).toHaveBeenCalledTimes(2));
+    expect(recheck.mock.calls[1][0].rows).toEqual([expect.objectContaining({ car_code: "CAR-21", ...schedule })]);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it("selects already imported vehicles beyond the displayed page without applying a VIN write", async () => {
     const existing = vinPreview().previewRows[1];
     const preview: VehicleImportPreview = { ...vinPreview(), updatedUnits: 0, filledUnits: 0, skippedUnits: 2,

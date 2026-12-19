@@ -120,6 +120,8 @@ export function VehicleImportDigestPanel({
   const summary = useMemo(() => summarizePreview(preview), [preview]);
   const scoped = preview?.mode === "pi_vin_fill";
   const removing = Boolean(preview?.removeVins);
+  const logistics = scoped && !removing && preview.previewRows.some(row => row.sourceSheet);
+  const warningRows = logistics ? preview.previewRows.filter(row => row.warnings.length).length : 0;
   const ready = scoped ? preview.updatedUnits : summary.ready;
   const canApply = Boolean(preview) && preview?.status !== "error" && ready > 0;
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
@@ -149,9 +151,16 @@ export function VehicleImportDigestPanel({
     <section className={`vehicle-import-digest-panel${compact ? " is-compact" : ""}`}>
       <UploadDigestPanel
         title={removing ? "Clear VIN preview / 清 VIN 预览" : scoped ? "BOM + VIN preview / 匹配预览" : "Vehicle import preview"}
-        subtitle={scoped ? `${preview.piCodes?.length ?? 1} PIs · VIN / Engine ID only; no new vehicles / 只补VIN和发动机序号，不改国家/FOB，不新增车辆。${preview.fileRows !== undefined ? ` 全表 ${preview.fileRows} · 可见 ${preview.visibleRows} · 本次 ${preview.totalRows}${preview.includeHidden ? '（含隐藏行）' : '（仅可见行）'}` : ''}` : "Excel workbooks and parsed image rows use the same digest and apply workflow. Preview first, then apply valid rows."}
+        subtitle={logistics ? "Fill VIN and missing ship details only. Dates must agree with Overview. Country comes from the PI. / 船期冲突不写日期，不改国家、价格或到港状态。"
+          : removing ? "Only the previewed VINs will be cleared. / 只清除预览中的 VIN，不修改物流信息。"
+          : scoped ? `${preview.piCodes?.length ?? 1} PIs · VIN / Engine ID only; no new vehicles / 只补VIN和发动机序号，不改国家/FOB，不新增车辆。${preview.fileRows !== undefined ? ` 全表 ${preview.fileRows} · 可见 ${preview.visibleRows} · 本次 ${preview.totalRows}${preview.includeHidden ? '（含隐藏行）' : '（仅可见行）'}` : ''}` : "Excel workbooks and parsed image rows use the same digest and apply workflow. Preview first, then apply valid rows."}
         metrics={scoped ? [
           { label: "Rows / 文件行", value: preview.totalRows },
+          ...(logistics ? [
+            { label: "Ship / 补船名", value: preview.previewRows.filter(row => row.shipName).length },
+            { label: "Dates / 补船期", value: preview.previewRows.filter(row => row.etd || row.eta).length },
+            { label: "Check / 待核", value: warningRows },
+          ] : []),
           { label: removing ? "Clear / 清除" : "Fill / 新增", value: (removing ? preview.removedUnits : preview.filledUnits) ?? 0 },
           ...(!removing ? [{ label: "Replace / 替换", value: preview.replacedUnits ?? 0 }] : []),
           ...(!removing ? [{ label: "Engine ID / 发动机序号", value: preview.engineUpdatedUnits ?? 0 }] : []),
@@ -160,7 +169,7 @@ export function VehicleImportDigestPanel({
           { label: "Remaining / 应用后待录", value: preview.remainingUnits ?? 0 },
         ] : buildMetrics(summary)}
         errors={preview?.errors ?? []}
-        warnings={preview?.warnings ?? []}
+        warnings={warningRows && preview ? [`${warningRows} rows need review. Skipped fields will remain unchanged. / 待核字段不写入，详见明细。`, ...preview.warnings] : preview?.warnings ?? []}
         footer={
           <div className="vehicle-import-actions">
             <LoadingActionButton
@@ -211,6 +220,7 @@ export function VehicleImportDigestPanel({
             groups={groups}
             columns={[{ key: "row", label: "Row / 行" }, { key: "vin", label: "Old → new VIN / 旧→新 VIN" },
               ...(!removing ? [{ key: "engine", label: "Old → new Engine ID / 发动机序号" }] : []),
+              ...(logistics ? [{ key: "voyage", label: "PI market · Ship · ETD → ETA / 补录船期" }] : []),
               { key: "target", label: "Target CarCode / 目标车辆" }, { key: "status", label: "Status / 状态" }]}
             expandedGroupKeys={expandedGroups} previewTouched={previewTouched} emptyText="No file rows / 文件无数据"
             onToggleGroup={(group, expanded) => {
@@ -221,9 +231,13 @@ export function VehicleImportDigestPanel({
             }}
             renderRow={(row) => (
               <tr key={row.sourceRow}>
-                <td>{row.sourceRow}</td>
+                <td>{row.sourceSheet ? `${row.sourceSheet} · ${row.sheetRow}` : row.sourceRow}</td>
                 <td>{removing ? `${row.vin} → —` : `${row.oldVin ?? "—"} → ${row.vin}`}</td>
                 {!removing && <td>{row.engineId ? `${row.oldEngineId ?? "—"} → ${row.engineId}` : "Keep / 保留"}</td>}
+                {logistics && <td>
+                  {row.countryCode ?? "—"} · {row.shipName ?? "—"} · {row.etd ?? "—"} → {row.eta ?? "—"}
+                  {row.warnings.map(warning => <div key={warning} style={{ whiteSpace: "normal", color: "#92400e" }}>{warning}</div>)}
+                </td>}
                 <td>
                   {editingRow === row.sourceRow ? <select aria-label={`Target CarCode row ${row.sourceRow}`} value={row.carCode ?? ""}
                     disabled={busy || row.action === "skip"} onChange={(event) => { setEditingRow(null); onTargetChange?.(row.sourceRow, event.target.value); }}>
@@ -236,7 +250,7 @@ export function VehicleImportDigestPanel({
                     {row.carCode ?? "Select target / 指定目标"}
                   </button>}
                 </td>
-                <td>{row.errors.length ? row.errors.join("; ") : ({ fill: "Ready to fill / 待补录", replace: "Replace / 替换", remove: "Clear VIN only / 仅清 VIN", skip: removing ? "Already empty / 已清跳过" : "Already imported / 已录跳过", conflict: "Conflict / 冲突", create: "", update: "Engine ID update / 补发动机序号" })[row.action]}</td>
+                <td>{row.errors.length ? row.errors.join("; ") : ({ fill: "Ready to fill / 待补录", replace: "Replace / 替换", remove: "Clear VIN only / 仅清 VIN", skip: removing ? "Already empty / 已清跳过" : "Already imported / 已录跳过", conflict: "Conflict / 冲突", create: "", update: logistics ? "Update details / 补录信息" : "Engine ID update / 补发动机序号" })[row.action]}</td>
               </tr>
             )}
           />

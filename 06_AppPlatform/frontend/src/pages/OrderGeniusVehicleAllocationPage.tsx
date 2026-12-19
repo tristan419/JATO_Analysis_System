@@ -286,7 +286,11 @@ export function OrderGeniusVehicleAllocationPage() {
   const [vinPasteText, setVinPasteText] = useState("");
   const [vinPasteMessage, setVinPasteMessage] = useState("");
   const [vinPasteApplying, setVinPasteApplying] = useState(false);
-  const [importPreview, setImportPreview] = useState<VehicleImportPreview | null>(null);
+  const [importPreview, setImportPreview] = useState<(VehicleImportPreview & {
+    workbookRows?: VehicleImportPreview["previewRows"];
+    selectedSheet?: string;
+  }) | null>(null);
+  const voyageSheets = [...new Set(importPreview?.workbookRows?.flatMap(row => row.sourceSheet ? [row.sourceSheet] : []))];
   const [importBusy, setImportBusy] = useState(false);
   const [allowReplacing, setAllowReplacing] = useState(false);
   const [removeVins, setRemoveVins] = useState(false);
@@ -530,23 +534,30 @@ export function OrderGeniusVehicleAllocationPage() {
     setImportBusy(true); setImportPreview(null); setImportError(null);
     try {
       const preview = await api.previewVehicleAllocationImport(file, { ...(joint ? { piCodes: checkedPiCodes } : { piCode: checkedPiCodes[0] }), allowReplacing, includeHidden, ...(removeVins ? { removeVins: true } : {}) });
-      setImportPreview(preview);
+      setImportPreview(preview.previewRows.some(row => row.sourceSheet)
+        ? { ...preview, workbookRows: preview.previewRows } : preview);
     } catch (reason) { showImportError(reason); }
     finally { setImportBusy(false); }
   }
 
-  async function repreviewVinTargets(replacing: boolean, sourceRow?: number, carCode?: string): Promise<void> {
+  async function repreviewVinTargets(replacing: boolean, sourceRow?: number, carCode?: string, sheet?: string): Promise<void> {
     setAllowReplacing(replacing);
     if (!checkedPiCodes.length || !importPreview || scopeBusy) return;
-    const rows = importPreview.previewRows.map((row) => ({
+    const source = sheet !== undefined && importPreview.workbookRows
+      ? importPreview.workbookRows.filter(row => !sheet || row.sourceSheet === sheet)
+      : importPreview.previewRows;
+    const rows = source.map((row) => ({
       sourceRow: row.sourceRow, material_code: row.materialCode, vin: row.vin,
+      ...(row.sourceSheet ? { sourceSheet: row.sourceSheet, sheetRow: row.sheetRow, ...row.logisticsInput } : {}),
       engine_id: row.engineId,
       old_vin: row.inputOldVin, car_code: row.sourceRow === sourceRow ? carCode : row.requestedCarCode,
     }));
     setImportBusy(true); setImportError(null); setImportPreview(null);
     try {
       const preview = await api.previewVehicleAllocationParsedRows({ piCodes: checkedPiCodes, allowReplacing: replacing, rows, removeVins: importPreview.removeVins });
-      setImportPreview({ ...preview, fileRows: importPreview.fileRows, visibleRows: importPreview.visibleRows, includeHidden: importPreview.includeHidden });
+      setImportPreview({ ...preview, fileRows: importPreview.fileRows, visibleRows: importPreview.visibleRows,
+        includeHidden: importPreview.includeHidden, workbookRows: importPreview.workbookRows,
+        selectedSheet: sheet ?? importPreview.selectedSheet });
     } catch (reason) { showImportError(reason); }
     finally { setImportBusy(false); }
   }
@@ -560,7 +571,9 @@ export function OrderGeniusVehicleAllocationPage() {
     try {
       const result = await api.applyVehicleAllocationImport(importPreview.importId);
       setImportPreview(null);
-      setNotice(importPreview.removeVins ? `VIN cleared: ${result.removedUnits} / 已清 VIN ${result.removedUnits}，车辆位保留` : `VIN saved: ${result.updatedUnits}; already imported: ${result.skippedUnits ?? 0} / VIN 已保存 ${result.updatedUnits}，已录跳过 ${result.skippedUnits ?? 0}`);
+      setNotice(importPreview.removeVins ? `VIN cleared: ${result.removedUnits} / 已清 VIN ${result.removedUnits}，车辆位保留`
+        : importPreview.workbookRows ? `Vehicles updated: ${result.updatedUnits}; unchanged: ${result.skippedUnits ?? 0}`
+        : `VIN saved: ${result.updatedUnits}; already imported: ${result.skippedUnits ?? 0} / VIN 已保存 ${result.updatedUnits}，已录跳过 ${result.skippedUnits ?? 0}`);
       setRefreshKey((value) => value + 1);
       try {
         if (joint) await readWorkspace(checkedPiCodes);
@@ -948,7 +961,7 @@ export function OrderGeniusVehicleAllocationPage() {
                 <strong>BOM + VIN file import / 物料号与 VIN 文件导入</strong>
                 <p>{checkedPiCodes.length ? `${checkedPiCodes.length} PIs / 匹配所选授权PI，不受明细或页码限制；跨PI有歧义须指定CarCode。` : "Select PIs first / 请先选择目标PI范围"}</p>
                 <p>BOM / Material Code / 物料号 + VIN; use complete material codes, not groups. / 物料号列填完整颜色物料号，不用“物料号组”；纠错可加 Car Code 或 Old VIN。</p>
-                <p>Optional: Engine ID / 发动机序号／发动机序列号。空值保留，非空按预览保存，不覆盖国家或FOB。</p>
+                <p>Optional: Engine ID / 发动机序号。Logistics plans: Overview + one sheet per voyage. / 可直接上传汇总和分船明细。</p>
                 <label className="va-check"><input type="checkbox" checked={includeHidden} disabled={scopeBusy}
                   onChange={(event) => { setIncludeHidden(event.target.checked); setImportPreview(null); }} />Include hidden rows / 包含隐藏行（默认仅可见行；切换后重传）</label>
                 <label className="va-check"><input type="checkbox" checked={removeVins} disabled={scopeBusy || joint}
@@ -962,6 +975,13 @@ export function OrderGeniusVehicleAllocationPage() {
                   <button type="button" onClick={() => importInputRef.current?.click()} disabled={scopeBusy}>Re-upload / 重新上传</button>
                   <a href="/product/order-genius">Check order selection / 核对选品订单</a>
                 </div> : null}
+                {voyageSheets.length > 1 && <label>Voyage / 船次
+                  <select disabled={scopeBusy} value={importPreview?.selectedSheet ?? ""}
+                    onChange={event => void repreviewVinTargets(allowReplacing, undefined, undefined, event.target.value)}>
+                    <option value="">All voyages / 全部船次</option>
+                    {voyageSheets.map(sheet => <option key={sheet} value={sheet}>{sheet}</option>)}
+                  </select>
+                </label>}
                 <VehicleImportDigestPanel preview={importPreview} busy={scopeBusy}
                   importedMatchCount={importedMatchCodes.size} onSelectImported={() => {
                     changeSelection(importedMatchCodes);
