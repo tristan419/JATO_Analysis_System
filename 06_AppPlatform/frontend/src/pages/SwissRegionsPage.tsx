@@ -23,21 +23,6 @@ const names: Record<string, string> = {
   TG: "Thurgau", TI: "Ticino", UR: "Uri", VD: "Vaud", VS: "Valais", ZG: "Zug", ZH: "Zürich",
 };
 
-// Local equirectangular projection at 47°N, shared by canton outlines and WGS84 points.
-function project([lon, lat]: number[]): number[] {
-  return [(lon - 5.8) * 145, (47.92 - lat) * 212];
-}
-
-function isMultiPolygon(points: number[][][] | number[][][][]): points is number[][][][] {
-  return Array.isArray(points[0][0][0]);
-}
-
-const cantons = geo.features.map(({ geometry: { coordinates }, properties: { code } }) => {
-  const rings = isMultiPolygon(coordinates) ? coordinates.flat() : coordinates;
-  const path = rings.map(ring => "M" + ring.map(project).join("L") + "Z").join("");
-  return { code, path };
-});
-
 function format(value?: number): string {
   return value?.toLocaleString("en-US") ?? "—";
 }
@@ -110,7 +95,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [vehicle, setVehicle] = useState<Vehicle>("cars");
   const [selected, setSelected] = useState<string>("");
   const [locations, setLocations] = useState<string>("");
-  const [online, setOnline] = useState(false);
+  const [registrations, setRegistrations] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -124,7 +109,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const period = month || periods[0];
   const current = data?.months[period] ?? {};
   const counts = countsFor(current, vehicle);
-  const ranking = cantons.map(({ code }) => ({ code, count: counts[code] }))
+  const ranking = geo.features.map(({ properties: { code } }) => ({ code, count: counts[code] }))
     .sort((a, b) => (b.count ?? -1) - (a.count ?? -1));
   const max = ranking[0].count;
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
@@ -140,72 +125,52 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   });
 
   return <section className="crud-shell swiss-page">
-    <header className="header-card crud-hero">
-      <div><span className="page-kicker">SwissDeck / Switzerland</span><h1>瑞士网点与州级上牌</h1></div>
-      <div className="swiss-controls" aria-label="地图视图">
-        <button className={online ? "btn btn-secondary" : "btn btn-primary"} aria-pressed={!online} onClick={() => setOnline(false)}>州级上牌</button>
-        <button className={online ? "btn btn-primary" : "btn btn-secondary"} aria-pressed={online} onClick={() => setOnline(true)}>商家地图</button>
+    <header className="swiss-head">
+      <h1><span>SwissDeck</span> 瑞士门店地图</h1>
+      <div className="swiss-switch" role="group" aria-label="地图视图">
+        <button aria-pressed={!registrations} onClick={() => setRegistrations(false)}>商家地图</button>
+        <button aria-pressed={registrations} onClick={() => setRegistrations(true)}>州级上牌</button>
       </div>
-      {!online && data && <div className="swiss-controls">
-        <select aria-label="上牌月份" value={period ?? ""} disabled={!period} onChange={e => setMonth(e.target.value)}>
-          {!period && <option value="">暂无月份</option>}
-          {periods.map(key => <option key={key}>{key}</option>)}
-        </select>
-        {vehicles.map(([key, label]) => <button key={key} aria-pressed={key === vehicle}
-          className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
-      </div>}
     </header>
-    {online ? <Suspense fallback={<p role="status">加载商家地图…</p>}>
-      <SwissBusinessMap dealers={dealers} />
-    </Suspense> : error ? <p role="alert" className="alert">{error}</p> : !data ? <p role="status">读取瑞士月报…</p> : <>
-    <div className="swiss-grid">
-      <section className="card swiss-map">
-        <div className="swiss-data">
-          <div>分州文件合计<strong>{format(Object.keys(counts).length ? total : undefined)}</strong></div>
-          <div>瑞士州合计 ({mapped.length}/26)<strong>{format(mapped.length ? mappedTotal : undefined)}</strong></div>
-          <div>列支敦士登 FL<strong>{format(counts.FL)}</strong></div>
-          <div>未知地区<strong>{format(counts.unknown)}</strong></div>
-        </div>
-        {!period && <p role="status">尚未发布瑞士分州月报。请联系管理员导入数据。</p>}
-        {partial && <p role="status">部分州缺少乘用车或轻型商用车记录，合计仅含已提供的数据。</p>}
-        <svg viewBox="0 0 700 460" aria-label="瑞士各州月度上牌量与门店位置">
-          {cantons.map(({ code, path }) => {
-            const value = counts[code];
-            const shade = value == null ? "#d8dce1" : `hsl(213 68% ${94 - 63 * value / (max || 1)}%)`;
-            return <path key={code} d={path} fill={shade} fillRule="evenodd" onClick={() => setSelected(code)}
-              className={selected === code ? "active" : ""}>
-              <title>{names[code]} · {format(value)}</title>
-            </path>;
-          })}
-          {dealers.map(({ name, lat, lon }, index) => {
-            const [x, y] = project([lon, lat]);
-            return <circle key={index} cx={x} cy={y} r="5"><title>{name}</title></circle>;
-          })}
-        </svg>
-        <div className="swiss-legend">
-          <span>0 <i /> {format(max)} 辆</span><span>灰色：无记录</span><span>红点：门店 {dealers.length}</span>
-          <a href={geo.source}>©swisstopo · geoBoundaries (2022)</a>
-        </div>
-      </section>
-      <section className="card swiss-list">
-        <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
-        <div>{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected}
-          onClick={() => setSelected(selected === code ? "" : code)}>
-          <b>{code}</b><span>{names[code]}</span><strong>{format(count)}</strong>
-        </button>)}</div>
-      </section>
-    </div>
-    <p>来源：JATO 瑞士分州文件，独立于全国 JATO。文件合计含列支敦士登和未知地区，地图只统计瑞士各州。
-      {data.updatedAt && ` 最近发布：${new Date(data.updatedAt).toLocaleString()}`}</p>
-    </>}
+    <Suspense fallback={<p role="status">加载在线地图…</p>}>
+      <SwissBusinessMap dealers={dealers} layer={registrations ? { counts, selected, select: setSelected } : null}>
+        {error ? <p role="alert">{error}</p> : !data ? <p role="status">读取瑞士月报…</p> : <>
+          <div className="swiss-controls">
+            <select aria-label="上牌月份" value={period ?? ""} disabled={!period} onChange={e => setMonth(e.target.value)}>
+              {!period && <option value="">暂无月份</option>}
+              {periods.map(key => <option key={key}>{key}</option>)}
+            </select>
+            {vehicles.map(([key, label]) => <button key={key} aria-pressed={key === vehicle}
+              className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
+          </div>
+          <div className="swiss-data">
+            <div>分州文件合计<strong>{format(Object.keys(counts).length ? total : undefined)}</strong></div>
+            <div>瑞士州合计 ({mapped.length}/26)<strong>{format(mapped.length ? mappedTotal : undefined)}</strong></div>
+            <div>列支敦士登 FL<strong>{format(counts.FL)}</strong></div>
+            <div>未知地区<strong>{format(counts.unknown)}</strong></div>
+          </div>
+          {!period && <p role="status">尚未发布瑞士分州月报。请联系管理员导入数据。</p>}
+          {partial && <p role="status">部分州缺少乘用车或轻型商用车记录，合计仅含已提供的数据。</p>}
+          <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
+          <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
+          <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}`}
+            onClick={() => setSelected(selected === code ? "" : code)}>
+            <b>{code}</b><span>{names[code]}</span><strong>{format(count)}</strong>
+          </button>)}</div>
+        </>}
+      </SwissBusinessMap>
+    </Suspense>
+    {registrations && <p>JATO 瑞士分州月报 · 合计含列支敦士登和未知地区，地图仅显示瑞士 26 州。
+      {data?.updatedAt && `最近发布：${new Date(data.updatedAt).toLocaleString()}`}
+      <a href={geo.source}> © swisstopo · geoBoundaries (2022)</a></p>}
     <details className="card swiss-tools">
       <summary>叠加门店坐标（仅本页，不保存）</summary>
-      {online && <p>在线定位会请求相应区域的地图。门店名称与地址仅在点击外部地图链接时传给地图服务。</p>}
+      <p>在线定位会请求相应区域的地图。门店名称与地址仅在点击外部地图链接时传给地图服务。</p>
       <label>每行一个门店：名称、纬度、经度（WGS84）、地址（选填），用逗号或制表符分隔。
         <textarea rows={4} value={locations} onChange={event => setLocations(event.target.value)} />
       </label>
       {dealers.length < lines.length && <p role="alert">{lines.length - dealers.length} 行格式无效或超出地图范围，未显示。</p>}
     </details>
-    {!online && admin && data && <SwissUpdate onPublish={next => { setData(next); setMonth(""); }} />}
+    {registrations && admin && data && <SwissUpdate onPublish={next => { setData(next); setMonth(""); }} />}
   </section>;
 }

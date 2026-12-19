@@ -42,3 +42,29 @@ export async function locate(text: string, signal: AbortSignal): Promise<Point |
   const hit = data.results[0]?.attrs;
   return hit && { lat: hit.lat, lon: hit.lon };
 }
+
+// Only a street hint: a nearby building is not proof of a shop's exact address.
+export async function nearbyStreet({ lat, lon }: Point, signal: AbortSignal): Promise<string> {
+  const params = new URLSearchParams({
+    geometry: `${lon},${lat}`, geometryType: "esriGeometryPoint", geometryFormat: "geojson", sr: "4326",
+    layers: "all:ch.swisstopo.amtliches-gebaeudeadressverzeichnis",
+    mapExtent: `${lon - 0.005},${lat - 0.005},${lon + 0.005},${lat + 0.005}`,
+    imageDisplay: "1000,1000,96", tolerance: "45",
+  });
+  const res = await fetch("https://api3.geo.admin.ch/rest/services/ech/MapServer/identify?" + params, { signal });
+  if (!res.ok) return "";
+  const data: { results: {
+    geometry: { coordinates: [number, number] }; properties: { stn_label?: string; zip_label?: string };
+  }[] } = await res.json();
+  let nearest = 35;
+  let street = "";
+  for (const { geometry, properties } of data.results) {
+    const [x, y] = geometry.coordinates;
+    const metres = Math.hypot(y - lat, (x - lon) * Math.cos(lat * Math.PI / 180)) * 111320;
+    if (metres < nearest && properties.stn_label) {
+      nearest = metres;
+      street = [properties.stn_label, properties.zip_label].filter(Boolean).join(", ");
+    }
+  }
+  return street;
+}

@@ -1,15 +1,24 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Map as StreetMap, NavigationControl, Marker, Popup } from "maplibre-gl";
+import { Map as StreetMap, NavigationControl, Marker, Popup, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { develier, locate, nearby, type Business, type Point } from "./swissBusinesses";
+import geo from "../assets/swiss-cantons.json";
+import { develier, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
 
 function BusinessCard({ place }: { place: Business }): ReactElement {
+  const [street, setStreet] = useState("");
+  useEffect(() => {
+    if (place.address || !place.source) return;
+    const controller = new AbortController();
+    nearbyStreet(place, controller.signal).then(setStreet).catch(() => setStreet(""));
+    return () => controller.abort();
+  }, [place]);
   const coords = `${place.lat.toFixed(6)}, ${place.lon.toFixed(6)}`;
   const search = encodeURIComponent(place.address ? `${place.name}, ${place.address}, Switzerland` : coords);
   return <section className="swiss-detail" aria-label="商家详情">
     <small>{place.source ? "公开商家" : "本页添加的网点"}</small>
     <h2>{place.name}</h2>
     <p>{place.address || "暂无公开地址 · " + coords}</p>
+    {street && <p>附近街道：{street} <small>· swisstopo</small></p>}
     {place.phone && <a href={"tel:" + place.phone.replace(/[^0-9+]/g, "")}>{place.phone}</a>}
     {place.website && <a href={place.website} target="_blank" rel="noopener noreferrer">官网 ↗</a>}
     <div>
@@ -20,10 +29,17 @@ function BusinessCard({ place }: { place: Business }): ReactElement {
   </section>;
 }
 
-export default function SwissBusinessMap({ dealers }: { dealers: Business[] }): ReactElement {
+type CantonLayer = { counts: Record<string, number>; selected: string; select: (code: string) => void };
+
+export default function SwissBusinessMap({ dealers, layer, children }: {
+  dealers: Business[]; layer: CantonLayer | null; children: ReactElement;
+}): ReactElement {
+  const showCantons = layer !== null;
+  const [ready, setReady] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const map = useRef<StreetMap | null>(null);
   const [mapError, setMapError] = useState(false);
+  const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<Point>(develier);
   const [shops, setShops] = useState<Business[]>([]);
   const [selected, setSelected] = useState<Business | null>(develier);
@@ -39,48 +55,90 @@ export default function SwissBusinessMap({ dealers }: { dealers: Business[] }): 
     let instance: StreetMap;
     try {
       instance = new StreetMap({
-        container: canvas.current, center: [develier.lon, develier.lat], zoom: 12,
-        minZoom: 6, maxZoom: 18, renderWorldCopies: false,
-        style: { version: 8, sources: { swiss: {
-          type: "raster", tileSize: 256, maxzoom: 18,
-          tiles: ["https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg"],
-          attribution: '<a href="https://www.swisstopo.admin.ch/">© swisstopo</a>',
-        } }, layers: [{ id: "streets", type: "raster", source: "swiss",
-          paint: { "raster-saturation": -0.32, "raster-brightness-min": 0.16 } }] },
+        container: canvas.current, center: [develier.lon, develier.lat], zoom: 13.7,
+        minZoom: 4, maxZoom: 19, renderWorldCopies: false,
+        style: "https://tiles.openfreemap.org/styles/liberty",
       });
     } catch { setMapError(true); return; }
     map.current = instance;
-    instance.addControl(new NavigationControl({ showCompass: false }));
+    instance.addControl(new NavigationControl({ showCompass: false }), "bottom-right");
     instance.on("error", () => setMapError(true));
-    instance.on("sourcedata", e => { if (e.isSourceLoaded && e.sourceId === "swiss") setMapError(false); });
+    instance.on("load", () => { setReady(true); setMapError(false); });
+    instance.on("idle", () => setMapError(false));
     const observer = new ResizeObserver(() => instance.resize());
     observer.observe(canvas.current);
     return () => { observer.disconnect(); map.current = null; instance.remove(); };
   }, []);
 
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !showCantons) return;
+    const street = { center: view.getCenter(), zoom: view.getZoom() };
+    view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
+    return () => { if (map.current === view) view.jumpTo(street); };
+  }, [showCantons]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !ready || !showCantons) return;
+    view.addSource("cantons", { type: "geojson", data: geo as GeoJSON.FeatureCollection });
+    const firstLabel = view.getStyle().layers.find(item => item.type === "symbol")?.id;
+    view.addLayer({ id: "cantons", type: "fill", source: "cantons", paint: { "fill-opacity": 0.6 } }, firstLabel);
+    view.addLayer({ id: "borders", type: "line", source: "cantons", paint: { "line-color": "#264165" } }, firstLabel);
+    return () => {
+      if (map.current !== view) return;
+      view.removeLayer("borders");
+      view.removeLayer("cantons");
+      view.removeSource("cantons");
+    };
+  }, [ready, showCantons]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !ready || !layer) return;
+    const { counts, selected, select } = layer;
+    const max = Math.max(1, ...geo.features.map(f => counts[f.properties.code] ?? 0));
+    view.setPaintProperty("cantons", "fill-color", [
+      "case", ["has", ["get", "code"], ["literal", counts]],
+      ["interpolate", ["linear"], ["number", ["get", ["get", "code"], ["literal", counts]], 0],
+        0, "#deecff", max, "#0649ac"], "#a7b2c1",
+    ]);
+    view.setPaintProperty("borders", "line-width", ["case", ["==", ["get", "code"], selected], 3, 0.7]);
+    const click = (event: MapLayerMouseEvent): void => {
+      const code = event.features?.[0]?.properties?.code;
+      if (typeof code === "string") select(code === selected ? "" : code);
+    };
+    view.on("click", "cantons", click);
+    return () => { view.off("click", "cantons", click); };
+  }, [ready, layer]);
+
   function choose(place: Business): void {
     setSelected(place);
-    map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 14) });
+    map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 15.5) });
   }
 
   useEffect(() => {
     const view = map.current;
     if (!view) return;
-    const markers = places.map(place => {
+    const markers = (showCantons ? dealers : places).map(place => {
       const pin = document.createElement("button");
       pin.className = "swiss-pin";
       pin.dataset.local = String(!place.source);
       pin.title = place.name;
       pin.setAttribute("aria-label", "定位 " + place.name);
       pin.setAttribute("aria-pressed", String(place === active));
-      pin.onclick = event => { event.stopPropagation(); choose(place); };
-      return new Marker({ element: pin }).setLngLat([place.lon, place.lat]).addTo(view);
+      pin.onclick = event => {
+        event.stopPropagation();
+        if (showCantons) setSelected(place);
+        else choose(place);
+      };
+      return new Marker({ element: pin, anchor: "bottom" }).setLngLat([place.lon, place.lat]).addTo(view);
     });
-    const popup = active && new Popup({ closeButton: false, closeOnClick: false, offset: 17,
+    const popup = !active || (showCantons && active.source) ? null : new Popup({ closeButton: false, closeOnClick: false, offset: 38, anchor: "bottom",
       focusAfterOpen: false, className: "swiss-popup", maxWidth: "240px" })
       .setLngLat([active.lon, active.lat]).setText(active.name + "\n" + (active.address || "暂无公开地址")).addTo(view);
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
-  }, [dealers, shops, active, local]);
+  }, [dealers, shops, active, local, showCantons]);
 
   async function find(target: string | Point): Promise<void> {
     search.current?.abort();
@@ -95,7 +153,7 @@ export default function SwissBusinessMap({ dealers }: { dealers: Business[] }): 
       setOrigin(point);
       setShops([]);
       setSelected(point === develier ? develier : null);
-      map.current?.jumpTo({ center: [point.lon, point.lat], zoom: 12 });
+      if (typeof target === "string") map.current?.jumpTo({ center: [point.lon, point.lat], zoom: 13.7 });
       const results = await nearby(point, controller.signal);
       setShops(results);
       if (!results.length) setMessage("该区域暂无公开汽车商家记录。");
@@ -113,40 +171,41 @@ export default function SwissBusinessMap({ dealers }: { dealers: Business[] }): 
     return () => { search.current?.abort(); search.current = null; };
   }, []);
 
-  return <section className="swiss-grid swiss-live" aria-label="瑞士商家地图">
-    <div className="card swiss-streets">
-      <form className="swiss-controls" onSubmit={event => {
-        event.preventDefault();
-        const text = String(new FormData(event.currentTarget).get("place") ?? "").trim();
-        if (text) void find(text);
-      }}>
-        <input name="place" aria-label="城市、邮编或地址" placeholder="城市、邮编或街道地址 · 例如 Zürich" maxLength={150} required />
-        <button className="btn btn-primary">搜索地点</button>
-        <button className="btn btn-secondary" type="button" disabled={!map.current && mapError}
-          onClick={() => { const c = map.current?.getCenter(); if (c) void find({ lat: c.lat, lon: c.lng }); }}>
-          搜索地图中心附近
-        </button>
-      </form>
+  return <section className="swiss-live" aria-label="瑞士商家地图">
+    <div className="swiss-streets">
       <div className="swiss-canvas" ref={canvas} aria-label="在线街道底图" />
-      {mapError && <p role="alert">在线底图加载受限，仍可使用商家列表和导航。</p>}
-      <div className="swiss-legend">
-        <span>蓝点：公开汽车商家 · 红点：本页网点</span>
-        <span>公开商家不代表 O&amp;J 授权门店。</span>
-        <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
-      </div>
+      {!layer && ready && <button className="swiss-nearby" onClick={() => {
+        const c = map.current?.getCenter();
+        if (c) void find({ lat: c.lat, lon: c.lng });
+      }}>搜索此区域</button>}
+      {mapError && <p role="alert">在线底图加载受限，仍可使用列表。</p>}
     </div>
-    <aside className="card swiss-places">
-      {active && <BusinessCard place={active} />}
-      <h2>周边 3 km · 汽车销售与维修 ({shops.length + Number(local)})</h2>
-      {busy && <span role="status">查找附近商家…</span>}
-      {message && <span role="status">{message}</span>}
-      <div className="swiss-hits">
-        {places.map((place, i) => <button key={place.source ?? i} aria-pressed={place === active}
-          onClick={() => choose(place)}>
-          <strong>{place.name}</strong>
-          <span>{!place.source && "本页网点 · "}{place.address || "暂无公开地址"}</span>
-        </button>)}
-      </div>
+    <aside className={layer ? "swiss-list" : "swiss-places"}>
+      {layer ? children : <>
+        <form className="swiss-search" onSubmit={event => {
+          event.preventDefault();
+          if (query.trim()) void find(query.trim());
+        }}>
+          <input value={query} onChange={event => setQuery(event.target.value)} aria-label="城市、邮编或地址"
+            placeholder="城市、邮编或街道地址" maxLength={150} required />
+          <button>搜索地点</button>
+        </form>
+        {active && <BusinessCard key={active.source ?? "local"} place={active} />}
+        <h2>周边 3 km · 汽车销售与维修 ({shops.length + Number(local)})</h2>
+        {busy && <span role="status">查找附近商家…</span>}
+        {message && <span role="status">{message}</span>}
+        <div className="swiss-hits">
+          {places.map((place, i) => <button key={place.source ?? i} aria-pressed={place === active}
+            onClick={() => choose(place)}>
+            <strong>{place.name}</strong>
+            <span>{!place.source && "本页网点 · "}{place.address || "暂无公开地址"}</span>
+          </button>)}
+        </div>
+        <div className="swiss-legend">
+          <span>蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&amp;J 授权门店。</span>
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
+        </div>
+      </>}
     </aside>
   </section>;
 }
