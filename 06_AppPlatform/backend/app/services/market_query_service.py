@@ -28,8 +28,65 @@ MAX_RESULT_CELLS = 4_000_000
 MAX_RESPONSE_BYTES = 1_500_000
 PRIVATE_FIELDS = re.compile(
     r"(?i)(?:^|\W)(?:vin|e[-_ ]?mail|phone|password|secret|token|customer[ _]?(?:id|name)|"
-    r"chassis[ _]?(?:no|number)|license[ _]?plate)(?:$|\W)|车架号|手机号|身份证"
+    r"chassis[ _]?(?:no|number)|license[ _]?plate|fob(?:price|eur)?|orders?(?:id|no|number)?|"
+    r"(?:configuration|config|bom)[ _]?(?:file|url|path|document))(?:$|\W)|车架号|手机号|身份证|订单|配置原件"
 )
+# Only annotations; the published schema, not this glossary, determines field availability.
+FIELD_DEFINITIONS = {
+    "Country": "Registered market; use filters.countries to select markets.",
+    "Vehicle/Volumes type": "Source vehicle or volume classification.",
+    "Countries": "Original source market label, distinct from the Dashboard country key.",
+    "区域划分": "Assigned region; not necessarily a subnational location.",
+    "Registration type": "Registration channel or owner category.",
+    "JATO global segment": "JATO global vehicle segment.",
+    "JATO regional segment": "JATO regional vehicle segment.",
+    "Make group": "Manufacturer group.",
+    "Make": "Source vehicle brand.",
+    "Model group": "Source model family.",
+    "Model": "Source model name, before Ojeur normalization.",
+    "MakeModel": "Combined make and model.",
+    "MakeModel%Body type%JATO global segment": "Combined make/model, body type and global segment key.",
+    "车型规整": "Normalized model used by Ojeur model trends.",
+    "品牌 (英)": "English brand name.",
+    "品牌 (中)": "Chinese brand name.",
+    "品牌 (奇瑞集团整合)": "Brand with Chery group consolidation.",
+    "车型类别": "Vehicle category.",
+    "细分市场-欧": "European market segment.",
+    "车系": "Model series.",
+    "细分市场（按车长）": "Vehicle segment based on length.",
+    "Version name": "Source vehicle version or configuration name.",
+    "Powertrain type": "Source powertrain classification.",
+    "动总规整": "Normalized Dashboard powertrain classification.",
+    "Trim level": "Equipment or trim grade.",
+    "Body type": "Vehicle body style.",
+    "Fuel type": "Source fuel type.",
+    "燃料规整": "Normalized fuel category.",
+    "Transmission type": "Transmission classification.",
+    "Driven wheels": "Driven axle or drivetrain configuration.",
+    "CO2 level - (g/km) combined": "Combined CO2 emissions in g/km.",
+    "WLTP Emission combined": "Combined WLTP emissions as reported.",
+    "Maximum power kW": "Maximum power in kW.",
+    "Maximum power hp/PS": "Maximum power as reported in hp/PS; check field type before aggregating.",
+    "Battery type": "Source battery technology.",
+    "Battery kwh": "Reported battery capacity in kWh; distinct from usable capacity.",
+    "电量区间": "Battery capacity band.",
+    "Useable battery kilowatt hour (kWh)": "Usable battery energy in kWh.",
+    "Battery range": "Electric driving range as reported.",
+    "Seating capacity": "Reported passenger seating capacity.",
+    "cargo volume (l)": "Cargo capacity in litres.",
+    "length (mm)": "Vehicle length in millimetres.",
+    "width (mm)": "Vehicle width in millimetres.",
+    "height (mm)": "Vehicle height in millimetres.",
+    "wheelbase (mm)": "Wheelbase in millimetres.",
+    "curb weight (kg)": "Curb weight in kilograms.",
+    "MSRP including delivery charge": "List price including delivery, in source currency.",
+    "Base price": "Source base price, not normalized MSRP.",
+    "Retail price": "Source retail price, not normalized MSRP.",
+    "MSRP规整": "Normalized MSRP used for Dashboard pricing.",
+    "MSRP区间": "Normalized MSRP band.",
+    "Currency": "Currency of source prices.",
+    "币种换算": "Currency conversion value from the source.",
+}
 CHARTS = {
     "market_structure": ("powertrain_mix", "segment_share", "powertrain_bubble", "segment_share_by_length"),
     "nev_analysis": ("nev_range_distribution", "nev_capacity_vs_msrp", "nev_length_vs_range"),
@@ -52,6 +109,10 @@ def _stable(token: str) -> None:
         raise HTTPException(409, {"code": "dataset_changed", "message": "Retry on the new snapshot."})
 
 
+def _value_type(dtype):
+    return dtype.value_type if pa.types.is_dictionary(dtype) else dtype
+
+
 def _catalog(dataset: str):
     if dataset != DATASET:
         _error("dataset_unavailable", dataset=dataset)
@@ -66,15 +127,16 @@ def _catalog(dataset: str):
         _error("dataset_unavailable", dataset=dataset)
     fields = {"Country": country}
     for field in schema:
+        dtype = _value_type(field.type)
         if (
             field.name == country or field.name in months.values()
             or field.name.casefold() in RESERVED_FIELDS
             or field.name.startswith("_") or PRIVATE_FIELDS.search(field.name.replace("_", " "))
             or not (
-                pa.types.is_boolean(field.type) or pa.types.is_string(field.type)
-                or pa.types.is_large_string(field.type) or pa.types.is_integer(field.type)
-                or pa.types.is_floating(field.type) or pa.types.is_decimal(field.type)
-                or pa.types.is_date(field.type) or pa.types.is_timestamp(field.type)
+                pa.types.is_boolean(dtype) or pa.types.is_string(dtype)
+                or pa.types.is_large_string(dtype) or pa.types.is_integer(dtype)
+                or pa.types.is_floating(dtype) or pa.types.is_decimal(dtype)
+                or pa.types.is_date(dtype) or pa.types.is_timestamp(dtype) or pa.types.is_null(dtype)
             )
         ):
             continue
@@ -98,14 +160,27 @@ def list_datasets() -> dict:
 
 def describe_schema(dataset: str) -> dict:
     token, schema, fields, months = _catalog(dataset)
-    definitions = [
-        {"id": name, "sourceField": physical, "type": str(schema.field(physical).type),
-         "definition": "Registered market" if name == "Country" else None}
-        for name, physical in fields.items()
-    ]
+    definitions = []
+    for name, physical in fields.items():
+        dtype = _value_type(schema.field(physical).type)
+        definition = FIELD_DEFINITIONS.get(name, f"Source field: {physical}. Semantics as supplied by the market.")
+        if re.fullmatch(r"YTD \d{4} \([A-Za-z]+\)", physical):
+            definition = "Source year-to-date snapshot; do not sum across months. Use comparisons=[YTD] for calculated YTD."
+        definitions.append({"id": name, "sourceField": physical, "type": str(dtype), "definition": definition})
+    roles = {
+        "brand": dashboard.MAKE_CANDIDATES, "model": dashboard.MODEL_CANDIDATES,
+        "modelTrend": ["车型规整", *dashboard.MODEL_CANDIDATES], "powertrain": dashboard.POWERTRAIN_CANDIDATES,
+        "segment": dashboard.SEGMENT_CANDIDATES, "bodyType": dashboard.BODYTYPE_CANDIDATES,
+        "version": dashboard.VERSION_CANDIDATES, "trim": dashboard.TRIM_CANDIDATES,
+        "msrp": dashboard.MSRP_CANDIDATES, "batteryCapacity": dashboard.BATTERY_CAPACITY_CANDIDATES,
+        "range": dashboard.BATTERY_RANGE_CANDIDATES, "length": dashboard.LENGTH_CANDIDATES,
+    }
     _stable(token)
     return {
         "dataset": dataset, "datasetVersion": _version(token), "fields": definitions,
+        "dashboardFields": {role: field for role, candidates in roles.items()
+                            if (field := dashboard._resolve_existing_column(candidates, list(fields))) in fields},
+        "rawColumns": 'Use columns=["*"] for every authorized field. Monthly volumes use the registrations metric.',
         "timeDimensions": sorted(TIME_FIELDS),
         "months": [_month_label(month) for month in months],
         "metrics": list(BASE_METRICS),
@@ -194,10 +269,10 @@ def _filter_plan(request: MarketFilters, schema, fields, coverage):
             isinstance(value, str) and len(value) > 200 for value in choices
         ):
             _error("invalid_field_filter", field=raw)
-        values[field] = [_coerce(value, schema.field(fields[field]).type, field) for value in choices]
+        values[field] = [_coerce(value, _value_type(schema.field(fields[field]).type), field) for value in choices]
     for raw, (low, high) in request.ranges.items():
         field = _field(raw, fields)
-        dtype = schema.field(fields[field]).type
+        dtype = _value_type(schema.field(fields[field]).type)
         if (
             field in ranges or not any(check(dtype) for check in (
                 pa.types.is_integer, pa.types.is_floating, pa.types.is_decimal, pa.types.is_date, pa.types.is_timestamp
@@ -406,7 +481,7 @@ def market_query(request: MarketQuery, *, export_cap: int | None = None) -> dict
     if request.columns:
         if request.group_by or request.comparisons or request.share_base_filters or request.metrics not in ([], ["registrations"]):
             _error("raw_and_aggregate_are_mutually_exclusive")
-        keys = list(dict.fromkeys(_field(name, fields) for name in request.columns))
+        keys = list(fields) if request.columns == ["*"] else list(dict.fromkeys(_field(name, fields) for name in request.columns))
         raw = _read(keys, dates, fields, values, ranges)
         frame = raw.loc[raw[dates].apply(pd.to_numeric, errors="coerce").notna().any(axis=1), keys]
         has_data = not frame.empty
@@ -422,7 +497,7 @@ def market_query(request: MarketQuery, *, export_cap: int | None = None) -> dict
         for metric in request.metrics:
             if isinstance(metric, FieldMetric):
                 field = _field(metric.field, fields)
-                dtype = schema.field(fields[field]).type
+                dtype = _value_type(schema.field(fields[field]).type)
                 if not (pa.types.is_floating(dtype) or pa.types.is_integer(dtype) or pa.types.is_decimal(dtype)):
                     _error("metric_requires_numeric_field", field=field)
                 label = f"{metric.aggregation}:{field}"

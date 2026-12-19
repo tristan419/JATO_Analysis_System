@@ -69,7 +69,30 @@ implemented
   with the backend requirements installed. The test uses a synthetic signed
   token and test dataset; it does not prove live OAuth enrollment or deployment.
 
+### Gemini web (separate OAuth client)
+
+- Keep the existing ChatGPT client in `OJEUR_MCP_CLIENT_ID`. Optional
+  `OJEUR_MCP_ADDITIONAL_CLIENT_IDS` is a comma-separated list of exact,
+  separately registered OAuth client IDs. Omit it to keep the original
+  client only. No client secrets are needed on the resource server.
+- In Gemini's Connectors → Create custom app, enter the Active MCP URL.
+  For manual registration copy the redirect URI Gemini generates for this
+  connection. Register that exact URI on a dedicated third-party web
+  application, not a wildcard. Enable only user-delegated
+  `analysis:assistant:read` for the Active API; do not grant client
+  credentials, anonymous access or Management API permissions.
+- Enter that application's credentials only in Gemini's additional settings.
+  The same issuer, audience, subject binding and current account checks apply.
+  Verify a real tools/list and a read-only query after release. A successful
+  Google or Auth0 login alone does not prove the MCP server accepted the token.
+  Removing the additional ID at the next service restart disables that client.
+
 ### Market Query V2
+
+Use `describe_schema.dashboardFields` to select the same columns as the site.
+For raw rows, `columns: ["*"]` selects every authorized source field; months
+are represented by the registrations metric, and source YTD snapshots must not
+be added across months. The normal scan, response and export limits still apply.
 
 - `list_datasets`, `list_countries`, `describe_schema` and
   `get_field_values` discover the published JATO registrations snapshot.

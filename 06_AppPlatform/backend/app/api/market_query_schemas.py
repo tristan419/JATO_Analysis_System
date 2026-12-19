@@ -42,7 +42,10 @@ class MarketQuery(MarketInput):
         default_factory=lambda: ["registrations"], max_length=8
     )
     # Nonempty selects vehicle-data rows instead of aggregation.
-    columns: list[Name] = Field(default_factory=list, max_length=30)
+    columns: list[Name] = Field(
+        default_factory=list, max_length=256,
+        description='Raw fields from describe_schema, or ["*"] for all authorized fields. Omit for aggregates.',
+    )
     comparisons: list[Comparison] = Field(default_factory=list, max_length=4)
     share_base_filters: list[Name] = Field(default_factory=list, max_length=20)
     order_by: list[MarketSort] = Field(default_factory=list, max_length=8)

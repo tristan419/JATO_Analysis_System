@@ -141,7 +141,10 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
         ojeur_mcp.create_server(*config, {"linked-identity": ""})
     with pytest.raises(ValueError):
         ojeur_mcp.create_server(*config, {**links, "another-admin": str(account.id)})
-    server = ojeur_mcp.create_server(*config, links, enable_v2=enable_v2)
+    with pytest.raises(ValueError):
+        ojeur_mcp.create_server(*config, links, additional_client_ids=("*",))
+    server = ojeur_mcp.create_server(*config, links, enable_v2=enable_v2,
+                                     additional_client_ids=("gemini-web", "ada-cli") if enable_v2 else ())
     db = MagicMock()
     db.__enter__.return_value = db
     db.get.side_effect = lambda _model, target: next((user for user in (account, viewer) if user.id == target), None)
@@ -174,6 +177,11 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
         assert rpc("tools/list", key=token(aud="https://wrong.example/mcp")).status_code == 401
         assert rpc("tools/list", key=token(iss="https://wrong.example/")).status_code == 401
         assert rpc("tools/list", key=token(client_id="wrong-client")).status_code == 401
+        for client in ("gemini-web", "ada-cli"):
+            assert rpc("tools/list", key=token(client_id=client)).status_code == (200 if enable_v2 else 401)
+            assert rpc("tools/list", key=token(client_id=client, sub="unlinked")).status_code == 401
+        assert rpc("tools/list", key=token(azp="different-client")).status_code == 401
+        assert rpc("tools/list", key=token(client_id=["test-client"])).status_code == 401
         assert rpc("tools/list", key=token(sub="different-admin", ojeur_user_id=str(account.id))).status_code == 401
         assert rpc("tools/list", key=token(exp=0)).status_code == 401
         assert rpc("tools/list", key=token(scope="other")).status_code == 403

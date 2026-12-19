@@ -58,12 +58,12 @@ def _run(func, *args, **kwargs):
 
 class OjeurTokenVerifier:
     def __init__(
-        self, issuer: str, jwks_url: str, resource: str, client_id: str,
+        self, issuer: str, jwks_url: str, resource: str, client_ids: frozenset[str],
         account_links: dict[str, UUID],
     ):
         self.issuer = issuer
         self.resource = resource
-        self.client_id = client_id
+        self.client_ids = client_ids
         self.account_links = account_links
         self.jwks = jwt.PyJWKClient(jwks_url, timeout=5)
 
@@ -80,14 +80,17 @@ class OjeurTokenVerifier:
         except (jwt.PyJWTError, KeyError, ValueError, TypeError, AttributeError):
             return None
         subject = claims["sub"]
-        if not isinstance(subject, str) or claims.get("client_id", claims.get("azp")) != self.client_id:
+        client = claims.get("client_id", claims.get("azp"))
+        if not isinstance(subject, str) or not isinstance(client, str) or client not in self.client_ids:
+            return None
+        if claims.get("azp", client) != client:
             return None
         account_id = self.account_links.get(subject)
         if account_id is None:
             return None
         scope = claims.get("scope")
         return AccessToken(
-            token=token, client_id=self.client_id, subject=str(account_id),
+            token=token, client_id=client, subject=str(account_id),
             scopes=scope.split() if isinstance(scope, str) else [],
             expires_at=claims["exp"], resource=self.resource,
         )
@@ -98,10 +101,11 @@ def create_server(
     account_links: dict[str, str],
     *,
     enable_v2: bool = False,
+    additional_client_ids: tuple[str, ...] = (),
 ) -> FastMCP:
     resource_url = urlsplit(resource)
     if (
-        not client_id.strip()
+        any(not cid.strip() or cid != cid.strip() or cid == "*" for cid in (client_id, *additional_client_ids))
         or any(parts.scheme != "https" or not parts.hostname or parts.username or parts.password
                for parts in map(urlsplit, (issuer, jwks_url, resource)))
         or resource_url.path != MCP_HTTP_PATH or resource_url.query or resource_url.fragment
@@ -125,7 +129,7 @@ def create_server(
             allowed_hosts=[resource_url.netloc, "127.0.0.1:*", "localhost:*"],
             allowed_origins=[f"https://{resource_url.netloc}"],
         ),
-        token_verifier=OjeurTokenVerifier(issuer, jwks_url, resource, client_id, account_ids),
+        token_verifier=OjeurTokenVerifier(issuer, jwks_url, resource, frozenset((client_id, *additional_client_ids)), account_ids),
         auth=auth,
     )
 
@@ -160,7 +164,7 @@ def _register_v2(server: FastMCP) -> None:
 
     @server.tool(**READ_TOOL)
     def describe_schema(dataset: Name = market.DATASET) -> dict[str, object]:
-        """Discover valid field IDs, types, metrics and existing chart IDs. Do not guess fields."""
+        """Discover field IDs, types, definitions, Dashboard mappings, chart IDs, source snapshots and valid metrics."""
         return read(market.describe_schema, dataset)
 
     @server.tool(**READ_TOOL)
@@ -178,7 +182,7 @@ def _register_v2(server: FastMCP) -> None:
         """Read registrations, rankings or market shares grouped by actual fields. Null countries means all markets.
         Without time_range, snapshots use the latest month covered by every selected market. Set
         latest_per_country=true for individually dated snapshots. Explicit time groups instead show up to 12 months.
-        Use columns instead of group_by for raw vehicle configuration rows. Pass datasetVersion as
+        Use columns instead of group_by for raw rows; columns=["*"] reads all authorized raw fields. Pass datasetVersion as
         dataset_version and nextOffset as offset to continue the same result. Null is unknown, not zero.
         """
         return read(market.market_query, query)
@@ -230,4 +234,5 @@ def create_release_server() -> FastMCP:
         os.environ["OJEUR_MCP_ISSUER"], os.environ["OJEUR_MCP_JWKS_URL"], resource,
         os.environ["OJEUR_MCP_CLIENT_ID"], json.loads(os.environ["OJEUR_MCP_ACCOUNT_LINKS"]),
         enable_v2=os.environ.get("OJEUR_MCP_ENABLE_V2") == "true",
+        additional_client_ids=tuple(cid.strip() for cid in os.getenv("OJEUR_MCP_ADDITIONAL_CLIENT_IDS", "").split(",") if cid.strip()),
     )
