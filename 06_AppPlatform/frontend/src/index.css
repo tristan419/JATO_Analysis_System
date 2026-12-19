@@ -3904,6 +3904,7 @@ table.data-table tr.data-table-group-row.contains-selection td {
   animation: ojeur-reveal 140ms ease-out 200ms backwards;
 }
 .loading-route { position: fixed; }
+html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 .loading-route > span { position: absolute; clip-path: inset(50%); }
 .loading-refresh { position: absolute; text-align: right; z-index: 5; }
 .loading-refresh > span {
