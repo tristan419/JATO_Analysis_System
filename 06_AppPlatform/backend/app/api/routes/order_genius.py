@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import io
+import math
 from calendar import monthrange
 from datetime import date
 from uuid import UUID
 import uuid as uuid_module
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -30,6 +31,7 @@ from app.core.security import (require_min_role, require_roles, validate_country
 from app.db.models import CountryPaymentTermMaster, CountryTemplateFobPeriod, PaymentTermAuditLog, PaymentTermPriceRule, User
 from app.db.session import get_db_session
 from app.infra import order_genius_repository as repo
+from app.services import country_material_finance_import_service as finance_import
 from app.services import material_master_upload_service as upload_svc
 from app.services.backup_utils import backup_ordering_schema
 from app.services.bom_admin_export_service import build_bom_admin_workbook
@@ -47,6 +49,7 @@ from app.services.order_genius_service import (
     update_remark,
 )
 from app.services.ordering_normalization import clean_text, normalize_brand, normalize_brand_text
+from app.services.powertrain_normalizer import normalize_powertrain
 from app.services.coc_fill_service import read_wvta_reference, set_wvta_reference
 from app.services.material_replacement_service import (replacement_catalog, save_replacement,
     material_notices, acknowledge_material_notice)
@@ -111,7 +114,10 @@ def _optional_float_from_body(body: dict, key: str) -> float | None:
     if value in (None, ""):
         return None
     try:
-        return float(value)
+        number = float(value)
+        if not math.isfinite(number):
+            raise ValueError
+        return number
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=f"{key} must be numeric") from exc
 
@@ -1464,6 +1470,95 @@ def list_country_material_finance(
     return {"items": rows}
 
 
+@router.get("/country-material-finance/options")
+def get_country_material_finance_options(
+    country: str = Query(),
+    brand: str | None = Query(None),
+    model: str | None = Query(None),
+    powertrain: str | None = Query(None),
+    version: str | None = Query(None),
+    session: Session = Depends(get_db_session),
+    user=Depends(require_min_role("editor")),
+) -> dict:
+    # Unlike the ordering matrix, CBU also covers templates without a resolved FOB.
+    validate_country_access(session, user.name, user.role, country)
+    rows = repo.list_country_material_finance(session, country, allowed_brands=ordering_brands(session, user), limit=None)
+    options = {"countryCode": country.upper(), "paymentTermCode": None, "colours": []}
+    for key, field, selected in (
+        ("brands", "brand", normalize_brand(brand)),
+        ("models", "modelName", normalize_brand_text(model)),
+        ("powertrains", "powertrain", normalize_powertrain(powertrain) if powertrain else None),
+        ("versions", "version", clean_text(version)),
+    ):
+        options[key] = sorted({row[field] for row in rows if row[field]})
+        if selected:
+            rows = [row for row in rows if row[field] == selected]
+    options["materialCodes"] = sorted(row["materialCode"] for row in rows)
+    return options
+
+
+@router.get("/country-material-finance/history")
+def list_country_material_finance_history(
+    country: str = Query(),
+    material_code: str = Query(min_length=1),
+    limit: int = Query(80, ge=1, le=200),
+    session: Session = Depends(get_db_session),
+    user=Depends(require_min_role("editor")),
+) -> dict:
+    material = clean_text(material_code).upper()
+    if not material:
+        raise HTTPException(400, "material_code is required")
+    row = get_material_sku_country_finance(material, country, session, user)
+    return {"items": repo.list_country_material_finance_history(
+        session, row["countryCode"], material, limit,
+    )}
+
+
+@router.post("/country-material-finance/import-preview")
+def preview_country_material_finance_import(
+    country: str = Form(),
+    file: UploadFile | None = File(None),
+    text: str | None = Form(None),
+    session: Session = Depends(get_db_session),
+    user=Depends(require_min_role("editor")),
+) -> dict:
+    validate_country_access(session, user.name, user.role, country)
+    if bool(file) == bool(clean_text(text)):
+        raise HTTPException(400, "Provide either a file or text")
+    if file:
+        name = file.filename or ""
+        suffix = Path(name).suffix.lower()
+        data = file.file.read(10 * 1024 * 1024 + 1)
+        if len(data) > 10 * 1024 * 1024:
+            raise HTTPException(413, "CBU file exceeds 10 MiB")
+        if suffix in {".xlsx", ".xlsm"}:
+            try:
+                preview = finance_import.parse_country_material_finance_xlsx(data, country, file_name=name)
+            except Exception as exc:
+                raise HTTPException(400, "Invalid CBU workbook") from exc
+        elif suffix in {".csv", ".tsv", ".txt"}:
+            try:
+                text = data.decode("utf-8-sig")
+            except UnicodeDecodeError as exc:
+                raise HTTPException(400, "CBU text files must be UTF-8") from exc
+            preview = finance_import.parse_country_material_finance_text(text, country, source_payload={"fileName": name})
+        elif (file.content_type or "").startswith("image/"):
+            preview = finance_import.parse_country_material_finance_image_local(data, country, file_name=name)
+        else:
+            raise HTTPException(415, "Unsupported CBU file type")
+    else:
+        preview = finance_import.parse_country_material_finance_text(text, country)
+    codes = [row["materialCode"] for row in preview["rows"] if not row["error"]]
+    if codes:
+        visible = {row["materialCode"] for row in repo.list_country_material_finance(
+            session, country, material_codes=codes, allowed_brands=ordering_brands(session, user),
+        )}
+        for row in preview["rows"]:
+            if not row["error"] and row["materialCode"] not in visible:
+                row.update(error="Material outside current scope", update=None)
+    return preview
+
+
 @router.get("/material-skus/{material_code}/country-finance")
 def get_material_sku_country_finance(
     material_code: str,
@@ -1497,23 +1592,8 @@ def patch_material_sku_country_finance(
         raise HTTPException(status_code=400, detail="countryCode is required")
     validate_country_access(session, user.name, user.role, country)
 
-    field_map = {
-        "fob_eur": "fobEur",
-        "retail_price_eur": "retailPriceEur",
-        "wholesale_price_eur": "wholesalePriceEur",
-        "dealer_price_eur": "dealerPriceEur",
-        "cost_eur": "costEur",
-        "margin_eur": "marginEur",
-        "margin_rate": "marginRate",
-        "vehicle_margin_eur": "vehicleMarginEur",
-        "vehicle_margin_rate": "vehicleMarginRate",
-        "vehicle_profit_eur": "vehicleProfitEur",
-        "vehicle_profit_rate": "vehicleProfitRate",
-        "fob_delta_eur": "fobDeltaEur",
-        "margin_delta_eur": "marginDeltaEur",
-    }
     values: dict = {}
-    for db_field, api_field in field_map.items():
+    for db_field, api_field in repo.FINANCE_NUMERIC_FIELDS.items():
         if api_field in body:
             values[db_field] = _optional_float_from_body(body, api_field)
     if "memo" in body:
