@@ -4612,6 +4612,7 @@ export const api = {
 
   /* ── Role Upgrade ──────────────────────────── */
 
+  getOrderingBrands: (signal: AbortSignal) => request<string[]>("/auth/ordering-brands", { signal }),
   requestRoleUpgrade: (payload: { requested_role: string; requestedBrands?: string[]; reason?: string }) =>
     request<Record<string, unknown>>("/auth/role-upgrade/request", {
       method: "POST", body: JSON.stringify(payload),

@@ -14,7 +14,6 @@ import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { getOAuthRedirectTarget } from "../utils/oauthRedirect";
 
 const AUTH_PROFILE_REFRESH_DELAY_MS = 30_000;
-export const ORDERING_BRANDS = ["OMODA", "JAECOO", "EXLANTIX", "LEPAS", "CHERY", "ICAR"] as const;
 const AUTH_PROFILE_REFRESH_IDLE_TIMEOUT_MS = 8_000;
 
 type AuthIdleWindow = Window & typeof globalThis & {

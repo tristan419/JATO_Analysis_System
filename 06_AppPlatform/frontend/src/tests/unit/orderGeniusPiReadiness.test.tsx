@@ -39,6 +39,7 @@ vi.mock("../../components/OrderGeniusGrid", async (original) => ({
       }}>Save next 5</button>
       <output data-testid="eligible-rows">{props.selectableRowIds?.size ?? 0}</output>
       <output data-testid="period-price">{row?.fobEur}</output>
+      <output data-testid="price-columns">{[props.visibleColumns.fob, props.visibleColumns.amount, props.visibleColumns.ttlAmount].join(",")}</output>
       <output data-testid="group-price">{props.rows.find((item) => item.__type === "groupHeader")?.fobEur}</output>
       <output data-testid="display-row-order">{JSON.stringify(props.rows.map((item) => ({
         kind: item.__type, groupKey: item.__groupKey, materialCode: item.materialCode,
@@ -65,6 +66,7 @@ function plan(quantity: number): VehicleAllocationPlan {
 }
 const savedQuantity: QuantityCellResponse = { orderQuantityCellId: "q", countryCode: "CH", orderYear: 2026, orderMonth: 10, materialCode: "T6481QNCLLX0003", quantity: 15, fobEur: 29000, rowVersion: 2 };
 beforeEach(() => {
+  vi.spyOn(api, "getOrderingBrands").mockResolvedValue(["OMODA", "CHERY", "NOVA"]);
   // Isolate notification reads from the quantity request's deliberate 401/403.
   // A delayed unrelated failure must not replace the renewed-session fixture.
   vi.spyOn(api, "getMaterialNotices").mockImplementation(async (country) => ({ countryCode: country, notices: [] }));
@@ -276,6 +278,19 @@ describe("quantity save → PI readiness", () => {
     expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
   });
 
+  it("masks all three price columns without losing column choices or changing prices", async () => {
+    await openOctober();
+    fireEvent.click(screen.getByRole("tab", { name: /Filters/i }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Amount" }));
+    const price = screen.getByTestId("period-price").textContent;
+    const toggle = screen.getByLabelText("Hide prices");
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("price-columns").textContent).toBe("false,false,false");
+    expect(screen.getByTestId("period-price").textContent).toBe(price);
+    fireEvent.click(toggle);
+    expect(screen.getByTestId("price-columns").textContent).toBe("true,false,true");
+  });
+
   it("no saved PI guides directly to PI Batch without changing the month or creating automatically", async () => {
     const create = vi.spyOn(api, "generateVehicleAllocationFromOrderMatrix");
     const preview = vi.spyOn(api, "getMonthlyInvoiceContext").mockRejectedValue(new Error(JSON.stringify({ code: "no_saved_pi",
@@ -351,7 +366,7 @@ describe("quantity save → PI readiness", () => {
     fireEvent.click(button);
     expect(await screen.findByLabelText("Template country")).toBeTruthy();
     expect(screen.getByRole("checkbox", { name: "OMODA" })).toBeTruthy();
-    expect(screen.getByRole("checkbox", { name: "CHERY" })).toBeTruthy();
+    expect(await screen.findByRole("checkbox", { name: "NOVA" })).toBeTruthy();
     expect(reactErrors.mock.calls.filter((args) => String(args[0]).includes("same key"))).toEqual([]);
   });
 

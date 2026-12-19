@@ -140,8 +140,10 @@ describe("selection photo preview", () => {
   it("matches interior by the saved code and never substitutes an exterior with the same HEX", async () => {
     const data = catalog();
     data.bindings[0] = { ...data.bindings[0], kind: "interior", colourKey: "code:BK" };
-    data.groups[0] = { ...data.groups[0], kind: "interior", colourKey: "code:BK" };
+    data.groups[0] = { ...data.groups[0], kind: "interior", colourKey: "code:BK", interiorHex: "#123456" };
     const rendered = render(<MaterialColourPreview material={material} kind="interior" name="Black interior" scope="user" loadCatalog={async () => data} />);
+    await waitFor(() => expect(screen.getByRole("button").style.background).toBe("rgb(18, 52, 86)"));
+    expect(materialAssets.photo).not.toHaveBeenCalled();
     fireEvent.focus(screen.getByRole("button")); await screen.findByAltText("Black interior");
     rendered.unmount();
     render(<MaterialColourPreview material={{ ...material, colourCode: "OTHER" }} kind="exterior" name="Black exterior" scope="user" loadCatalog={async () => catalog()} />);

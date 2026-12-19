@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import { ORDERING_BRANDS, type User } from "../contexts/AuthContext";
+import type { User } from "../contexts/AuthContext";
+import { useOrderingBrands } from "../hooks/useOrderingBrands";
 
 interface Props {
   currentRole: string;
@@ -12,6 +13,7 @@ export function RoleUpgradeModal({ currentRole, onClose, kind = "role" }: Props)
   const [role, setRole] = useState("editor");
   const [reason, setReason] = useState("");
   const [brands, setBrands] = useState<string[]>([]);
+  const brandChoices = useOrderingBrands(kind === "brands");
   const [status, setStatus] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [msg, setMsg] = useState("");
 
@@ -47,7 +49,8 @@ export function RoleUpgradeModal({ currentRole, onClose, kind = "role" }: Props)
                 {kind === "brands" ? <>
                   <label>Brands / 申请品牌</label>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 12 }}>
-                    {ORDERING_BRANDS.map((brand) => <label key={brand}>
+                    {brandChoices.error && <span role="alert">{brandChoices.error}</span>}
+                    {brandChoices.options.map((brand) => <label key={brand}>
                       <input type="checkbox" checked={brands.includes(brand)} onChange={() => setBrands(
                         brands.includes(brand) ? brands.filter((value) => value !== brand) : [...brands, brand],
                       )} /> {brand}

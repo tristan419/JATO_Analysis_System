@@ -270,6 +270,7 @@ def read_catalog(session: Session, materials: dict, *, editor: bool) -> dict:
         "bindings": [{"id": str(b.binding_id), "materialKey": binding_material(b), "kind": b.kind, "colourKey": b.colour_key,
                       "groupId": str(b.asset_group_id) if b.asset_group_id else None, "versionId": str(b.config_version_id) if b.config_version_id else None, "rowVersion": b.row_version} for b in bindings],
         "groups": [{"id": str(g.asset_group_id), "brand": g.brand, "modelName": g.model_name, "kind": g.kind, "colourKey": g.colour_key, "name": g.name, "rowVersion": g.row_version,
+                    "interiorHex": g.interior_hex,
                     "references": [binding_material(b) for b in bindings if b.asset_group_id == g.asset_group_id],
                     "files": [file_metadata(f) for f in files if f.asset_group_id == g.asset_group_id]} for g in groups],
         "versions": [{"id": str(v.version_id), "brand": v.brand, "modelName": v.model_name, "bomTemplate": v.material_no, "number": v.version_no,

@@ -31,7 +31,8 @@ from app.core.security import (
     get_current_user,
     require_min_role,
     is_admin,
-    ORDERING_BRANDS,
+    ordering_brand_options,
+    require_roles,
 )
 from app.db.models import RoleUpgradeRequest, User
 from app.db.session import get_db_session
@@ -368,7 +369,7 @@ def update_my_profile(
     if body.brands is not None:
         if not is_admin(user.role):
             raise HTTPException(403, "Brands are managed by admin / 品牌由管理员分配")
-        db_user.brands = _normalize_brands(body.brands)
+        db_user.brands = _normalize_brands(db, body.brands)
 
     _apply_profile_fields(db_user, body, allow_countries=user.role != "order_filler")
     db.commit()
@@ -434,7 +435,7 @@ def update_user_profile(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if body.brands is not None:
-        user.brands = _normalize_brands(body.brands)
+        user.brands = _normalize_brands(db, body.brands)
     _apply_profile_fields(user, body, allow_countries=True)
     db.commit()
     db.refresh(user)
@@ -442,11 +443,18 @@ def update_user_profile(
     return _user_payload(user)
 
 
-def _normalize_brands(values: list[str]) -> list[str]:
+@router.get("/ordering-brands")
+def list_ordering_brands(db: Session = Depends(get_db_session),
+                         _: UserContext = Depends(require_roles("order_filler", "editor", "admin"))) -> list[str]:
+    return ordering_brand_options(db)
+
+
+def _normalize_brands(db: Session, values: list[str]) -> list[str]:
     brands = {str(value).strip().upper() for value in values}
-    if not brands <= set(ORDERING_BRANDS):
+    options = ordering_brand_options(db)
+    if not brands.issubset(options):
         raise HTTPException(400, "Unknown brand / 未知品牌")
-    return [brand for brand in ORDERING_BRANDS if brand in brands]
+    return [brand for brand in options if brand in brands]
 
 
 def _apply_profile_fields(user: User, body: UserProfileBody, *, allow_countries: bool) -> None:
@@ -549,7 +557,7 @@ def request_role_upgrade(
     db: Session = Depends(get_db_session),
     user: UserContext = Depends(get_current_user),
 ) -> dict:
-    brands = _normalize_brands(body.requested_brands) if body.requested_brands is not None else None
+    brands = _normalize_brands(db, body.requested_brands) if body.requested_brands is not None else None
     if brands is not None and (not brands or not body.reason.strip() or user.role not in {"order_filler", "editor"}):
         raise HTTPException(400, "Select brands and provide a reason / 请选择品牌并填写申请说明")
     if brands is None and body.requested_role != "editor":
@@ -651,10 +659,10 @@ def review_role_upgrade(
         if not db_user:
             raise HTTPException(404, "Stored user not found")
         if req.requested_brands is not None:
-            brands = _normalize_brands(body.brands if body.brands is not None else req.requested_brands)
+            brands = _normalize_brands(db, body.brands if body.brands is not None else req.requested_brands)
             if not brands:
                 raise HTTPException(400, "Approve at least one brand / 至少批准一个品牌")
-            db_user.brands = _normalize_brands([*(db_user.brands or []), *brands])
+            db_user.brands = _normalize_brands(db, [*(db_user.brands or []), *brands])
             _invalidate_me_payload_cache(db_user.username)
         else:
             db_user.role = req.requested_role

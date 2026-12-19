@@ -25,18 +25,19 @@ describe("contextual brand requests", () => {
   });
 
   it("requires brands and a reason, then submits through the existing request API", async () => {
+    vi.spyOn(api, "getOrderingBrands").mockResolvedValue(["OMODA", "NOVA"]);
     const request = vi.spyOn(api, "requestRoleUpgrade").mockResolvedValue({ status: "pending" });
     render(<OrderingBrandNotice user={user("order_filler", [])} />);
     fireEvent.click(screen.getByRole("button", { name: "Request brand access / 申请品牌" }));
     expect(screen.getByText(/批准仅分配品牌，不提升角色/)).toBeTruthy();
     const submit = screen.getByRole("button", { name: "提交申请" });
     expect(submit.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: "OMODA" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "NOVA" }));
     expect(submit.hasAttribute("disabled")).toBe(true);
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Handle vehicle deliveries in CH" } });
     fireEvent.click(submit);
     await waitFor(() => expect(request).toHaveBeenCalledWith({ requested_role: "editor",
-      requestedBrands: ["OMODA"], reason: "Handle vehicle deliveries in CH" }));
+      requestedBrands: ["NOVA"], reason: "Handle vehicle deliveries in CH" }));
     expect(await screen.findByText(/当前状态: pending/)).toBeTruthy();
   });
 });

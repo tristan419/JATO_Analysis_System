@@ -178,6 +178,24 @@ def test_brand_application_reuses_approval_without_role_upgrade(vehicle_db):
     assert stored.brands == ["JAECOO"]
 
 
+def test_bom_brand_is_requestable_but_needs_approval_for_templates(vehicle_db):
+    stored, user = account(vehicle_db, brands=[])
+    _colour_sku(vehicle_db, "BR-001", brand="NOVA")
+    _colour_sku(vehicle_db, "BR-002", brand="NOVA")
+    assert auth.list_ordering_brands(vehicle_db, user).count("NOVA") == 1
+    with pytest.raises(HTTPException) as unknown:
+        auth.request_role_upgrade(auth.RoleUpgradeRequestBody(requestedBrands=["UNKNOWN"], reason="Test"), vehicle_db, user)
+    assert unknown.value.status_code == 400
+    request = auth.request_role_upgrade(auth.RoleUpgradeRequestBody(requestedBrands=["nova"], reason="New range"), vehicle_db, user)
+    with pytest.raises(HTTPException) as denied:
+        allocation._management_scope(vehicle_db, user, "CH", ["NOVA"])
+    assert denied.value.status_code == 403
+    auth.review_role_upgrade(UUID(request["requestId"]), auth.ReviewUpgradeBody(status="approved"),
+                             vehicle_db, UserContext(name="admin", role="admin"))
+    assert stored.role == "order_filler" and ordering_brands(vehicle_db, user) == {"NOVA"}
+    assert allocation._management_scope(vehicle_db, user, "CH", ["nova"]) == ("CH", {"NOVA"})
+
+
 def test_old_token_uses_current_db_role_active_status_and_scope(vehicle_db, monkeypatch):
     stored, _ = account(vehicle_db, "changed", "admin")
     token = auth_service.session_store.create("changed", "admin")

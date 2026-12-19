@@ -528,6 +528,24 @@ def test_actual_image_formats_produce_bounded_webp_renditions(format):
             assert not image.info.get("exif")
 
 
+def test_interior_swatches_use_shared_album_version_and_editor_scope(client, db):
+    album = group(db)
+    path = f"/v1/order-genius/material-assets/groups/{album.asset_group_id}/interior-swatch"
+    payload = {"rowVersion": 1, "interiorHex": "#112233|#aabbcc"}
+    assert client.put(path, json=payload).status_code == 422  # Never modify the exterior library.
+    album.kind, album.colour_key = "interior", "name:BLACK-BLACK"
+    db.commit()
+    assert client.put(path, json={**payload, "interiorHex": "red"}).status_code == 422
+    assert client.put(path, json=payload).status_code == 200
+    assert client.put(path, json=payload).status_code == 409
+    result = client.get("/v1/order-genius/material-assets").json()["groups"][0]
+    assert (result["interiorHex"], result["rowVersion"]) == ("#112233|#AABBCC", 2)
+    assert client.put(path, json={"rowVersion": 2, "interiorHex": None}).status_code == 200
+    assert album.interior_hex is None
+    app.dependency_overrides[get_current_user] = lambda: UserContext("order_filler", "f")
+    assert client.put(path, json={**payload, "rowVersion": 3}).status_code == 403
+
+
 def test_60_mb_photo_is_stored_under_6_mb_not_alongside_original(db):
     original = photo("TIFF", (5000, 4000))
     assert 50_000_000 < len(original) < 70_000_000

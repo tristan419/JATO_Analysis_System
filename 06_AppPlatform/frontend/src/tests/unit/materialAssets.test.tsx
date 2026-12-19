@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { materialAssets } from "../../api/materialAssets";
 import { MaterialAssetsPage } from "../../pages/MaterialAssetsPage";
 import { MaterialAssetInspector } from "../../components/orderGenius/MaterialAssetInspector";
+import { dominantHex } from "../../components/orderGenius/InteriorSwatchEditor";
 import { MaterialAssetUpload } from "../../components/orderGenius/MaterialAssetUpload";
 import { MaterialAssetDownload } from "../../components/orderGenius/MaterialAssetDownload";
 import * as assetApi from "../../api/materialAssets";
@@ -35,6 +36,31 @@ afterEach(() => {
   if (blobArrayBuffer) Object.defineProperty(Blob.prototype, "arrayBuffer", blobArrayBuffer); else Reflect.deleteProperty(Blob.prototype, "arrayBuffer");
 });
 describe("Material Assets", () => {
+  it("averages the dominant colour bin and ignores transparent pixels and outliers", () => {
+    expect(dominantHex(new Uint8ClampedArray([10, 20, 30, 255, 255, 255, 255, 255,
+      12, 22, 28, 255, 255, 255, 255, 0, 255, 255, 255, 0]))).toBe("#0B151D");
+    expect(dominantHex(new Uint8ClampedArray([1, 2, 3, 0]))).toBeNull();
+  });
+  it("only saves a valid interior swatch on explicit confirmation, never as an exterior change", async () => {
+    const data = catalog();
+    Object.assign(data.bindings[0], { kind: "interior", colourKey: "name:BLACK" });
+    Object.assign(data.groups[0], { kind: "interior", colourKey: "name:BLACK", files: [] });
+    const save = vi.spyOn(materialAssets, "saveInteriorSwatch").mockResolvedValue({ saved: true });
+    const reload = vi.fn().mockResolvedValue(undefined);
+    render(<MaterialAssetInspector catalog={data} material={data.materials[0]} editor t={t} scope="test" onReload={reload} />);
+    fireEvent.click(screen.getByText(/Interior swatch/));
+    const first = screen.getByLabelText("Interior HEX 1");
+    fireEvent.change(first, { target: { value: "#12" } });
+    const button = screen.getByRole<HTMLButtonElement>("button", { name: "Save swatch" });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(first, { target: { value: "#112233" } });
+    fireEvent.click(screen.getByLabelText("Dual"));
+    fireEvent.change(screen.getByLabelText("Interior HEX 2"), { target: { value: "#aabbcc" } });
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    await waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(save).toHaveBeenCalledWith("album", 1, "#112233|#AABBCC");
+  });
   it("sends monthly ZIP parameters as JSON through the actual binary client", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("zip", { status: 200, headers: { "Content-Type": "application/zip" } }));
     vi.stubGlobal("fetch", fetch);
