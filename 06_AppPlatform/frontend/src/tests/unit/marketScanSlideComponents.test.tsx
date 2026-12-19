@@ -1,3 +1,6 @@
+// @vitest-environment jsdom
+
+import { fireEvent, render } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -9,7 +12,12 @@ import { DrilldownSection } from "../../pages/MarketScanPage";
 import type { MarketScanDrilldownPage } from "../../types";
 
 vi.mock("../../components/LazyPlotlyChart", () => ({
-  LazyPlotlyChart: ({ data }: { data: unknown }) => <div>{JSON.stringify(data)}</div>,
+  LazyPlotlyChart: ({ data, onClick }: {
+    data: unknown;
+    onClick?: (event: { points: { y: string }[] }) => void;
+  }) => (
+    <div onClick={() => onClick?.({ points: [{ y: "Range model" }] })}>{JSON.stringify(data)}</div>
+  ),
   preloadPlotlyChartRuntime: () => undefined,
 }));
 
@@ -55,6 +63,33 @@ describe("DrilldownSection active window", () => {
   it("shows an explicit empty state for an empty active monthly window", () => {
     expect(markup(page, false)).toContain("当前销量口径及筛选下暂无排行数据");
     expect(markup(page, false)).not.toContain("Range model");
+  });
+  it("opens the plotted model or the focused fuel row with its original scope", () => {
+    const onModelClick = vi.fn();
+    const panel = {
+      fuelType: "BEV", monthTitle: "Month", ytdTitle: "YTD", rolling12Title: "R12",
+      monthRanking: [], ytdRanking: [], rolling12Ranking: [],
+      customRangeRanking: page.customRangeTotalRanking!.items,
+    };
+    const { container, getAllByRole, unmount } = render(<DrilldownSection
+      page={{ ...page, fuelPanels: [panel], originFuelPanels: [
+        { origin: "China", originLabel: "中系", fuelPanels: [panel] },
+      ] }}
+      fuelOrder={["BEV"]} salesMode="month" customRangeActive showDataLabels
+      exportSettings={DEFAULT_EXPORT} onModelClick={onModelClick}
+    />);
+    const [regular, china] = getAllByRole("button", { name: /Range model/ });
+    fireEvent.mouseOver(regular);
+    expect(onModelClick).not.toHaveBeenCalled();
+    expect(regular.querySelector(".market-scan-ranking-row-bar")?.getAttribute("title")).toContain("Business");
+    fireEvent.click(container.querySelector(".market-scan-ranking-chart-shell > div")!);
+    fireEvent.click(regular);
+    fireEvent.keyDown(china, { key: "Enter" });
+    fireEvent.keyDown(regular, { key: " " });
+    expect(onModelClick.mock.calls).toEqual([
+      ["Range model"], ["Range model", "BEV"], ["Range model", "BEV", "中系"], ["Range model", "BEV"],
+    ]);
+    unmount();
   });
   it("uses custom range data for ordinary and China fuel panels", () => {
     const panel = {

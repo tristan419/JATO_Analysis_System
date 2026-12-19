@@ -1,6 +1,6 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.api.schemas import (
     HeroProductDeckRequest,
@@ -174,9 +174,13 @@ def patch_hero_product_spec(
 @router.get("/ranking-trend")
 def ranking_trend(
     country: str = Query(...),
-    brand: str = Query(...),
+    brand: str = Query(default=""),
     model: str | None = Query(default=None),
     segment: str | None = Query(default=None),
+    body_type: str | None = Query(default=None),
+    origin: str | None = Query(default=None),
+    panel_fuel: str | None = Query(default=None),
+    target_period: str | None = Query(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     source_table: str = Query(default="monthly_brand_ranking"),
     fuel_types: list[str] | None = Query(default=None),
     msrp_min: float | None = Query(default=None),
@@ -186,11 +190,17 @@ def ranking_trend(
     sort_by: str = Query(default="sales"),
     _=Depends(optional_viewer),
 ) -> dict:
+    if not brand.strip() and not (model or "").strip():
+        raise HTTPException(status_code=422, detail="A brand or model is required.")
     return query_ranking_trend(
         country=country,
         brand=brand,
         model=model,
         segment=segment,
+        body_type=body_type,
+        origin=origin,
+        panel_fuel=panel_fuel,
+        target_period=target_period,
         source_table=source_table,
         fuel_types=fuel_types,
         msrp_min=msrp_min,

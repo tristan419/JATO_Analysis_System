@@ -4180,9 +4180,13 @@ def _build_all_drilldowns(
 def query_ranking_trend(
     *,
     country: str,
-    brand: str,
+    brand: str = "",
     model: str | None = None,
     segment: str | None = None,
+    body_type: str | None = None,
+    origin: str | None = None,
+    panel_fuel: str | None = None,
+    target_period: str | None = None,
     source_table: str = "monthly_brand_ranking",
     fuel_types: list[str] | None = None,
     msrp_min: float | None = None,
@@ -4191,7 +4195,7 @@ def query_ranking_trend(
     length_max: float | None = None,
     sort_by: str = "sales",
 ) -> dict[str, Any]:
-    """Return monthly trend data for a brand (or brand+model) under current filters.
+    """Return monthly trend data for a brand, brand+model or ranked model.
 
     *sort_by*: ``"sales"`` (total across all months, default) or ``"growth"``
     (latest-month YoY % change).
@@ -4200,19 +4204,25 @@ def query_ranking_trend(
     country_options = _country_options(repo.current_dataset_token())
     selected_country = _normalize_country_lookup(country, country_options)
 
+    month_cols = [
+        col for col in columns.month_columns
+        if not target_period or _month_column_to_period(col) <= target_period
+    ]
     selected_columns = [
         columns.country_value, columns.make, columns.model,
         columns.segment, columns.powertrain, columns.length, columns.msrp,
-        *columns.month_columns,
+        *month_cols,
     ]
-    if columns.drive_type and columns.drive_type not in selected_columns:
-        selected_columns.append(columns.drive_type)
+    if body_type and columns.body_type:
+        selected_columns.append(columns.body_type)
+    if origin and columns.origin:
+        selected_columns.append(columns.origin)
 
     dataset = repo._open_dataset()
     filter_expression = repo._build_filter_expression({columns.country_value: [selected_country["value"]]})
     table = dataset.to_table(columns=selected_columns, filter=filter_expression)
     frame = table.to_pandas()
-    frame = _ensure_numeric_columns(frame, list(columns.month_columns))
+    frame = _ensure_numeric_columns(frame, month_cols)
     frame["__brand"] = frame[columns.make].astype(str).str.strip()
     frame["__model"] = frame[columns.model].astype(str).str.strip()
     frame["__segment_raw"] = frame[columns.segment].astype(str).str.strip()
@@ -4221,8 +4231,14 @@ def query_ranking_trend(
     frame["__msrp"] = pd.to_numeric(frame[columns.msrp], errors="coerce").fillna(0.0)
 
     # Apply filters
-    if segment:
-        frame = frame[frame["__segment_raw"] == segment]
+    if segment == ALL_SUV_DRILLDOWN_KEY:
+        frame = frame[frame["__segment_raw"].str.startswith("SUV", na=False)]
+    elif segment:
+        frame = frame[frame["__segment_raw"].isin(segment.split(", "))]
+    if body_type:
+        frame = frame[frame[columns.body_type].astype(str).str.strip().isin(body_type.split(", "))] if columns.body_type else frame.iloc[:0]
+    if origin:
+        frame = frame[frame[columns.origin].map(_normalize_origin) == origin] if columns.origin else frame.iloc[:0]
     if fuel_types:
         resolved: list[str] = []
         for f in fuel_types:
@@ -4240,16 +4256,18 @@ def query_ranking_trend(
         frame = frame[frame["__length"] >= float(length_min)]
     if length_max is not None:
         frame = frame[frame["__length"] <= float(length_max)]
-    market_frame = frame.copy()
-
-    # Filter by brand (and optionally model) — case-insensitive
-    brand_lower = brand.strip().lower()
-    frame = frame[frame["__brand"].str.lower() == brand_lower]
-    entity_type = "brand"
-    if model:
-        model_lower = model.strip().lower()
-        frame = frame[frame["__model"].str.lower() == model_lower]
-        entity_type = "model"
+    # Fuel cards show a single powertrain's share of the whole selected segment.
+    market_frame = frame
+    if panel_fuel:
+        frame = frame[frame["__powertrain"] == panel_fuel]
+    if brand:
+        frame = frame[frame["__brand"].str.lower() == brand.strip().lower()]
+        if model:
+            frame = frame[frame["__model"].str.lower() == model.strip().lower()]
+    else:
+        # Drilldowns group by the exact model label, not by a parsed brand prefix.
+        frame = frame[frame["__model"] == model]
+    entity_type = "model" if model else "brand"
 
     if frame.empty:
         return {
@@ -4261,15 +4279,14 @@ def query_ranking_trend(
             "models": [],
         }
 
-    month_cols = [c for c in columns.month_columns if c in frame.columns]
     period_to_column = {_month_column_to_period(c): c for c in month_cols}
     month_records = []
     for mc in month_cols:
         col_series = pd.to_numeric(frame[mc], errors="coerce").fillna(0.0)
         total = float(col_series.sum())
-        if total <= 0:
-            continue
         period = _month_column_to_period(mc)
+        if total <= 0 and period != target_period:
+            continue
         month_records.append({
             "month": period,
             "_sourceColumn": mc,
@@ -4372,7 +4389,8 @@ def query_ranking_trend(
             "country": selected_country["label"],
             "segment": segment,
             "sourceTable": source_table,
-            "filtersApplied": bool(fuel_types or msrp_min or msrp_max or length_min or length_max),
+            "filtersApplied": bool(segment or body_type or origin or panel_fuel or target_period or fuel_types
+                                   or msrp_min or msrp_max or length_min or length_max),
         },
         "summary": {
             "currentMonthSales": latest.get("sales", 0),
