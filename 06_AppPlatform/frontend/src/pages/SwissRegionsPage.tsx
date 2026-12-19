@@ -1,10 +1,12 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactElement } from "react";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
 import "./SwissRegionsPage.css";
+
+const SwissBusinessMap = lazy(() => import("./SwissBusinessMap"));
 
 const vehicles = [["cars", "乘用车"], ["lcv", "轻型商用车"], ["all", "全部车辆"]] as const;
 type Vehicle = typeof vehicles[number][0];
@@ -108,6 +110,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [vehicle, setVehicle] = useState<Vehicle>("cars");
   const [selected, setSelected] = useState<string>("");
   const [locations, setLocations] = useState<string>("");
+  const [online, setOnline] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -117,10 +120,9 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     return () => controller.abort();
   }, []);
 
-  if (!data) return error ? <p role="alert" className="alert">{error}</p> : <p role="status">读取瑞士月报…</p>;
-  const periods = Object.keys(data.months).sort().reverse();
+  const periods = Object.keys(data?.months ?? {}).sort().reverse();
   const period = month || periods[0];
-  const current = data.months[period] ?? {};
+  const current = data?.months[period] ?? {};
   const counts = countsFor(current, vehicle);
   const ranking = cantons.map(({ code }) => ({ code, count: counts[code] }))
     .sort((a, b) => (b.count ?? -1) - (a.count ?? -1));
@@ -131,25 +133,31 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const partial = vehicle === "all" && mapped.some(({ code }) => current.cars?.[code] == null || current.lcv?.[code] == null);
   const lines = locations.split(/\r?\n/).filter(line => line.trim());
   const dealers = lines.flatMap(line => {
-    const [name, latitude, longitude, extra] = line.split(/[,，\t]/).map(part => part.trim());
+    const [name, latitude, longitude, ...address] = line.split(/[,，\t]/).map(part => part.trim());
     const lat = Number(latitude), lon = Number(longitude);
-    if (!name || extra != null || !(lat >= 45.8 && lat <= 47.9 && lon >= 5.9 && lon <= 10.5)) return [];
-    const [x, y] = project([lon, lat]);
-    return [{ name, x, y }];
+    if (!name || !(lat >= 45.8 && lat <= 47.9 && lon >= 5.9 && lon <= 10.5)) return [];
+    return [{ name, lat, lon, address: address.join(", ") }];
   });
 
   return <section className="crud-shell swiss-page">
     <header className="header-card crud-hero">
       <div><span className="page-kicker">SwissDeck / Switzerland</span><h1>瑞士网点与州级上牌</h1></div>
-      <div className="swiss-controls">
+      <div className="swiss-controls" aria-label="地图视图">
+        <button className={online ? "btn btn-secondary" : "btn btn-primary"} aria-pressed={!online} onClick={() => setOnline(false)}>州级上牌</button>
+        <button className={online ? "btn btn-primary" : "btn btn-secondary"} aria-pressed={online} onClick={() => setOnline(true)}>商家地图</button>
+      </div>
+      {!online && data && <div className="swiss-controls">
         <select aria-label="上牌月份" value={period ?? ""} disabled={!period} onChange={e => setMonth(e.target.value)}>
           {!period && <option value="">暂无月份</option>}
           {periods.map(key => <option key={key}>{key}</option>)}
         </select>
         {vehicles.map(([key, label]) => <button key={key} aria-pressed={key === vehicle}
           className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
-      </div>
+      </div>}
     </header>
+    {online ? <Suspense fallback={<p role="status">加载商家地图…</p>}>
+      <SwissBusinessMap dealers={dealers} />
+    </Suspense> : error ? <p role="alert" className="alert">{error}</p> : !data ? <p role="status">读取瑞士月报…</p> : <>
     <div className="swiss-grid">
       <section className="card swiss-map">
         <div className="swiss-data">
@@ -169,7 +177,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
               <title>{names[code]} · {format(value)}</title>
             </path>;
           })}
-          {dealers.map(({ name, x, y }, index) => <circle key={index} cx={x} cy={y} r="5"><title>{name}</title></circle>)}
+          {dealers.map(({ name, lat, lon }, index) => {
+            const [x, y] = project([lon, lat]);
+            return <circle key={index} cx={x} cy={y} r="5"><title>{name}</title></circle>;
+          })}
         </svg>
         <div className="swiss-legend">
           <span>0 <i /> {format(max)} 辆</span><span>灰色：无记录</span><span>红点：门店 {dealers.length}</span>
@@ -186,13 +197,15 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     </div>
     <p>来源：JATO 瑞士分州文件，独立于全国 JATO。文件合计含列支敦士登和未知地区，地图只统计瑞士各州。
       {data.updatedAt && ` 最近发布：${new Date(data.updatedAt).toLocaleString()}`}</p>
+    </>}
     <details className="card swiss-tools">
-      <summary>叠加门店坐标（仅本页，不上传）</summary>
-      <label>每行一个门店：名称、纬度、经度（WGS84），用逗号或制表符分隔。
+      <summary>叠加门店坐标（仅本页，不保存）</summary>
+      {online && <p>在线定位会请求相应区域的地图。门店名称与地址仅在点击外部地图链接时传给地图服务。</p>}
+      <label>每行一个门店：名称、纬度、经度（WGS84）、地址（选填），用逗号或制表符分隔。
         <textarea rows={4} value={locations} onChange={event => setLocations(event.target.value)} />
       </label>
       {dealers.length < lines.length && <p role="alert">{lines.length - dealers.length} 行格式无效或超出地图范围，未显示。</p>}
     </details>
-    {admin && <SwissUpdate onPublish={next => { setData(next); setMonth(""); }} />}
+    {!online && admin && data && <SwissUpdate onPublish={next => { setData(next); setMonth(""); }} />}
   </section>;
 }

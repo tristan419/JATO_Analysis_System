@@ -10,8 +10,12 @@ const { user, request } = vi.hoisted(() => ({
 }));
 vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user }) }));
 vi.mock("../../api/core", () => ({ request }));
+vi.mock("maplibre-gl", () => ({
+  Map: class { constructor() { throw new Error("WebGL unavailable"); } },
+}));
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   request.mockReset();
   user.role = "viewer";
   user.secondaryCountries = ["CH"];
@@ -50,8 +54,43 @@ it("requires CH or administrator access on navigation and direct entry", () => {
   user.secondaryCountries = [];
   render(<SwissRegionsPage />);
   expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByText("商家地图")).toBeNull();
   expect(JSON.stringify(filterMenuByRole(MEGA_MENU_ITEMS, "viewer", ["DE"]))).not.toContain("/market/swiss-regions");
   expect(JSON.stringify(filterMenuByRole(MEGA_MENU_ITEMS, "viewer", ["CH"]))).toContain("/market/swiss-regions");
+});
+
+it("only contacts public maps on demand and keeps addresses usable without WebGL or monthly data", async () => {
+  request.mockRejectedValueOnce(new Error("No report"));
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
+    type: "way", id: 12, center: { lat: 47.36, lon: 7.31 },
+    tags: { name: "Garage A", "addr:street": "Rue du Test", "addr:housenumber": "2", website: "javascript:bad" },
+  }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText("No report");
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.36,7.31,Rue 3, Develier" } });
+  fireEvent.click(screen.getByText("商家地图"));
+  fireEvent.click(await screen.findByText("Garage A"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Rue du Test 2");
+  expect(screen.queryByText(/官网/)).toBeNull();
+  expect(screen.getByText(/导航 ↗/).getAttribute("href")).toContain("destination=47.360000%2C%207.310000");
+  fireEvent.click(screen.getByText("Local"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Rue 3, Develier");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls[0][0]).not.toContain("Local");
+});
+
+it("handles lookup failure without claiming the business is an authorized dealership", async () => {
+  request.mockResolvedValueOnce({ months: {} });
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("商家地图"));
+  await screen.findByText(/在线查询暂不可用/);
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Route de Delémont 63");
+  expect(screen.getByText(/公开商家不代表/)).toBeTruthy();
+  fireEvent.click(screen.getByText("州级上牌"));
+  expect(screen.getByText(/尚未发布瑞士分州月报/)).toBeTruthy();
 });
 
 it("publishes a separate Swiss preview only on explicit admin confirmation", async () => {

@@ -27,13 +27,44 @@
 .swiss-tools label { display: grid; gap: 8px; margin: 12px 0; }
 .swiss-tools textarea { width: 100%; padding: 10px; resize: vertical; }
 .swiss-tools [role="alert"] { color: var(--c-danger); }
+.swiss-streets, .swiss-places { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.swiss-streets input { flex: 1 1 200px; min-width: 0; border: 1px solid var(--c-border-soft); padding: 10px; font: inherit; }
+.swiss-canvas { height: clamp(390px, 58vh, 760px); background: #edf1f4; border-radius: 8px; }
+.swiss-canvas .swiss-pin {
+  width: 22px; height: 22px; padding: 0; border: 3px solid white; border-radius: 50%;
+  background: #1964c0; box-shadow: 0 1px 5px #122f5785; cursor: pointer;
+}
+.swiss-canvas .swiss-pin[data-local="true"] { background: #cc3726; }
+.swiss-canvas .swiss-pin[aria-pressed="true"] { outline: 4px solid #12365c; z-index: 1; }
+.swiss-popup .maplibregl-popup-content {
+  white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; padding: 9px 12px;
+  color: #23354c; pointer-events: none; box-shadow: 0 3px 15px #0b254432;
+}
+.swiss-popup .maplibregl-popup-content::first-line { font-weight: 700; }
+.swiss-places { overflow-wrap: anywhere; }
+.swiss-places h2 { font-size: 16px; margin: 0; }
+.swiss-detail { padding: 14px; background: var(--c-primary-light); border-radius: 8px; line-height: 1.6; }
+.swiss-detail p { margin: 4px 0; }
+.swiss-detail a { display: inline-block; margin-right: 12px; color: #144c92; }
+.swiss-hits { flex: 1 1 0; overflow-y: auto; min-height: 156px; }
+.swiss-hits button {
+  display: grid; gap: 4px; padding: 12px 8px; width: 100%; text-align: left; color: inherit;
+  background: transparent; border: 0; border-bottom: 1px solid var(--c-border-light); font: inherit; cursor: pointer;
+}
+.swiss-hits button:hover, .swiss-hits button[aria-pressed=true] { background: var(--c-primary-light); }
+.swiss-hits span { font-size: 13px; color: var(--c-text-secondary); }
 @media (max-width: 1000px) {
   .swiss-grid { grid-template-columns: minmax(0, 1fr); }
   .swiss-list > div { flex-basis: 320px; }
+  .swiss-hits { flex-basis: 270px; }
+  .swiss-canvas { height: 42vh; min-height: 280px; }
+  .swiss-live { gap: 8px; }
 }
 @media (max-width: 640px) {
   .swiss-data { grid-template-columns: repeat(2, 1fr); }
   .swiss-page .header-card h1 { font-size: 24px; }
   .swiss-controls .btn { padding-inline: 8px; }
   .swiss-legend a { margin-left: 0; }
+  .swiss-streets input { flex-basis: 100%; }
+  .swiss-streets .btn { font-size: 12px; }
 }
