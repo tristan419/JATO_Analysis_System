@@ -34,6 +34,9 @@ class FieldMetric(MarketInput):
 class MarketQuery(MarketInput):
     dataset: Name = "registrations"
     filters: MarketFilters = Field(default_factory=MarketFilters)
+    latest_per_country: bool = Field(
+        default=False, description="Return each market's latest observed month, including Country and Month. Omit time_range."
+    )
     group_by: list[Name] = Field(default_factory=list, max_length=8)
     metrics: list[Literal["registrations", "market_share", "rank"] | FieldMetric] = Field(
         default_factory=lambda: ["registrations"], max_length=8

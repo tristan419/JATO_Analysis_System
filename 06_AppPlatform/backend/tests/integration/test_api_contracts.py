@@ -203,6 +203,14 @@ def test_ojeur_mcp_uses_same_dashboard_values_and_current_access(assistant_wareh
             website = assistant_warehouse.post("/v1/analysis/market-query", json=data_query)
             assert website.status_code == 200, website.text
             assert v2_result["structuredContent"] == website.json()
+            snapshot = v2("compare_data", {"query": {"group_by": ["Country"]}})["structuredContent"]
+            assert snapshot["effectiveFilters"]["timeRange"] == {"start": "2026-09", "end": "2026-09"}
+            assert [r["registrations"] for r in snapshot["items"]] == [25, 9]
+            latest = {"latest_per_country": True}
+            dated = v2("query_data", {"query": latest})["structuredContent"]
+            assert dated == assistant_warehouse.post("/v1/analysis/market-query", json=latest).json()
+            assert [(r["Country"], r["Month"], r["registrations"]) for r in dated["items"]] == [
+                ("瑞典", "2026-10", 26), ("丹麦", "2026-09", 9)]
             comparison = v2("compare_data", {"query": {**data_query, "comparisons": ["MoM"]}})
             assert comparison["structuredContent"]["items"][0]["MoM"] == pytest.approx((22 / 19 - 1) * 100)
             chart = v2("get_chart_data", {"group": "market_structure", "chart": "powertrain_mix", "filters": filters})
