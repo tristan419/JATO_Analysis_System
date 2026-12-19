@@ -117,8 +117,9 @@ describe("Market Scan async loading feedback", () => {
     expect(requestCall).toBeGreaterThan(requestStart);
     expect(requestFinally).toBeGreaterThan(requestCall);
     expect(requestStop).toBeGreaterThan(requestFinally);
-    expect(source).toContain('const showViewTransitionOverlay = refreshingActiveView && loadingPresentation === "view";');
-    expect(source).toContain('{showViewTransitionOverlay ? (\n              <div className="market-scan-refresh-layer">');
+    expect(source).toContain('loading && (!deck || (refreshingActiveView && loadingPresentation === "view"))');
+    expect(source).not.toContain("MarketScanDeckSkeleton");
+    expect(source).toMatch(/showViewTransitionOverlay \? \(\s*<div className="market-scan-refresh-layer">/);
     expect(source).toContain('mode="overlay"');
     expect(source).not.toContain("results.overview.summary.customRangeLabel");
   });
