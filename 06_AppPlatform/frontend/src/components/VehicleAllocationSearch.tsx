@@ -52,9 +52,10 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
   }, []);
   function edit(value: string): void {
     request.current += 1; abort.current?.abort(); setResult(null); setError("");
+    if (result && value.trim()) showResults.current([]);
     if (value === query) setRetry((current) => current + 1);
     setQuery(value); setOpen(Boolean(value));
-    if (!value) { setRawOpen(false); onApply("", null); showResults.current(null); }
+    if (!value.trim()) { setRawOpen(false); onApply("", null); showResults.current(null); }
   }
   async function select(replace: boolean): Promise<void> {
     if (!result || loading || busy) return;
@@ -71,13 +72,16 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
   }
   function submit(event: FormEvent<HTMLFormElement>): void { event.preventDefault(); setOpen(true); if (error) setRetry((value) => value + 1); }
   const missing = result?.missingVins ?? [];
+  const shipments = open && result ? [...new Set(result.vehicles.map(v =>
+    [v.piCode, v.shipmentBatchCode, v.shipName, v.eta && `ETA ${v.eta}`].filter(Boolean).join(" · ")
+  ))] : [];
   return <div className="va-search-container" ref={root} onKeyDown={(event) => { if (event.key === "Escape") { setOpen(false); setRawOpen(false); } }}>
     <form className="va-search" onSubmit={submit}>
       <div className="va-search-control">
         <button type="submit" className="btn-ghost va-search-icon" aria-label="Search / 搜索" disabled={busy || !eligible}><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg></button>
         <input disabled={busy} aria-label="Search PI, VIN, material / 搜索" role="combobox" aria-expanded={open && Boolean(result?.matched)}
           readOnly={parsed.vins !== null} value={parsed.vins !== null ? `${parsed.vins.length} VINs · 查看` : query}
-          placeholder="搜索国家、车型、物料，或粘贴 VIN…" onChange={(event) => edit(event.target.value)}
+          placeholder="Search country, model, material, PI, shipment batch or ship, or paste VINs…" onChange={(event) => edit(event.target.value)}
           onPaste={(event) => { const text = event.clipboardData.getData("text"); if (event.currentTarget.readOnly || /[\n\r\t]/.test(text)) { event.preventDefault(); edit(text); } }}
           onClick={() => { setOpen(true); if (parsed.vins !== null) setRawOpen(true); }} onFocus={() => setOpen(true)}
           onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
@@ -90,7 +94,7 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
         {query && <button type="button" className="btn-ghost" aria-label="Clear search / 清空搜索" onClick={() => edit("")}>×</button>}
       </div>
     </form>
-    <div className="va-search-feedback" role="status">{loading ? "查询中…" : parsed.error || error || (eligible && result && !result.matched ? "No matches / 无匹配结果" : "")}</div>
+    <div className="va-search-feedback" role="status">{loading ? "Searching…" : parsed.error || error || (eligible && result && !result.matched ? "No matches / 无匹配结果" : "")}</div>
     {open && (rawOpen || (!loading && !error && Boolean(result?.matched))) && <section className="va-search-preview" aria-label="Search preview / 搜索预览">
       {rawOpen && <label>VIN 原文<textarea aria-label="VIN source / VIN原文" value={query} onChange={(event) => edit(event.target.value)} /><button type="button" className="btn-ghost" onClick={() => setRawOpen(false)}>收起原文</button></label>}
       {parsed.duplicates > 0 && <small>已去重 {parsed.duplicates} 条</small>}
@@ -100,6 +104,8 @@ export function VehicleAllocationSearch({ busy, onApply, onAdd, onPreview, selec
         <button type="button" className="va-search-select" disabled={busy} onClick={() => void select(true)}>勾选这 {result.matched} 台</button>
         {selectedCount > 0 && <button type="button" className="btn-secondary" disabled={busy} onClick={() => void select(false)}>追加</button>}
       </div>}
+      {!loading && !error && shipments.slice(0, 3).map(label => <div key={label} className="va-search-shipment">{label}</div>)}
+      {!loading && !error && shipments.length > 3 && <small>+{shipments.length - 3} more · See Overview</small>}
     </section>}
   </div>;
 }

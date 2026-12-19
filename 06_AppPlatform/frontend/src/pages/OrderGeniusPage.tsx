@@ -864,10 +864,21 @@ export function OrderGeniusPage() {
   const [historicalPriceReasons, setHistoricalPriceReasons] = useState<Record<string, string>>({});
   const [piBatchCreatedCodes, setPiBatchCreatedCodes] = useState<string[]>([]);
   const [piAllocationPlans, setPiAllocationPlans] = useState<Record<string, VehicleAllocationPlan>>({});
-  const [piExistingBatches, setPiExistingBatches] = useState<PiOrderHeader[]>([]);
+  const [piBatchesByCountry, setPiBatchesByCountry] = useState<Record<string, PiOrderHeader[]>>({});
+  const piExistingBatches = useMemo(() => {
+    const batches = new Map<string, PiOrderHeader>();
+    for (const batch of Object.values(piBatchesByCountry).flat()) {
+      const previous = batches.get(batch.piCode);
+      if (!previous || previous.rowVersion < batch.rowVersion) batches.set(batch.piCode, batch);
+    }
+    return Array.from(batches.values()).sort((a, b) => b.piCode.localeCompare(a.piCode));
+  }, [piBatchesByCountry]);
   const [piPlanLoading, setPiPlanLoading] = useState(false);
   const [piPlanError, setPiPlanError] = useState("");
   const [piBatchRefreshKey, setPiBatchRefreshKey] = useState(0);
+  const [piQuantityRevision, setPiQuantityRevision] = useState(0);
+  const loadedPiScope = useRef("");
+  const dirtyPiCountries = useRef(new Set<string>());
   const matrixRequestIdRef = useRef(0);
   const countryInitDone = useRef(false);
   const countryScopeReady = countryInitDone.current;
@@ -878,13 +889,15 @@ export function OrderGeniusPage() {
     setMatrices({});
     setOptions(null);
     setQuantityDrafts({});
-    setSavingCells(new Set()); setCellErrors({}); quantitySavesRef.current.clear();
+    setSavingCells(new Set()); setCellErrors({}); quantitySavesRef.current = new Map();
     setQuantityDraftAllocations({}); setQuantityIssue(null); setPiBatchIssue(null); setLocateTarget(null);
     quantityVersionRef.current = {};
     setPiSelectedRowIds(new Set());
     setPiBatchQuantities({});
     setPiAllocationPlans({});
-    setPiExistingBatches([]);
+    setPiBatchesByCountry({});
+    loadedPiScope.current = "";
+    dirtyPiCountries.current.clear();
     setQtyImportPreview(null);
     setQtyImportFile(null);
     setShowQtyImport(false);
@@ -1400,10 +1413,10 @@ export function OrderGeniusPage() {
   // Stable refs so callback identity doesn't change on re-render (prevents grid flash)
   const selCountriesRef = useRef(selectedCountries); selCountriesRef.current = selectedCountries;
   const selYearRef = useRef(selectedYear); selYearRef.current = selectedYear;
+  const selMonthRef = useRef(selectedMonth); selMonthRef.current = selectedMonth;
   const loadMatricesRef = useRef(loadMatrices); loadMatricesRef.current = loadMatrices;
   const batchEntryRef = useRef(newBatchEntry); batchEntryRef.current = newBatchEntry;
   const allocationPlansRef = useRef(piAllocationPlans); allocationPlansRef.current = piAllocationPlans;
-  const quantityAuthorizationRef = useRef(authorizationKey); quantityAuthorizationRef.current = authorizationKey;
 
   const toggleProductGroup = useCallback((groupKey: string) => {
     setExpandedProductGroups((prev) => {
@@ -1419,10 +1432,10 @@ export function OrderGeniusPage() {
       if (data.__type === "groupHeader") return;
       const monthField = `month_${month}` as `month_${number}`;
       const year = selYearRef.current;
-      const authorization = quantityAuthorizationRef.current;
+      const queue = quantitySavesRef.current;
       const countryCode = data._countryCode || selCountriesRef.current[0] || "SE";
       const key = quantityCellKey(countryCode, data.materialCode, month, year);
-      const queueKey = `${authorization}|${key}`;
+      const inScope = (): boolean => selYearRef.current === year && selCountriesRef.current.includes(countryCode);
       const oldRowVersion = quantityVersionRef.current[key] ?? data._versions[monthField] ?? 0;
       const oldQuantityRaw = Number(oldValue);
       const oldQuantity = oldValue != null && Number.isFinite(oldQuantityRaw) ? oldQuantityRaw : null;
@@ -1448,7 +1461,7 @@ export function OrderGeniusPage() {
       setQuantityDrafts((prev) => ({ ...prev, [key]: qty }));
       if (batchEntry) setQuantityDraftAllocations((prev) => ({ ...prev, [key]: allocated }));
       setSavingCells((prev) => new Set(prev).add(key));
-      setPiPlanLoading(true);
+      if (selMonthRef.current === month) setPiPlanLoading(true);
       setCellErrors((prev) => {
         const next = { ...prev };
         delete next[key];
@@ -1471,14 +1484,14 @@ export function OrderGeniusPage() {
         includeHistorical: data.historicalBackfill === true,
       };
 
-      const previousSave = quantitySavesRef.current.get(queueKey) ?? Promise.resolve();
+      const previousSave = queue.get(key) ?? Promise.resolve();
       const task = previousSave.then(async () => {
       try {
-        if (authorization !== quantityAuthorizationRef.current) throw new Error("Authorization changed");
+        if (queue !== quantitySavesRef.current) return;
         const result = await api.updateQuantityCell({ ...payload, rowVersion: quantityVersionRef.current[key] ?? payload.rowVersion });
-        if (authorization !== quantityAuthorizationRef.current) return;
+        if (queue !== quantitySavesRef.current) return;
         quantityVersionRef.current[key] = result.rowVersion;
-        if (quantitySavesRef.current.get(queueKey) !== task) return;
+        if (queue.get(key) !== task) return;
         data[monthField] = batchEntry ? Math.max(0, result.quantity - allocated) : result.quantity;
         data._versions[monthField] = result.rowVersion;
         if (selYearRef.current === year) setMatrices((prev) => patchMatrixQuantityCell(prev, countryCode, data.materialCode, month, {
@@ -1489,29 +1502,29 @@ export function OrderGeniusPage() {
         clearDraft();
         setQuantityIssue((current) => current?.materialCode === data.materialCode && current.country === countryCode ? null : current);
       } catch (err: unknown) {
-        if (authorization !== quantityAuthorizationRef.current) throw err;
+        if (queue !== quantitySavesRef.current) throw err;
         const msg = getErrorMessage(err);
+        setCellErrors((prev) => ({ ...prev, [key]: msg }));
+        if (!inScope() || (selMonthRef.current != null && selMonthRef.current !== month)) throw err;
         setQuantityIssue(orderGeniusIssue(err) ?? { code: "quantity_save", country: countryCode, materialCode: data.materialCode,
           month: `${year}-${String(month).padStart(2, "0")}`, message: msg,
           suggestion: "Review this cell and its country price/date; input is retained. / 请定位核对该数量格及国家价格/日期，输入已保留。" });
         const authStatus = getErrorStatus(err);
-        if (authStatus === 401 || authStatus === 403) {
-          setCellErrors((prev) => ({ ...prev, [key]: msg }));
-          throw err;
-        }
-        setCellErrors((prev) => ({ ...prev, [key]: msg }));
+        if (authStatus === 401 || authStatus === 403) throw err;
         // Re-read is safe; only the user's explicit Retry may submit the retained draft.
         if (authStatus === 409 || oldQuantity == null) loadMatricesRef.current();
         throw err;
       }
       });
-      quantitySavesRef.current.set(queueKey, task);
+      queue.set(key, task);
       try { await task; } catch { /* The failed cell retains its draft; queued writes never retry it implicitly. */ }
       finally {
-        if (quantitySavesRef.current.get(queueKey) !== task) return;
-        quantitySavesRef.current.delete(queueKey);
-        if (authorization !== quantityAuthorizationRef.current) return;
-        setPiBatchRefreshKey((current) => current + 1);
+        if (queue !== quantitySavesRef.current || queue.get(key) !== task) return;
+        queue.delete(key);
+        if (inScope() && selMonthRef.current === month) {
+          dirtyPiCountries.current.add(countryCode);
+          setPiQuantityRevision((current) => current + 1);
+        }
         setSavingCells((prev) => {
           const next = new Set(prev);
           next.delete(key);
@@ -1652,14 +1665,22 @@ export function OrderGeniusPage() {
   const quantityError = currentQuantityKeys.map((key) => cellErrors[key]).find(Boolean);
 
   useEffect(() => {
+    const scope = JSON.stringify([authorizationKey, selectedCountries, selectedYear, selectedMonth, piBatchRefreshKey]);
+    if (loadedPiScope.current !== scope) {
+      loadedPiScope.current = "";
+      dirtyPiCountries.current.clear();
+    }
     if (selectedMonth == null || selectedCountries.length === 0) {
       setPiAllocationPlans({});
-      setPiExistingBatches([]);
+      setPiBatchesByCountry({});
       setPiPlanError("");
       setPiPlanLoading(false);
       return;
     }
     if (quantitySaving || loading || !countryScopeReady || !countryInitDone.current) return;
+    const partial = loadedPiScope.current === scope;
+    const countries = partial ? selectedCountries.filter((code) => dirtyPiCountries.current.has(code)) : selectedCountries;
+    if (countries.length === 0) return;
     let cancelled = false;
     setPiPlanLoading(true);
     setPiPlanError("");
@@ -1681,7 +1702,7 @@ export function OrderGeniusPage() {
       return batches;
     };
 
-    void Promise.all(selectedCountries.map(async (countryCode) => {
+    const refresh = () => void Promise.all(countries.map(async (countryCode) => {
       const [plan, batches] = await Promise.all([
         api.getVehicleAllocationOrderMatrixPlan(countryCode, selectedYear, selectedMonth),
         loadBatchesForCountry(countryCode),
@@ -1691,15 +1712,15 @@ export function OrderGeniusPage() {
       .then((results) => {
         if (cancelled) return;
         const plans: Record<string, VehicleAllocationPlan> = {};
-        const batches = new Map<string, PiOrderHeader>();
+        const batches: Record<string, PiOrderHeader[]> = {};
         results.forEach((result) => {
           plans[result.countryCode] = result.plan;
-          result.batches.forEach((batch) => batches.set(batch.piCode, batch));
+          batches[result.countryCode] = result.batches;
+          dirtyPiCountries.current.delete(result.countryCode);
         });
-        setPiAllocationPlans(plans);
-        setPiExistingBatches(Array.from(batches.values()).sort((a, b) => (
-          b.piCode.localeCompare(a.piCode)
-        )));
+        loadedPiScope.current = scope;
+        setPiAllocationPlans((previous) => partial ? { ...previous, ...plans } : plans);
+        setPiBatchesByCountry((previous) => partial ? { ...previous, ...batches } : batches);
       })
       .catch((err: unknown) => {
         if (!cancelled) {
@@ -1709,10 +1730,14 @@ export function OrderGeniusPage() {
       .finally(() => {
         if (!cancelled) setPiPlanLoading(false);
       });
+    // Coalesce consecutive edits, never delay the initial scope or an explicit refresh.
+    const timer = partial ? window.setTimeout(refresh, 200) : undefined;
+    if (!partial) refresh();
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [countryScopeReady, loading, piBatchRefreshKey, selectedCountries, selectedMonth, selectedYear, quantitySaving]);
+  }, [authorizationKey, countryScopeReady, loading, piBatchRefreshKey, piQuantityRevision, selectedCountries, selectedMonth, selectedYear, quantitySaving]);
 
   const piReady = selectedMonth != null && !loading && !error && !quantitySaving && !quantityError && !piPlanLoading && !piPlanError
     && selectedCountries.length > 0 && selectedCountries.every((country) => {
@@ -4733,9 +4758,9 @@ export function BomAdminPanel({
     return () => { if (pendingDeleteTimer.current) clearTimeout(pendingDeleteTimer.current); };
   }, [pendingDeletes]);
 
-  // Debounced search — auto-triggers 1.2s after user stops typing
+  // Search the latest input once typing settles.
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(searchText.trim()), 1200);
+    const timer = setTimeout(() => setDebouncedSearch(searchText.trim()), 350);
     return () => clearTimeout(timer);
   }, [searchText]);
 
@@ -6814,15 +6839,8 @@ export function BomAdminPanel({
       </div>
       <div className={`bom-admin-toolbar${toolsFlipped ? " is-tools-open" : ""}`} style={{ marginBottom: toolsRowMarginBottom }}>
         <div className="bom-admin-search-strip">
-          <input ref={searchInputRef} type="text" aria-label="Search BOM" placeholder={bomSearchPlaceholder} title="HEV, CH, Active · OMODA4, JAECOO5, JAECOO7, CH, GR, Active. Press Enter or wait 1.2s." value={searchText}
+          <input ref={searchInputRef} type="text" aria-label="Search BOM" placeholder={bomSearchPlaceholder} title="HEV, CH, Active · OMODA4, JAECOO5, JAECOO7, CH, GR, Active. Search updates as you type." value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                const nextSearch = searchText.trim();
-                setDebouncedSearch(nextSearch);
-                void load(nextSearch);
-              }
-            }}
             className="bom-admin-search-input" />
           <button
             className="btn btn-sm btn-ghost"
@@ -6879,6 +6897,7 @@ export function BomAdminPanel({
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => toggleToolsCard(false)}>Back</button>
               </header>
               <div className="bom-admin-tools-grid">
+                {isAdmin && <>
                 <div className="bom-admin-tool-tile">
                   <div style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 8 }}>Copy Country FOB</div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -6985,6 +7004,7 @@ export function BomAdminPanel({
                   onFobChanged?.();
                   return loaded;
                 }} />
+                </>}
                 <div className="bom-admin-tool-tile">
                   <div style={{ fontSize: 11, fontWeight: 800, color: "#334155", marginBottom: 8 }}>BOM Admin Excel</div>
                   <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
@@ -7015,7 +7035,7 @@ export function BomAdminPanel({
                     </div>
                   ) : null}
                 </div>
-                <form
+                {isAdmin && <><form
                   className="bom-admin-tool-tile"
                   onSubmit={handleSaveColourSurcharges}
                 >
@@ -7110,7 +7130,7 @@ export function BomAdminPanel({
                       ) : null}
                     </>
                   ) : null}
-                </form>
+                </form></>}
                 <div className="bom-admin-tool-tile" style={{ minHeight: 124 }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 7 }}>
                     <span style={{ fontSize: 11, fontWeight: 800, color: "#334155" }}>Colour Swatch Rules</span>
@@ -7143,13 +7163,13 @@ export function BomAdminPanel({
                     </div>
 	                  ) : null}
 	                </div>
-	                <BomFobRepriceAuditCard
+	                {isAdmin && <BomFobRepriceAuditCard
 	                  onOpenBomTemplate={openAuditBomTemplate}
 	                  onApplied={async () => {
 	                    await load();
 	                    onFobChanged?.();
 	                  }}
-	                />
+	                />}
 	              </div>
               {copyCountryMessage ? (
                 <div style={{ fontSize: 11, color: copyCountryMessage.includes("created") ? "#0f766e" : "#dc2626", fontWeight: 600 }}>
@@ -8446,6 +8466,7 @@ export function BomAdminPanel({
                                         <MaterialReplacementEditor brand={ref.brand} bomTemplate={bomTemplate}
                                           onSaved={() => { scheduleLoad(0); onFobChanged?.(); }} />
                                       </>)}
+                                      canAdjustFobs={isAdmin}
                                       countries={editCountryOptions}
                                       selectedCountryCount={bulkFobEditor.selectedCountries.length}
                                       fobDeltaEur={bulkFobEditor.deltaEur}

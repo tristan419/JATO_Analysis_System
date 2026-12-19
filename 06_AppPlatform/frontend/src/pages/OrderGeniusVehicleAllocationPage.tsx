@@ -35,6 +35,7 @@ import { VehicleAllocationEditor } from "../components/VehicleAllocationEditor";
 import { VehicleAnalysisPivot, type VehiclePivotConfig } from "../components/VehicleAnalysisPivot";
 import { VEHICLE_COLUMNS, COLUMN_GROUPS, matchesVehicleText, parseVehicleSearch } from "../components/vehicleAllocationFields";
 import { orderGeniusPowertrainColor as ptColor } from "../utils/orderGeniusBomAdmin";
+import { VehicleOverview } from "../components/vehicleAllocation/VehicleOverview";
 import { VehicleAllocationSearch } from "../components/VehicleAllocationSearch";
 import { VehicleColumnSettings } from "../components/VehicleColumnSettings";
 import type { VehicleCustomColumn } from "../types/orderGeniusVehicle";
@@ -198,7 +199,8 @@ export function OrderGeniusVehicleAllocationPage() {
   const [workspaceCodes, setWorkspaceCodes] = useState<string[]>([]);
   const [workspacePis, setWorkspacePis] = useState<PiOrderDetail[]>([]);
   const [onlySelectedPis, setOnlySelectedPis] = useState(false);
-  const [analysisView, setAnalysisView] = useState<"details" | "pivot">("details");
+  const [analysisView, setAnalysisView] = useState<"details" | "pivot" | "overview">("details");
+  const [sidebarOpen, setSidebarOpen] = useState(() => !window.matchMedia?.("(max-width: 1100px)").matches);
   const [inspection, setInspection] = useState<PiVehicleUnit[] | null>(null);
   const [piLoading, setPiLoading] = useState(false);
   const piRequest = useRef(0);
@@ -284,7 +286,11 @@ export function OrderGeniusVehicleAllocationPage() {
   const [vinPasteText, setVinPasteText] = useState("");
   const [vinPasteMessage, setVinPasteMessage] = useState("");
   const [vinPasteApplying, setVinPasteApplying] = useState(false);
-  const [importPreview, setImportPreview] = useState<VehicleImportPreview | null>(null);
+  const [importPreview, setImportPreview] = useState<(VehicleImportPreview & {
+    workbookRows?: VehicleImportPreview["previewRows"];
+    selectedSheet?: string;
+  }) | null>(null);
+  const voyageSheets = [...new Set(importPreview?.workbookRows?.flatMap(row => row.sourceSheet ? [row.sourceSheet] : []))];
   const [importBusy, setImportBusy] = useState(false);
   const [allowReplacing, setAllowReplacing] = useState(false);
   const [removeVins, setRemoveVins] = useState(false);
@@ -528,23 +534,30 @@ export function OrderGeniusVehicleAllocationPage() {
     setImportBusy(true); setImportPreview(null); setImportError(null);
     try {
       const preview = await api.previewVehicleAllocationImport(file, { ...(joint ? { piCodes: checkedPiCodes } : { piCode: checkedPiCodes[0] }), allowReplacing, includeHidden, ...(removeVins ? { removeVins: true } : {}) });
-      setImportPreview(preview);
+      setImportPreview(preview.previewRows.some(row => row.sourceSheet)
+        ? { ...preview, workbookRows: preview.previewRows } : preview);
     } catch (reason) { showImportError(reason); }
     finally { setImportBusy(false); }
   }
 
-  async function repreviewVinTargets(replacing: boolean, sourceRow?: number, carCode?: string): Promise<void> {
+  async function repreviewVinTargets(replacing: boolean, sourceRow?: number, carCode?: string, sheet?: string): Promise<void> {
     setAllowReplacing(replacing);
     if (!checkedPiCodes.length || !importPreview || scopeBusy) return;
-    const rows = importPreview.previewRows.map((row) => ({
+    const source = sheet !== undefined && importPreview.workbookRows
+      ? importPreview.workbookRows.filter(row => !sheet || row.sourceSheet === sheet)
+      : importPreview.previewRows;
+    const rows = source.map((row) => ({
       sourceRow: row.sourceRow, material_code: row.materialCode, vin: row.vin,
+      ...(row.sourceSheet ? { sourceSheet: row.sourceSheet, sheetRow: row.sheetRow, ...row.logisticsInput } : {}),
       engine_id: row.engineId,
       old_vin: row.inputOldVin, car_code: row.sourceRow === sourceRow ? carCode : row.requestedCarCode,
     }));
     setImportBusy(true); setImportError(null); setImportPreview(null);
     try {
       const preview = await api.previewVehicleAllocationParsedRows({ piCodes: checkedPiCodes, allowReplacing: replacing, rows, removeVins: importPreview.removeVins });
-      setImportPreview({ ...preview, fileRows: importPreview.fileRows, visibleRows: importPreview.visibleRows, includeHidden: importPreview.includeHidden });
+      setImportPreview({ ...preview, fileRows: importPreview.fileRows, visibleRows: importPreview.visibleRows,
+        includeHidden: importPreview.includeHidden, workbookRows: importPreview.workbookRows,
+        selectedSheet: sheet ?? importPreview.selectedSheet });
     } catch (reason) { showImportError(reason); }
     finally { setImportBusy(false); }
   }
@@ -558,7 +571,9 @@ export function OrderGeniusVehicleAllocationPage() {
     try {
       const result = await api.applyVehicleAllocationImport(importPreview.importId);
       setImportPreview(null);
-      setNotice(importPreview.removeVins ? `VIN cleared: ${result.removedUnits} / 已清 VIN ${result.removedUnits}，车辆位保留` : `VIN saved: ${result.updatedUnits}; already imported: ${result.skippedUnits ?? 0} / VIN 已保存 ${result.updatedUnits}，已录跳过 ${result.skippedUnits ?? 0}`);
+      setNotice(importPreview.removeVins ? `VIN cleared: ${result.removedUnits} / 已清 VIN ${result.removedUnits}，车辆位保留`
+        : importPreview.workbookRows ? `Vehicles updated: ${result.updatedUnits}; unchanged: ${result.skippedUnits ?? 0}`
+        : `VIN saved: ${result.updatedUnits}; already imported: ${result.skippedUnits ?? 0} / VIN 已保存 ${result.updatedUnits}，已录跳过 ${result.skippedUnits ?? 0}`);
       setRefreshKey((value) => value + 1);
       try {
         if (joint) await readWorkspace(checkedPiCodes);
@@ -868,6 +883,10 @@ export function OrderGeniusVehicleAllocationPage() {
           <div className="va-kicker">Order Genius</div>
           <h1>Vehicle Allocation</h1>
         </div>
+        <div className="va-view-switch" role="group" aria-label="Vehicle view">
+          <button type="button" aria-pressed={analysisView === "details"} onClick={() => setAnalysisView("details")}>Table</button>
+          <button type="button" aria-pressed={analysisView === "overview"} onClick={() => setAnalysisView("overview")}>Overview</button>
+        </div>
         <VehicleAllocationSearch key={authorizationKey} busy={scopeBusy}
           selectedCount={selectedCarCodes.size} onPreview={(rows) => { setSearchResults(rows); setEditorTargets([]); setInspection(null); }}
           onApply={runSearch}
@@ -942,7 +961,7 @@ export function OrderGeniusVehicleAllocationPage() {
                 <strong>BOM + VIN file import / 物料号与 VIN 文件导入</strong>
                 <p>{checkedPiCodes.length ? `${checkedPiCodes.length} PIs / 匹配所选授权PI，不受明细或页码限制；跨PI有歧义须指定CarCode。` : "Select PIs first / 请先选择目标PI范围"}</p>
                 <p>BOM / Material Code / 物料号 + VIN; use complete material codes, not groups. / 物料号列填完整颜色物料号，不用“物料号组”；纠错可加 Car Code 或 Old VIN。</p>
-                <p>Optional: Engine ID / 发动机序号／发动机序列号。空值保留，非空按预览保存，不覆盖国家或FOB。</p>
+                <p>Optional: Engine ID / 发动机序号。Logistics plans: Overview + one sheet per voyage. / 可直接上传汇总和分船明细。</p>
                 <label className="va-check"><input type="checkbox" checked={includeHidden} disabled={scopeBusy}
                   onChange={(event) => { setIncludeHidden(event.target.checked); setImportPreview(null); }} />Include hidden rows / 包含隐藏行（默认仅可见行；切换后重传）</label>
                 <label className="va-check"><input type="checkbox" checked={removeVins} disabled={scopeBusy || joint}
@@ -956,6 +975,13 @@ export function OrderGeniusVehicleAllocationPage() {
                   <button type="button" onClick={() => importInputRef.current?.click()} disabled={scopeBusy}>Re-upload / 重新上传</button>
                   <a href="/product/order-genius">Check order selection / 核对选品订单</a>
                 </div> : null}
+                {voyageSheets.length > 1 && <label>Voyage / 船次
+                  <select disabled={scopeBusy} value={importPreview?.selectedSheet ?? ""}
+                    onChange={event => void repreviewVinTargets(allowReplacing, undefined, undefined, event.target.value)}>
+                    <option value="">All voyages / 全部船次</option>
+                    {voyageSheets.map(sheet => <option key={sheet} value={sheet}>{sheet}</option>)}
+                  </select>
+                </label>}
                 <VehicleImportDigestPanel preview={importPreview} busy={scopeBusy}
                   importedMatchCount={importedMatchCodes.size} onSelectImported={() => {
                     changeSelection(importedMatchCodes);
@@ -1030,8 +1056,8 @@ export function OrderGeniusVehicleAllocationPage() {
       </DeckFloatingDrawer>
 
 
-      <div className="va-layout">
-        <aside className="va-side">
+      <div className={sidebarOpen ? "va-layout" : "va-layout is-compact"}>
+        <aside className="va-side" id="pi-browser" hidden={!sidebarOpen}>
           <section className="va-panel va-browse-panel">
             <div className="va-panel-head">
               <h2>PI</h2>
@@ -1184,16 +1210,18 @@ export function OrderGeniusVehicleAllocationPage() {
         </aside>
         <main className="va-main">
           <section className="va-pi-detail" aria-label="PI workspace">
+            <button type="button" className="btn-secondary" aria-controls="pi-browser" aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen(open => !open)}>{sidebarOpen ? "Hide PIs" : "Show PIs"}</button>
             <strong>{checkedPiCodes.length} PIs / 已选PI · {[...new Set(workspaceVehicles.map((v) => v.countryCode))].sort().join(" / ")} · {workspaceVehicles.length} vehicles / 台</strong>
             <div className="va-button-row">
               <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace([])}>Clear PIs / 清空PI</button>
               <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace(checkedPiCodes)}>Re-read workspace / 重读联合范围</button>
-              <button type="button" className="btn-secondary" aria-pressed={analysisView === "details"} onClick={() => setAnalysisView("details")}>Details / 明细</button>
-              <button type="button" className="btn-secondary" aria-pressed={analysisView === "pivot"} onClick={() => setAnalysisView("pivot")}>Pivot / 透视</button>
+
+              <button type="button" className="btn-secondary" aria-pressed={analysisView === "pivot"} onClick={() => setAnalysisView(analysisView === "pivot" ? "details" : "pivot")}>Pivot / 透视</button>
             </div>
             {joint ? <small>Orders remain separate; selected vehicles support logistics/cost updates and row-mapped VIN/Engine import. / 可跨PI维护勾选车辆物流及运保费，VIN/发动机序号须逐行预览；表头、删除及发票仍须单PI。</small> : null}
           </section>
-          {selectedPi && searchResults === null && (
+          {analysisView === "details" && selectedPi && searchResults === null && (
             <section className="va-pi-detail">
               <div className="va-pi-title">
                 <div>
@@ -1246,12 +1274,13 @@ export function OrderGeniusVehicleAllocationPage() {
           ) : null}
 
           {piLoading ? <p role="status">Loading PI / 正在读取 PI…</p> : null}
+          {analysisView === "overview" ? <VehicleOverview vehicles={gridVehicles.filter(v => ordinaryCodes.has(v.carCode))} statusFlow={statusFlow} /> : null}
           {analysisView === "pivot" ? <VehicleAnalysisPivot vehicles={vinPasteScopeVehicles}
             statusLabels={statusLabels}
             filtered={vinPasteScopeVehicles.filter((v) => ordinaryCodes.has(v.carCode))} selected={selectedCarCodes} busy={scopeBusy || exporting}
             onDrill={(codes) => { const wanted = new Set(codes); setInspection(vinPasteScopeVehicles.filter((v) => wanted.has(v.carCode))); }}
             onExport={(vehicles, pivot) => void exportCurrentView(false, pivot, vehicles)} /> : null}
-          {inspection ? <section className="va-pivot-inspection" aria-label="Pivot source vehicles">
+          {analysisView === "pivot" && inspection ? <section className="va-pivot-inspection" aria-label="Pivot source vehicles">
             <strong>{inspection.length} source vehicles / 透视来源明细</strong><button type="button" onClick={() => setInspection(null)}>Close source / 关闭来源</button>
             <button type="button" disabled={scopeBusy} onClick={() => changeSelection(new Set(inspection.map((v) => v.carCode)))}>Select only this group / 仅勾选此组</button>
             <button type="button" disabled={scopeBusy} onClick={() => changeSelection(new Set([...selectedCarCodes, ...inspection.map((v) => v.carCode)]))}>Append this group / 追加此组</button>
@@ -1287,7 +1316,7 @@ export function OrderGeniusVehicleAllocationPage() {
       <style>{`
         .vehicle-allocation-page{width:100%;height:max(640px,var(--va-available-height,calc(100dvh - 128px)));padding:clamp(16px,1.2vw,32px);color:#111827;display:flex;flex-direction:column;min-width:0}
         .vehicle-allocation-page > .va-header,.vehicle-allocation-page > .va-message{flex:none}
-        .va-header{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;margin-bottom:16px;padding-right:280px}
+        .va-header{display:flex;align-items:center;gap:16px;margin-bottom:10px;padding-right:260px}
         .va-kicker{font-size:11px;font-weight:700;text-transform:uppercase;color:#667085}
         .va-header h1{font-size:28px;font-weight:600;line-height:1.1;margin:4px 0 0}
         .va-search{display:flex;gap:8px;min-width:340px}
@@ -1302,7 +1331,7 @@ export function OrderGeniusVehicleAllocationPage() {
         .va-message.is-error{background:#fff1f0;color:#a8071a;border:1px solid #ffa39e}
         .va-message.is-notice{background:#f0f7ff;color:#174ea6;border:1px solid #b7d6ff}
         .va-layout{display:grid;grid-template-columns:clamp(280px,20vw,360px) minmax(0,1fr);gap:16px;align-items:stretch;flex:1;min-height:360px}
-        .va-side,.va-main{display:flex;flex-direction:column;gap:16px;min-width:0;min-height:0}
+        .va-side,.va-main{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
         .va-browse-panel{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto}
         .va-browse-panel > :not(.va-pi-list){flex:none}
         .va-lines-panel{display:flex;flex-direction:column;flex:none;max-height:40%;min-height:0;overflow:hidden}
@@ -1312,7 +1341,7 @@ export function OrderGeniusVehicleAllocationPage() {
         .va-panel{padding:14px}
         .va-panel-head,.va-table-head,.va-pi-title,.va-drawer-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
         .va-pi-title{flex-wrap:wrap}
-        .va-pi-title{display:grid;grid-template-columns:minmax(0,1fr)}
+        .va-pi-title{gap:6px 14px}
         .va-pi-title > div{min-width:0;overflow-wrap:anywhere}
         .va-panel-head h2,.va-pi-title h2,.va-drawer h2{font-size:15px;margin:0}
         .va-panel-head span,.va-table-head span,.va-pi-title span,.va-drawer-head span{color:#667085;font-size:12px}
@@ -1336,7 +1365,10 @@ export function OrderGeniusVehicleAllocationPage() {
         .va-pi-choice{display:flex;gap:8px;align-items:center;min-width:0}
         .va-pi-choice > button{flex:1;min-width:0}
         .va-pi-choice > input{width:16px;height:16px;flex:none}
-        [aria-label="PI workspace"] .va-button-row{display:flex;flex-wrap:wrap}
+        [aria-label="PI workspace"]{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:13px}
+        [aria-label="PI workspace"] .va-button-row{display:flex;flex-wrap:wrap;margin:0 0 0 auto;gap:4px}
+        [aria-label="PI workspace"] small{flex-basis:100%}
+        .va-main :is(.va-pi-detail,.va-grid-toolbar,.va-selected-actions) button{font-size:12px;min-height:28px;padding:4px 9px}
         [aria-label="PI workspace"] button[aria-pressed="true"]{background:#1c69d4;color:white;border-color:#1c69d4}
         .va-analysis-pivot{flex:1;min-height:0;overflow:auto;background:white;padding:12px;border:1px solid #d8dee6}
         .va-analysis-pivot .va-button-row{display:flex;flex-wrap:wrap;align-items:end}
@@ -1346,12 +1378,12 @@ export function OrderGeniusVehicleAllocationPage() {
         .va-button-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
         .va-filters{display:grid;grid-template-columns:repeat(2,minmax(112px,1fr));gap:10px;padding:12px}
         .va-check{display:flex;align-items:center;gap:6px;min-height:38px;font-size:12px;color:#475467}
-        .va-pi-detail{padding:14px}
-        .va-pi-metrics{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;align-items:center;padding-top:10px;border-top:1px solid #e5eaf0}
+        .va-pi-detail{padding:6px 10px}
+        .va-pi-metrics{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-start;align-items:center;padding:0}
         .va-product-text{font-weight:600;filter:brightness(.72)}
         .va-grid{background:white;border:1px solid #d8dee6;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
-        .va-grid-toolbar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:10px;flex:none}
-        .va-grid-toolbar > span{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+        .va-grid-toolbar{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;padding:5px 10px;font-size:13px;flex:none}
+        .va-grid-toolbar > span{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
         .va-grid-body{flex:1;min-height:0;min-width:0}
         .va-grid-toolbar label{display:flex;align-items:center;gap:6px}
         .va-editor fieldset{border:1px solid #d8dee6;border-radius:8px;display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:12px}
@@ -1461,7 +1493,8 @@ export function OrderGeniusVehicleAllocationPage() {
           .va-line-list{flex:none;max-height:40dvh}
           .va-grid{flex:none}
           .va-grid-body{flex:none;height:clamp(320px,60dvh,720px)}
-          .va-header{align-items:stretch;flex-direction:column;padding-right:0}
+          .va-header{align-items:center;padding-right:0;gap:8px 12px}
+          .va-header .va-search-container{flex:1 1 360px}
           .vehicle-allocation-tool-drawer{top:auto;bottom:16px;width:240px}
           .vehicle-allocation-tool-panel{position:fixed;top:calc(100dvh - var(--va-available-height,calc(100dvh - 128px)) + 8px);right:16px;height:calc(var(--va-available-height,calc(100dvh - 128px)) - 24px);max-height:none}
           .va-search{min-width:0}

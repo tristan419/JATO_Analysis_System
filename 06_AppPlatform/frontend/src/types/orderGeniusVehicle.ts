@@ -397,6 +397,18 @@ export interface VehicleAllocationPlan {
 
 export interface VehicleImportPreviewRow {
   sourceRow: number;
+  sourceSheet?: string | null;
+  sheetRow?: number | null;
+  countryCode?: string | null;
+  shipName?: string | null;
+  etd?: string | null;
+  eta?: string | null;
+  logisticsInput?: {
+    ship_name: string | null;
+    etd: string | null;
+    eta: string | null;
+    logisticsWarning: string | null;
+  } | null;
   action: "create" | "update" | "fill" | "replace" | "remove" | "skip" | "conflict";
   piCode: string | null;
   carCode: string | null;

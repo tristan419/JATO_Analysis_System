@@ -4,7 +4,10 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import re
+from collections import Counter
+from functools import lru_cache
 from calendar import monthrange
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -33,6 +36,7 @@ MAX_CONFIG_BYTES = 32 * 1024 * 1024
 MAX_STORED_PHOTO_BYTES = 6_000_000
 MAX_GROUP_BYTES = 128 * 1024 * 1024
 TRASH_MAX_BYTES = 2_000_000_000
+ACTIVE_MAX_BYTES = int(os.getenv("APP_MATERIAL_ASSET_MAX_BYTES", "10000000000"))
 MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024
 IMAGE_FORMATS = {"JPEG": "image/jpeg", "PNG": "image/png", "GIF": "image/gif", "WEBP": "image/webp", "BMP": "image/bmp", "TIFF": "image/tiff", "AVIF": "image/avif", "HEIF": "image/heif"}
 _IMAGE_WORKERS = BoundedSemaphore(1)
@@ -249,6 +253,26 @@ def file_metadata(file: MaterialAssetFile) -> dict:
     return {"id": str(file.asset_file_id), "filename": file.filename, "contentType": file.content_type, "sha256": file.sha256}
 
 
+@lru_cache(maxsize=128)
+def cover_hex(thumbnail: bytes) -> str | None:
+    """Dominant colour of the middle 60% of a bounded cover thumbnail."""
+    from PIL import Image
+    try:
+        with Image.open(io.BytesIO(thumbnail)) as image:
+            w, h = image.size
+            sample = image.convert("RGBA").resize((32, 32), box=(w*.2, h*.2, w*.8, h*.8))
+            pixels = [(r, g, b) for r, g, b, a in sample.getdata() if a >= 128]
+    except (OSError, ValueError):
+        return None
+    if not pixels:
+        return None
+    def bucket(rgb):
+        return tuple(channel >> 5 for channel in rgb)
+    dominant = Counter(map(bucket, pixels)).most_common(1)[0][0]
+    values = [rgb for rgb in pixels if bucket(rgb) == dominant]
+    return "#" + "".join(f"{round(sum(c) / len(c)):02X}" for c in zip(*values))
+
+
 def read_catalog(session: Session, materials: dict, *, editor: bool) -> dict:
     bindings = [b for b in session.execute(select(MaterialAssetBinding)).scalars() if binding_material(b) in materials]
     linked = {b.asset_group_id for b in bindings if b.asset_group_id}
@@ -264,13 +288,24 @@ def read_catalog(session: Session, materials: dict, *, editor: bool) -> dict:
         or_(MaterialAssetFile.asset_group_id.in_(group_ids), MaterialAssetFile.config_version_id.in_(version_ids)),
     ).order_by(MaterialAssetFile.created_at_utc, MaterialAssetFile.asset_file_id)).all()
     files = [file for file, _ in file_sizes]
+    auto_ids = {g.asset_group_id for g in groups if g.kind == "interior" and not g.interior_hex}
+    covers = {}
+    for file in files:
+        if file.asset_group_id in auto_ids:
+            covers.setdefault(file.asset_group_id, file.asset_file_id)
+    colours = {gid: cover_hex(thumb) for gid, thumb in session.execute(
+        select(MaterialAssetFile.asset_group_id, MaterialAssetFile.thumbnail).where(
+            MaterialAssetFile.asset_file_id.in_(covers.values()), MaterialAssetFile.deleted_at_utc.is_(None))
+    ) if thumb} if covers else {}
     return {"today": date.today().isoformat(), "materials": [{**m, "colours": list(m["colours"].values()), "interiors": list(m["interiors"].values())} for m in materials.values()],
         "usedBytes": sum(size for _, size in file_sizes),
+        "activeCapacity": active_capacity(session) if editor else None,
         "trashCapacity": trash_capacity(session) if editor else None,
         "bindings": [{"id": str(b.binding_id), "materialKey": binding_material(b), "kind": b.kind, "colourKey": b.colour_key,
                       "groupId": str(b.asset_group_id) if b.asset_group_id else None, "versionId": str(b.config_version_id) if b.config_version_id else None, "rowVersion": b.row_version} for b in bindings],
         "groups": [{"id": str(g.asset_group_id), "brand": g.brand, "modelName": g.model_name, "kind": g.kind, "colourKey": g.colour_key, "name": g.name, "rowVersion": g.row_version,
-                    "interiorHex": g.interior_hex,
+                    "interiorHex": g.interior_hex or colours.get(g.asset_group_id),
+                    "automaticSwatch": g.kind == "interior" and not g.interior_hex,
                     "references": [binding_material(b) for b in bindings if b.asset_group_id == g.asset_group_id],
                     "files": [file_metadata(f) for f in files if f.asset_group_id == g.asset_group_id]} for g in groups],
         "versions": [{"id": str(v.version_id), "brand": v.brand, "modelName": v.model_name, "bomTemplate": v.material_no, "number": v.version_no,
@@ -552,6 +587,21 @@ def compare_versions(versions: list[ConfigVersion]) -> list[dict]:
 
 def stored_bytes():
     return func.octet_length(MaterialAssetFile.content) + func.coalesce(func.octet_length(MaterialAssetFile.thumbnail), 0) + func.coalesce(func.octet_length(MaterialAssetFile.display_image), 0)
+
+
+def active_capacity(session: Session) -> dict:
+    used = session.scalar(select(func.sum(stored_bytes())).where(MaterialAssetFile.deleted_at_utc.is_(None))) or 0
+    return {"usedBytes": used, "maxBytes": ACTIVE_MAX_BYTES}
+
+
+def enforce_active_capacity(session: Session) -> None:
+    # Serialize the check through commit, including concurrent restores and chunked uploads.
+    session.flush()
+    if session.bind.dialect.name == "postgresql":
+        session.execute(select(func.pg_advisory_xact_lock(1870521063)))
+    if active_capacity(session)["usedBytes"] > ACTIVE_MAX_BYTES:
+        session.rollback()
+        raise HTTPException(409, "Material Assets budget exceeded; free space first / 在用资料超出容量预算，请先释放空间")
 
 
 def trash_usage(session: Session) -> int:

@@ -32,8 +32,10 @@ def is_admin(role: str) -> bool:
 
 def ordering_brands(session, user: "UserContext") -> set[str] | None:
     """None is unrestricted; an empty assignment always means no brands."""
-    if is_admin(user.role) or user.role == "viewer":
+    if is_admin(user.role):
         return None
+    if user.role == "viewer":
+        return set()
     from app.db.models import User
     account = session.query(User).filter(User.username == user.name).first()
     assigned = {str(brand).strip().upper() for brand in (account.brands or [])} if account else set()
@@ -153,7 +155,7 @@ def require_roles(*allowed_roles: str) -> Callable:
 
 
 def validate_country_access(session, username: str, role: str, country: str) -> None:
-    """Ordering country scope; Editor/Viewer may change their own account countries."""
+    """Ordering country scope; only administrators can assign countries."""
     if is_admin(role):
         return
     if not country:

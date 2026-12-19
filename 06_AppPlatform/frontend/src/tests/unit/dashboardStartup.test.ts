@@ -6,6 +6,12 @@ import dashboardSource from "../../pages/DashboardPage.tsx?raw";
 import viteConfigSource from "../../../vite.config.ts?raw";
 
 describe("Dashboard startup path", () => {
+  it("releases the initial chart as soon as data is ready, keeping background queries deferred", () => {
+    expect(dashboardSource).toMatch(/if \(chartRuntimeReady \|\| !filtersReady \|\| loading \|\| columns.length === 0\) return;\s*releaseChartRuntime\(\);/);
+    expect(dashboardSource).toContain("if (!chartRuntimeReady || tsMode !==");
+    expect(dashboardSource).toMatch(/scheduleDashboardDelayedIdlePreload\(\s*\(\) => \{\s*setHeavyQueriesReady\(true\);\s*\},\s*DASHBOARD_HEAVY_QUERY_MIN_DELAY_MS/);
+  });
+
   it("keeps data freshness outside the immediate first paint request path", () => {
     expect(dashboardSource).toContain("const DASHBOARD_DATA_FRESHNESS_DELAY_MS = 10_000;");
     expect(dashboardSource).toContain("scheduleDashboardDelayedIdlePreload(() =>");

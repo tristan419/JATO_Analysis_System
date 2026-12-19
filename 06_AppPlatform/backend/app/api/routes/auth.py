@@ -371,7 +371,7 @@ def update_my_profile(
             raise HTTPException(403, "Brands are managed by admin / 品牌由管理员分配")
         db_user.brands = _normalize_brands(db, body.brands)
 
-    _apply_profile_fields(db_user, body, allow_countries=user.role != "order_filler")
+    _apply_profile_fields(db_user, body, allow_countries=is_admin(user.role))
     db.commit()
     db.refresh(db_user)
     _invalidate_me_payload_cache(db_user.username)

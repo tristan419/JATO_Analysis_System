@@ -1550,6 +1550,20 @@ def test_pi_read_and_search_hide_other_market_vehicles(vehicle_db, mixed_market_
     assert vehicle_route.get_pi_order(pi, vehicle_db, UserContext(role="editor", name="editor"))["vehicleTotal"] == 4
 
 
+def test_search_multiple_shipment_batches_and_ship_names_obeys_country_access(vehicle_db):
+    for batch, country in (("LG-001", "CH"), ("LG-002", "CH"), ("LG-003", "CH"), ("LG-002", "HR")):
+        pi, cars = _vin_fill_pi(vehicle_db, country=country, quantity=1)
+        header = vehicle_repo.get_header_by_code(vehicle_db, pi)
+        header.shipment_batch_code = batch
+        header.ship_name = cars[0].ship_name = "Ocean Blue" if batch == "LG-001" else "Sea Wind"
+    vehicle_db.flush()
+    result = vehicle_service.search_vehicle_allocation(vehicle_db, "LG-001, LG-002", allowed_countries={"CH"})
+    assert result["matched"] == 2
+    assert {(v["shipmentBatchCode"], v["shipName"]) for v in result["vehicles"]} == {
+        ("LG-001", "Ocean Blue"), ("LG-002", "Sea Wind")}
+    assert vehicle_service.search_vehicle_allocation(vehicle_db, "Ocean Blue")["matched"] == 1
+
+
 def test_search_combines_terms_on_one_vehicle_and_normalizes_months(vehicle_db):
     pi, cars = _vin_fill_pi(vehicle_db, quantity=2)
     cars[0].model_name, cars[0].powertrain, cars[0].exterior_color_code = "JAECOO5", "BEV", "BW"
@@ -2201,6 +2215,88 @@ def test_vin_fill_parser_rejects_material_group_header(tmp_path):
         parse_vehicle_allocation_xlsx(path, vin_fill=True)
 
 
+def _shipping_row(**overrides):
+    return {**_vin_rows("BOM-A", 1)[0], "sourceSheet": "Vessels", "sheetRow": 7, "ship_name": "Wave",
+            "etd": "2026-10-02", "eta": "2026-11-05", **overrides}
+
+
+def test_shipping_fills_only_blanks_and_repeat_is_noop(vehicle_db):
+    pi, (car,) = _vin_fill_pi(vehicle_db, quantity=1)
+    row = _shipping_row(country_code="HR")
+    car.vin, car.etd = row["vin"], date(2026, 10, 2)
+    vehicle_db.commit()
+    before = (car.allocation_status, car.logistics_status, car.row_version)
+    preview = vehicle_service.preview_vehicle_import(vehicle_db, [row], pi_code=pi)
+    item = preview["previewRows"][0]
+    assert (item["sourceSheet"], item["sheetRow"], item["countryCode"]) == ("Vessels", 7, "CH")
+    assert item["action"] == "update" and preview["updatedUnits"] == 1 and not item["warnings"]
+    assert (item["shipName"], item["etd"], item["eta"]) == ("Wave", None, "2026-11-05")
+    assert item["logisticsInput"]["etd"] == "2026-10-02" and car.ship_name is None and car.eta is None
+    result = vehicle_service.apply_vehicle_import(vehicle_db, [row], "tester", vin_preview=preview)
+    assert result["createdUnits"] == 0 and result["updatedUnits"] == 1
+    assert (car.ship_name, car.etd, car.eta) == ("Wave", date(2026, 10, 2), date(2026, 11, 5))
+    assert (car.allocation_status, car.logistics_status, car.country_code) == (*before[:2], "CH")
+    for repeat in (row, _shipping_row(ship_name="", etd=None, eta=None)):
+        preview = vehicle_service.preview_vehicle_import(vehicle_db, [repeat], pi_code=pi)
+        assert preview["skippedUnits"] == 1 and preview["updatedUnits"] == 0
+        vehicle_service.apply_vehicle_import(vehicle_db, [repeat], "tester", vin_preview=preview)
+    assert car.row_version == before[2] + 1
+
+
+@pytest.mark.parametrize("conflict", ["ship", "etd", "eta", "pickup", "invalid", "parser"])
+def test_shipping_conflicts_allow_vin_without_mixing_dates(vehicle_db, conflict):
+    pi, (car,) = _vin_fill_pi(vehicle_db, quantity=1)
+    row = _shipping_row()
+    if conflict == "ship":
+        car.ship_name = "Other vessel"
+    elif conflict == "etd":
+        car.etd = date(2026, 10, 1)
+    elif conflict == "eta":
+        car.eta = date(2026, 11, 6)
+    elif conflict == "pickup":
+        car.ready_for_pickup_date = date(2026, 11, 1)
+    elif conflict == "invalid":
+        row["eta"] = "2026-09-01"
+    else:
+        row.update(etd=None, eta=None, logisticsWarning="Could not resolve the schedule")
+    vehicle_db.commit()
+    dates = car.etd, car.eta
+    preview = vehicle_service.preview_vehicle_import(vehicle_db, [row], pi_code=pi)
+    item = preview["previewRows"][0]
+    assert preview["status"] == "ok" and item["warnings"] and item["action"] == "fill"
+    assert item["etd"] is None and item["eta"] is None
+    assert item["logisticsInput"]["ship_name"] == "Wave"
+    vehicle_service.apply_vehicle_import(vehicle_db, [row], "tester", vin_preview=preview)
+    assert car.vin == row["vin"] and (car.etd, car.eta) == dates
+    assert car.ship_name == ("Other vessel" if conflict == "ship" else "Wave")
+
+
+def test_shipping_needs_source_and_never_changes_logistics_on_removal(vehicle_db):
+    pi, (car,) = _vin_fill_pi(vehicle_db, quantity=1)
+    for row, remove in [(_shipping_row(sourceSheet=None), False), (_shipping_row(), True)]:
+        preview = vehicle_service.preview_vehicle_import(vehicle_db, [row], pi_code=pi, remove_vins=remove)
+        assert preview["previewRows"][0]["action"] == ("remove" if remove else "fill")
+        vehicle_service.apply_vehicle_import(vehicle_db, [row], "tester", vin_preview=preview)
+        assert not any([car.ship_name, car.etd, car.eta])
+    assert car.vin is None
+
+
+def test_shipping_rechecks_country_brand_and_row_version(vehicle_db):
+    pi, (car,) = _vin_fill_pi(vehicle_db, quantity=1)
+    row = _shipping_row()
+    preview = vehicle_service.preview_vehicle_import(vehicle_db, [row], pi_code=pi)
+    for restriction in ({"allowed_countries": {"SE"}}, {"allowed_brands": {"JAECOO"}}):
+        denied = vehicle_service.preview_vehicle_import(vehicle_db, [row], pi_code=pi, **restriction)
+        assert denied["status"] == "error" and denied["previewRows"][0]["countryCode"] is None
+        with pytest.raises(HTTPException, match="Target changed"):
+            vehicle_service.apply_vehicle_import(vehicle_db, [row], "tester", vin_preview=preview, **restriction)
+    car.row_version += 1
+    vehicle_db.flush()
+    with pytest.raises(HTTPException, match="Target changed"):
+        vehicle_service.apply_vehicle_import(vehicle_db, [row], "tester", vin_preview=preview)
+    assert not any([car.vin, car.ship_name, car.etd, car.eta])
+
+
 def test_vin_fill_incremental_full_file_and_duplicate_reupload(vehicle_db):
     pi, vehicles = _vin_fill_pi(vehicle_db, ("BOM-A", "BOM-B"), quantity=225)
     rows = _vin_rows("BOM-A", 225) + _vin_rows("BOM-B", 225, offset=225)
@@ -2366,12 +2462,15 @@ def test_shared_custom_values_reuse_vehicle_scope_versions_and_exports(vehicle_d
     pi, cars = mixed_market_pi
     column = vehicle_route.create_custom_column({"label": "船批参考"}, vehicle_db, UserContext(role="admin", name="admin"))
     key = column["id"]
-    viewer = models.User(username="shared-viewer", password_hash="test", role="viewer", is_active=True,
+    editor = models.User(username="shared-editor", password_hash="test", role="editor", is_active=True,
                          primary_country_code="CH", secondary_country_codes=[], brands=["OMODA"])
-    vehicle_db.add(viewer); vehicle_db.commit()
-    user = UserContext(role="viewer", name=viewer.username)
+    vehicle_db.add(editor); vehicle_db.commit()
+    user = UserContext(role="editor", name=editor.username)
     payload = {"carCodes": [cars[0].car_code], "rowVersions": {cars[0].car_code: cars[0].row_version}, "fields": {"customValues": {key: "=not a formula"}}}
     before = vehicle_service.get_pi_detail(vehicle_db, pi)
+    with pytest.raises(HTTPException) as denied:
+        vehicle_route.update_custom_values(payload, vehicle_db, UserContext(role="viewer", name="readonly"))
+    assert denied.value.status_code == 403
     vehicle_route.update_custom_values(payload, vehicle_db, user)
     result = vehicle_service.get_pi_detail(vehicle_db, pi)
     assert result["header"] == before["header"] and result["lines"] == before["lines"]

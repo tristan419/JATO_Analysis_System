@@ -1,5 +1,5 @@
 .vehicle-allocation-page .va-header { flex-wrap: wrap; }
-.va-search-container { position: relative; flex: 0 1 640px; width: min(640px, 100%); min-width: min(480px, 100%); }
+.va-search-container { position: relative; flex: 1 1 320px; max-width: 1280px; min-width: 0; }
 .vehicle-allocation-page .va-search { display: flex; gap: 8px; min-width: 0; }
 .va-search-control { display: flex; flex: 1; min-width: 0; align-items: center; border: 1px solid #cfd6df; border-radius: 6px; background: white; }
 .va-search-control:focus-within { outline: 2px solid #b5cff4; outline-offset: 2px; }
@@ -40,4 +40,22 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .vehicle-allocation-page button, .va-pivot-table th, .va-pivot-table td { transition: none; }
+}
+.va-view-switch { display: flex; align-self: center; padding: 3px; border-radius: 8px; background: #e1e8ef; }
+.vehicle-allocation-page .va-view-switch button { background: transparent; color: #475467; border: 0; border-radius: 6px; padding: 7px 14px; font-weight: 600; }
+.vehicle-allocation-page .va-view-switch button[aria-pressed="true"] { background: white; color: #155dcc; box-shadow: 0 1px 3px #10182824; }
+.va-layout.is-compact { grid-template-columns: minmax(0, 1fr); }
+.va-layout .va-side[hidden] { display: none; }
+.va-main > section.va-overview { flex: 1; min-height: 0; overflow: auto; }
+.va-overview .va-tool-card { margin-bottom: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.va-overview .va-status-counts { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
+.va-overview h2 { font-size: 16px; margin: 0; }
+.va-shipments { overflow: auto; }
+.va-shipments table { width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.va-shipments :is(th, td) { padding: 9px; text-align: left; }
+.va-shipments :is(th, td):nth-last-child(-n+3) { text-align: right; }
+.va-search-shipment { padding: 5px 0; overflow-wrap: anywhere; color: #344054; }
+@media (max-width: 960px) {
+  .vehicle-allocation-page .va-header { flex-wrap: wrap; }
+  .va-main > section.va-overview { flex: auto; }
 }

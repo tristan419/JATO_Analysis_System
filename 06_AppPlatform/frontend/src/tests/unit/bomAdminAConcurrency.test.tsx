@@ -291,37 +291,17 @@ describe("BOM Admin A load continuity", () => {
     });
 
     const input = screen.getByPlaceholderText(/Search model/);
-    await act(async () => {
-      fireEvent.change(input, { target: { value: "alpha" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-      fireEvent.change(input, { target: { value: "beta" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-      fireEvent.change(input, { target: { value: "alpha" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-    });
+    fireEvent.change(input, { target: { value: "alpha" } });
+    fireEvent.change(input, { target: { value: "beta" } });
+    fireEvent.change(input, { target: { value: "alpha" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await act(() => vi.advanceTimersByTimeAsync(349));
+    expect(requests).toHaveLength(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(requests.map(request => request.params)).toEqual([undefined, { search: "alpha" }]);
+    await act(async () => { requests[1].deferred.resolve(bomResponse("Alpha")); });
+    expect(document.body.textContent).toContain("Alpha");
 
-    expect(requests.map((request) => request.params)).toEqual([
-      undefined,
-      { search: "alpha" },
-    ]);
-
-    await act(async () => {
-      requests[1].deferred.resolve(bomResponse("Alpha"));
-      await requests[1].deferred.promise;
-      await Promise.resolve();
-    });
-
-    expect(requests.map((request) => request.params)).toEqual([
-      undefined,
-      { search: "alpha" },
-      { search: "alpha" },
-    ]);
-    expect(requests.some((request) => JSON.stringify(request.params) === JSON.stringify({ search: "beta" }))).toBe(false);
-
-    await act(async () => {
-      requests[2].deferred.resolve(bomResponse("Alpha refreshed"));
-      await requests[2].deferred.promise;
-    });
   });
 
   it("does not let a stale response paint over the newer search", async () => {
@@ -339,12 +319,10 @@ describe("BOM Admin A load continuity", () => {
     });
 
     const input = screen.getByPlaceholderText(/Search model/);
-    await act(async () => {
-      fireEvent.change(input, { target: { value: "alpha" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-      fireEvent.change(input, { target: { value: "beta" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-    });
+    fireEvent.change(input, { target: { value: "alpha" } });
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    fireEvent.change(input, { target: { value: "beta" } });
+    await act(() => vi.advanceTimersByTimeAsync(350));
 
     await act(async () => {
       requests[1].deferred.resolve(bomResponse("Stale Alpha"));
@@ -592,10 +570,8 @@ describe("BOM Admin A load continuity", () => {
     await act(async () => { render(<BomAdminPanel isAdmin={true} />); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /OMODA Country columns/ })); });
     const input = screen.getByPlaceholderText(/Search model/);
-    await act(async () => {
-      fireEvent.change(input, { target: { value: "CH" } });
-      fireEvent.keyDown(input, { key: "Enter" });
-    });
+    fireEvent.change(input, { target: { value: "CH" } });
+    await act(() => vi.advanceTimersByTimeAsync(350));
     expect(getBom).toHaveBeenLastCalledWith({ country: "CH" });
     expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent).filter((text) => /^(NL|CH|SE)/.test(text || ""))).toEqual(["NL", "CH"]);
     expect(screen.getByText("12,000")).toBeTruthy();

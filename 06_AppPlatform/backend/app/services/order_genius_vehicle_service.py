@@ -804,6 +804,34 @@ def apply_vehicle_import(
     return {"createdUnits": created, "updatedUnits": updated, "warnings": preview["warnings"]}
 
 
+def _vin_logistics_updates(row: dict, target: PiVehicleUnit, warnings: list[str]) -> dict[str, str]:
+    """Only plan missing values. Never attach a different vessel's schedule."""
+    ship, current = _clean(row.get("ship_name")), _clean(target.ship_name)
+    if ship and current and ship.casefold() != current.casefold():
+        warnings.append("Ship name differs from the vehicle; ship and dates skipped / 船名不符，已跳过船名和日期")
+        return {}
+    updates = {"shipName": ship} if ship and not current else {}
+    if not (row.get("etd") or row.get("eta")):
+        return updates
+    etd, etd_error = _parse_import_date(row.get("etd"), "ETD")
+    eta, eta_error = _parse_import_date(row.get("eta"), "ETA")
+    if not etd or not eta:
+        warnings.append((etd_error or eta_error or "ETD and ETA must be supplied together") + "; dates skipped / 日期未导入")
+        return updates
+    if (target.etd and target.etd != etd) or (target.eta and target.eta != eta):
+        warnings.append("ETD or ETA differs from the vehicle; dates skipped / 计划日期与车辆不符，已跳过日期")
+        return updates
+    issues = _validate_dates(etd, eta, target.ready_for_pickup_date, errors=False)
+    if issues:
+        warnings.extend(f"{issue}; dates skipped / 日期未导入" for issue in issues)
+        return updates
+    if not target.etd:
+        updates["etd"] = etd.isoformat()
+    if not target.eta:
+        updates["eta"] = eta.isoformat()
+    return updates
+
+
 def _preview_pi_vin_fill(
     session: Session, rows: list[dict[str, Any]], pi_codes: list[str],
     allow_replacing: bool, allowed_countries: set[str] | None, remove_vins: bool = False,
@@ -873,7 +901,16 @@ def _preview_pi_vin_fill(
         action = ("remove" if occupied and target and not issues else "skip") if remove_vins else (
             "skip" if occupied and not issues else "replace" if target and target.vin else "fill")
         engine_id = _clean(row.get("engine_id"))
-        if not remove_vins and action == "skip" and engine_id and target and engine_id != target.engine_id:
+        warnings: list[str] = []
+        logistics_input = None
+        logistics = {}
+        if row.get("sourceSheet") and row.get("sheetRow") and not remove_vins:
+            logistics_input = {key: row.get(key) for key in ("ship_name", "etd", "eta", "logisticsWarning")}
+            if warning := _clean(row.get("logisticsWarning")):
+                warnings.append(warning)
+            if target and not issues and (action != "replace" or allow_replacing):
+                logistics = _vin_logistics_updates(logistics_input, target, warnings)
+        if not remove_vins and action == "skip" and target and (logistics or (engine_id and engine_id != target.engine_id)):
             action = "update"
         if action == "replace" and not allow_replacing:
             issues.append("Replacement is off: enable and confirm old → new VIN / 替换未开启，请勾选并确认旧→新 VIN")
@@ -888,7 +925,10 @@ def _preview_pi_vin_fill(
             "engineId": engine_id, "oldEngineId": target.engine_id if target else None,
             "oldVin": target.vin if target else None, "rowVersion": target.row_version if target else None,
             "requestedCarCode": row["car_code"] or None, "inputOldVin": row["old_vin"] or None,
-            "warnings": [], "errors": issues,
+            "sourceSheet": row.get("sourceSheet"), "sheetRow": row.get("sheetRow"),
+            "countryCode": target.country_code if target else None, "logisticsInput": logistics_input,
+            "shipName": logistics.get("shipName"), "etd": logistics.get("etd"), "eta": logistics.get("eta"),
+            "warnings": warnings, "errors": issues,
         })
     counts = {action: sum(r["action"] == action for r in preview_rows) for action in ("fill", "replace", "remove", "skip", "conflict", "update")}
     return {
@@ -936,8 +976,8 @@ def _apply_pi_vin_fill(session: Session, preview: dict, username: str, allowed_c
             for row in rows:
                 if row["action"] != "skip":
                     fields = {"vin": None if row["action"] == "remove" else row["vin"]}
-                    if row["action"] != "remove" and row["engineId"]:
-                        fields["engineId"] = row["engineId"]
+                    if row["action"] != "remove":
+                        fields.update({key: row[key] for key in ("engineId", "shipName", "etd", "eta") if row.get(key)})
                     _apply_vehicle_updates(session, by_car[row["carCode"]], fields, username)
             session.flush()
     except IntegrityError as exc:

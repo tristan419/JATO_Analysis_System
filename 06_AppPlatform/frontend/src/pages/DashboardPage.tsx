@@ -67,7 +67,6 @@ const DashboardExportPanel = lazy(() =>
 
 const DASHBOARD_DATA_FRESHNESS_DELAY_MS = 10_000;
 const DASHBOARD_CHART_RUNTIME_IDLE_TIMEOUT_MS = 4_000;
-const DASHBOARD_CHART_RUNTIME_MIN_DELAY_MS = 12_000;
 const DASHBOARD_HEAVY_QUERY_MIN_DELAY_MS = 10_000;
 const DEFAULT_ADVANCED_EXPORT: ExportSettings = {
   ...DEFAULT_EXPORT,
@@ -769,13 +768,8 @@ export function DashboardPage() {
 
   useEffect(() => {
     if (chartRuntimeReady || !filtersReady || loading || columns.length === 0) return;
-    return scheduleDashboardDelayedIdlePreload(
-      () => {
-        setChartRuntimeReady(true);
-      },
-      DASHBOARD_CHART_RUNTIME_MIN_DELAY_MS,
-    );
-  }, [chartRuntimeReady, columns.length, filtersReady, loading]);
+    releaseChartRuntime();
+  }, [chartRuntimeReady, columns.length, filtersReady, loading, releaseChartRuntime]);
 
   useEffect(() => {
     if (heavyQueriesReady || !filtersReady || loading || columns.length === 0) return;
@@ -826,7 +820,7 @@ export function DashboardPage() {
 
   /* auto-fetch grouped time series */
   useEffect(() => {
-    if (!heavyQueriesReady || tsMode !== "\u5206\u7ec4" || columns.length === 0) return;
+    if (!chartRuntimeReady || tsMode !== "\u5206\u7ec4" || columns.length === 0) return;
     const filters = JSON.parse(filterPayloadStr) as Record<string, string[]>;
     setGroupedLoading(true);
     let cancelled = false;
@@ -860,7 +854,7 @@ export function DashboardPage() {
         clearTimeout(timer);
         setGroupedLoading(false);
       };
-  }, [tsMode, tsGroupDim, tsShareSplit, activeTab, tsTopN, tsTopNEnabled, tsIncludeOthers, chartType, rankLimit, filterPayloadStr, columns.length, heavyQueriesReady, timeRangePayload]);
+  }, [tsMode, tsGroupDim, tsShareSplit, activeTab, tsTopN, tsTopNEnabled, tsIncludeOthers, chartType, rankLimit, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
 
   /* advanced chart */
   async function loadAdvChart() {

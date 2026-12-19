@@ -13,7 +13,7 @@ import { OrderGeniusPage } from "../../pages/OrderGeniusPage";
 
 const render = (ui: ReactElement) => baseRender(<MemoryRouter>{ui}</MemoryRouter>);
 
-const authState = vi.hoisted(() => ({ user: { role: "admin", primaryCountry: "CH", secondaryCountries: [] as string[], brands: [] as string[] }, refreshUser: vi.fn<() => Promise<boolean>>() }));
+const authState = vi.hoisted(() => ({ user: { username: "first", role: "admin", primaryCountry: "CH", secondaryCountries: [] as string[], brands: [] as string[] }, refreshUser: vi.fn<() => Promise<boolean>>() }));
 vi.mock("../../contexts/AuthContext", async (original) => ({
   ...await original<typeof import("../../contexts/AuthContext")>(),
   useAuth: () => ({ user: authState.user, refreshUser: authState.refreshUser, profileLoaded: true }),
@@ -67,15 +67,14 @@ function plan(quantity: number): VehicleAllocationPlan {
 const savedQuantity: QuantityCellResponse = { orderQuantityCellId: "q", countryCode: "CH", orderYear: 2026, orderMonth: 10, materialCode: "T6481QNCLLX0003", quantity: 15, fobEur: 29000, rowVersion: 2 };
 beforeEach(() => {
   vi.spyOn(api, "getOrderingBrands").mockResolvedValue(["OMODA", "CHERY", "NOVA"]);
-  // Isolate notification reads from the quantity request's deliberate 401/403.
-  // A delayed unrelated failure must not replace the renewed-session fixture.
-  vi.spyOn(api, "getMaterialNotices").mockImplementation(async (country) => ({ countryCode: country, notices: [] }));
   authState.refreshUser.mockReset().mockResolvedValue(true);
   authState.user.role = "admin";
+  authState.user.username = "first";
+  authState.user.secondaryCountries = [];
   authState.user.brands = [];
   vi.spyOn(api, "getMaterialTimeline").mockImplementation(async (country) => ({
     countryCode: country, today: "2026-10-12", windowFrom: "2026-09-12", windowTo: "2026-11-11",
-    nodes: [], links: [], events: [],
+    nodes: [], links: [], events: [], notices: [],
   }));
   vi.spyOn(api, "getOrderGeniusCountries").mockResolvedValue({ items: [{ countryCode: "CH", countryName: "Switzerland", paymentTermCode: "TT", paymentMethod: "TT", lcDays: null }] });
   vi.spyOn(api, "getOrderGeniusFobCountries").mockResolvedValue({ countries: ["CH"] });
@@ -92,13 +91,14 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 async function openOctober() {
-  render(<OrderGeniusPage />);
+  const page = render(<OrderGeniusPage />);
   const monthSelect = screen.getAllByRole("combobox").find((element) => element.textContent?.includes("All months"));
   if (!monthSelect) throw new Error("Missing month selector");
   fireEvent.change(monthSelect, { target: { value: "10" } });
   await waitFor(() => expect(screen.getByText("PI ready · 0 units available")).toBeTruthy());
   fireEvent.click(await screen.findByText("Expand rows"));
   await waitFor(() => expect(screen.getByText("Save 15")).toBeTruthy());
+  return page;
 }
 
 describe("quantity save → PI readiness", () => {
@@ -135,13 +135,14 @@ describe("quantity save → PI readiness", () => {
     await openOctober(); fireEvent.click(screen.getByLabelText("Enter new batch"));
     const first = deferred<QuantityCellResponse>(), refresh = deferred<VehicleAllocationPlan>();
     vi.spyOn(api, "updateQuantityCell").mockReturnValue(first.promise);
-    vi.mocked(api.getVehicleAllocationOrderMatrixPlan).mockReturnValue(refresh.promise);
+    vi.mocked(api.getVehicleAllocationOrderMatrixPlan).mockClear().mockReturnValue(refresh.promise);
     fireEvent.click(screen.getByText("Save 15"));
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save 80" }).disabled).toBe(false);
     expect(screen.getByTestId("eligible-rows").textContent).toBe("0");
     await act(async () => first.resolve({ ...savedQuantity, quantity: 17 }));
     await screen.findByText("Updating PI availability…");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save 80" }).disabled).toBe(false);
+    await waitFor(() => expect(api.getVehicleAllocationOrderMatrixPlan).toHaveBeenCalledOnce());
     await act(async () => refresh.reject(new Error("offline")));
     await screen.findByText("PI availability failed: offline");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save 80" }).disabled).toBe(false);
@@ -419,6 +420,7 @@ describe("quantity save → PI readiness", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const page = render(<OrderGeniusPage />);
     const mode = screen.getByRole<HTMLInputElement>("checkbox", { name: "Compare mode" });
+    fireEvent.click(await screen.findByRole("button", { name: /Notice Board/ }));
     expect(mode.checked).toBe(false);
     expect(screen.queryByLabelText("Compare OLD** CH")).toBeNull();
     fireEvent.click(mode);
@@ -509,6 +511,32 @@ describe("quantity save → PI readiness", () => {
     expect(response.matrices.CH.rows.map((row) => row.powertrain)).toEqual(identities.map((identity) => identity.powertrain));
   });
 
+  it("coalesces consecutive saves and refreshes only the affected country's plan and batches", async () => {
+    authState.user.secondaryCountries = ["SE"];
+    const { items } = await api.getOrderGeniusCountries();
+    vi.mocked(api.getOrderGeniusCountries).mockResolvedValue({ items: [
+      ...items, { ...items[0], countryCode: "SE", countryName: "Sweden" },
+    ] });
+    const plans = vi.mocked(api.getVehicleAllocationOrderMatrixPlan).mockImplementation(async countryCode => ({
+      ...plan(0), countryCode,
+    }));
+    const batches = vi.mocked(api.getVehicleAllocationPis);
+    const save = vi.spyOn(api, "updateQuantityCell").mockResolvedValueOnce(savedQuantity)
+      .mockResolvedValueOnce({ ...savedQuantity, quantity: 80, rowVersion: 3 });
+    await openOctober();
+    expect(plans.mock.calls.map(([country]) => country)).toEqual(["CH", "SE"]);
+    plans.mockClear().mockResolvedValue(plan(80));
+    batches.mockClear();
+    fireEvent.click(screen.getByText("Save 15"));
+    await screen.findByText("Updating PI availability…");
+    fireEvent.click(screen.getByText("Save 80"));
+    await screen.findByText("PI ready · 78 units available");
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(plans.mock.calls).toEqual([["CH", new Date().getFullYear(), 10]]);
+    expect(batches).toHaveBeenCalledOnce();
+    expect(batches).toHaveBeenCalledWith(expect.objectContaining({ country: "CH", month: `${new Date().getFullYear()}-10` }));
+  });
+
   it("waits for two different pending cells before refreshing and reopening PI", async () => {
     const response = await api.getOrderGeniusMatrixBatch({ countries: ["CH"], year: 2026 });
     response.matrices.CH.rows.push({ ...response.matrices.CH.rows[0], materialCode: "T6481QNBWLX0003", colour: "White",
@@ -534,6 +562,24 @@ describe("quantity save → PI readiness", () => {
     expect(screen.getByTestId("eligible-rows").textContent).toBe("2");
   });
 
+  it("ignores a pending save from a previous login even after switching back to that account", async () => {
+    const page = await openOctober();
+    const save = deferred<QuantityCellResponse>();
+    vi.spyOn(api, "updateQuantityCell").mockReturnValue(save.promise);
+    fireEvent.click(screen.getByText("Save 15"));
+    await waitFor(() => expect(api.updateQuantityCell).toHaveBeenCalledOnce());
+    for (const username of ["second", "first"]) {
+      authState.user.username = username;
+      page.rerender(<MemoryRouter><OrderGeniusPage /></MemoryRouter>);
+      await screen.findByText("PI ready · 0 units available");
+    }
+    vi.mocked(api.getVehicleAllocationOrderMatrixPlan).mockClear();
+    await act(async () => save.reject(new Error("Previous session")));
+    expect(screen.queryByText(/Previous session/)).toBeNull();
+    expect(screen.getByText("PI ready · 0 units available")).toBeTruthy();
+    expect(api.getVehicleAllocationOrderMatrixPlan).not.toHaveBeenCalled();
+  });
+
   it("does not apply a previous year's pending save to the newly selected year", async () => {
     await openOctober();
     const save = deferred<QuantityCellResponse>();
@@ -542,8 +588,11 @@ describe("quantity save → PI readiness", () => {
     fireEvent.click(screen.getByRole("tab", { name: /Filters/i }));
     fireEvent.change(screen.getByRole("combobox", { name: "Order year" }), { target: { value: "2027" } });
     vi.mocked(api.getVehicleAllocationOrderMatrixPlan).mockResolvedValue({ ...plan(0), year: 2027, orderMonth: "2027-10" });
+    await screen.findByText("PI ready · 0 units available");
+    vi.mocked(api.getVehicleAllocationOrderMatrixPlan).mockClear();
     await act(async () => { save.resolve(savedQuantity); await save.promise; });
     await waitFor(() => expect(screen.getByText("PI ready · 0 units available")).toBeTruthy());
+    expect(api.getVehicleAllocationOrderMatrixPlan).not.toHaveBeenCalled();
     expect(screen.getByTestId("eligible-rows").textContent).toBe("0");
     expect(api.updateQuantityCell).toHaveBeenCalledWith(expect.objectContaining({ orderYear: 2026 }));
   });
@@ -606,7 +655,7 @@ describe("quantity save → PI readiness", () => {
     expect(screen.getByText("Updating PI availability…")).toBeTruthy();
     expect(screen.getByTestId("eligible-rows").textContent).toBe("0");
     await act(async () => { refresh.resolve(plan(15)); await refresh.promise; });
-    expect(screen.getByText("PI ready · 13 units available")).toBeTruthy();
+    await screen.findByText("PI ready · 13 units available");
     expect(screen.getByTestId("eligible-rows").textContent).toBe("1");
     expect(screen.getByTestId("period-price").textContent).toBe("29000");
     expect(screen.getByTestId("group-price").textContent).toBe("29000");

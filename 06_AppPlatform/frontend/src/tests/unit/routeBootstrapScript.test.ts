@@ -59,8 +59,7 @@ describe("route bootstrap script", () => {
     expect(indexHtml).toContain("clearProbeInFlight();");
   });
 
-  it("keeps React out of the static entry imports until route selection settles", () => {
-    expect(mainEntry).toContain("await waitForInitialRouteProbe();");
+  it("keeps React out of the static entry imports", () => {
     expect(mainEntry).toContain("const PROBE_INFLIGHT_TTL_MS = 2_200;");
     expect(mainEntry).toContain('import("react")');
     expect(mainEntry).toContain('import("react-dom/client")');
@@ -70,11 +69,11 @@ describe("route bootstrap script", () => {
     expect(mainEntry).not.toContain("<App />");
   });
 
-  it("starts CSS and React route resources in parallel after route selection", () => {
+  it("loads CSS and React during route selection but waits for the probe before rendering", () => {
     expect(mainEntry).toContain('const cssPromise = import("./index.css");');
     expect(mainEntry).toContain("const appModulesPromise = Promise.all([");
-    expect(mainEntry).toContain("cssPromise,");
-    expect(mainEntry).toContain("appModulesPromise,");
+    expect(mainEntry).not.toContain("await waitForInitialRouteProbe();");
+    expect(mainEntry).toMatch(/await Promise\.all\(\[\s*cssPromise,\s*appModulesPromise,\s*waitForInitialRouteProbe\(\),\s*\]\);[\s\S]*ReactDOM\.createRoot/);
   });
 
   it("renders a static bootstrap placeholder before React starts", () => {

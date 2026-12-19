@@ -11,7 +11,6 @@ export function ProfilePage() {
   const { user, updateProfile } = useAuth();
   const navigate = useNavigate();
   const { countryOptions } = useAccountCountryOptions();
-  const isOrderFiller = user?.role === "order_filler";
   const isAdmin = isAdminRole(user?.role);
   const brandChoices = useOrderingBrands(isAdmin);
   const [brands, setBrands] = useState<string[]>(user?.brands ?? []);
@@ -46,15 +45,11 @@ export function ProfilePage() {
   }
 
   async function saveProfile(): Promise<void> {
-    if (!primaryCountry && !isOrderFiller && !isAdmin) {
-      setError("请选择一个主国家。");
-      return;
-    }
     setSaving(true);
     setError("");
     try {
       await updateProfile({
-        ...(!isOrderFiller ? { primaryCountry: primaryCountry || null,
+        ...(isAdmin ? { primaryCountry: primaryCountry || null,
           secondaryCountries: secondaryCountries.filter((code) => code !== primaryCountry) } : {}),
         ...(isAdmin ? { brands } : {}),
         preferredLandingPage: "/dashboard",
@@ -114,7 +109,7 @@ export function ProfilePage() {
           </span>
         </label>
 
-        {isOrderFiller ? (
+        {!isAdmin ? (
           <div style={{ marginBottom: 16, padding: 12, background: "#fef3c7", borderRadius: 6, border: "1px solid #f59e0b" }}>
             <span style={{ fontSize: 13, color: "#92400e" }}>
               Your country assignments are managed by your administrator. Contact an admin to change your primary or secondary countries.

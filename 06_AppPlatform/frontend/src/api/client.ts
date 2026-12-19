@@ -5045,8 +5045,8 @@ export const api = {
     `/order-genius/material-notices?country=${encodeURIComponent(country)}`),
   readMaterialNotice: (key: string, country: string, read: boolean) => request<{ read: boolean }>(
     `/order-genius/material-notices/${encodeURIComponent(key)}/read`, { method: "PUT", body: JSON.stringify({ country, read }) }),
-  getMaterialTimeline: (country: string, includeWvta = false) => request<MaterialTimelineResponse>(
-    `/order-genius/material-timeline?${new URLSearchParams({ country })}${includeWvta ? "&include_wvta=true" : ""}`,
+  getMaterialTimeline: (country: string, includeWvta = false, includeNotices = false) => request<MaterialTimelineResponse>(
+    `/order-genius/material-timeline?${new URLSearchParams({ country })}${includeWvta ? "&include_wvta=true" : ""}${includeNotices ? "&include_notices=true" : ""}`,
   ),
 
   getOrderGeniusOptions: (params: {
