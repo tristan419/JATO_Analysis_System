@@ -296,6 +296,36 @@ describe("quantity save → PI readiness", () => {
     expect(screen.getByTestId("price-columns").textContent).toBe("true,false,true");
   });
 
+  it.each(["editor", "admin"])("allows %s to preview a material upload but only admins to publish", async (role) => {
+    authState.user.role = role;
+    authState.user.brands = ["OMODA"];
+    const file = new File(["sample"], "materials.xlsx");
+    vi.spyOn(api, "initiateMaterialMasterUpload").mockResolvedValue({
+      uploadId: "test", fileName: file.name, totalSize: file.size, chunkSize: 1024,
+      totalChunks: 1, uploadedChunks: [], status: "initiated",
+    });
+    vi.spyOn(api, "uploadMaterialMasterChunk").mockResolvedValue({});
+    vi.spyOn(api, "completeMaterialMasterUpload").mockResolvedValue({});
+    vi.spyOn(api, "parseMaterialMasterUpload").mockResolvedValue({ totalRows: 1 });
+    vi.spyOn(api, "getMaterialMasterPreview").mockResolvedValue({
+      uploadId: "test", totalRows: 1, newSkus: 1, existingSkus: 0, sheetNames: [], rows: [], warnings: [],
+    });
+    const publish = vi.spyOn(api, "publishMaterialMaster");
+    const page = render(<OrderGeniusPage />);
+    fireEvent.click(await screen.findByRole("tab", { name: /Import \/ Export/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload Material Master" }));
+    fireEvent.change(screen.getByLabelText("Material Master file"), { target: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload & Parse" }));
+    await screen.findByText(/Total rows:/);
+    expect(screen.getByText(role === "admin" ? "Existing:" : "Matched in assigned brands:")).toBeTruthy();
+    expect(Boolean(screen.queryByRole("button", { name: "Publish Baseline" }))).toBe(role === "admin");
+    authState.user.role = "order_filler";
+    page.rerender(<MemoryRouter><OrderGeniusPage /></MemoryRouter>);
+    expect(screen.queryByText("Material Master Upload")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Upload Material Master|Hide Upload/ })).toBeNull();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it("no saved PI guides directly to PI Batch without changing the month or creating automatically", async () => {
     const create = vi.spyOn(api, "generateVehicleAllocationFromOrderMatrix");
     const preview = vi.spyOn(api, "getMonthlyInvoiceContext").mockRejectedValue(new Error(JSON.stringify({ code: "no_saved_pi",

@@ -901,7 +901,8 @@ export function OrderGeniusPage() {
     setQtyImportPreview(null);
     setQtyImportFile(null);
     setShowQtyImport(false);
-    setUploadPreview(null);
+    setShowUpload(false);
+    clearUpload();
     setShowBomAdmin(false);
     setSelectedCountries(isAdmin ? allCountriesISO : userCountries);
     setBrandFilter("");
@@ -2026,7 +2027,7 @@ export function OrderGeniusPage() {
   };
 
   const handlePublish = async () => {
-    if (!uploadSessionId) return;
+    if (!isAdmin || !uploadSessionId) return;
     setPublishing(true);
     setError("");
     try {
@@ -2820,7 +2821,7 @@ export function OrderGeniusPage() {
             Import Quantities
           </button>
         )}
-        {isAdmin && (
+        {canMaintainBom && (
           <button type="button" className="btn btn-sm btn-ghost"
                   onClick={() => setShowUpload(!showUpload)}>
             {showUpload ? "Hide Upload" : "Upload Material Master"}
@@ -3226,11 +3227,13 @@ export function OrderGeniusPage() {
       ) : null}
 
       {/* ── Upload panel ───────────────────────────────────────────── */}
-      {controlTab === "exports" && showUpload ? (
+      {controlTab === "exports" && canMaintainBom && showUpload ? (
         <div className="card crud-card" style={{ padding: 16, marginBottom: 16 }}>
           <h3 style={{ marginTop: 0 }}>Material Master Upload</h3>
+          {!isAdmin && <p>Preview only. Only an administrator can publish a new baseline.</p>}
           <input
             ref={fileInputRef}
+            aria-label="Material Master file"
             type="file"
             accept=".xlsx,.xlsm,.xls"
             onChange={handleFileSelect}
@@ -3289,8 +3292,8 @@ export function OrderGeniusPage() {
             <div style={{ marginTop: 12 }}>
               <div style={{ display: "flex", gap: 16, marginBottom: 8, fontSize: 13 }}>
                 <span>Total rows: <strong>{uploadPreview.totalRows}</strong></span>
-                <span>New: <strong style={{ color: "#16a34a" }}>{uploadPreview.newSkus}</strong></span>
-                <span>Existing: <strong style={{ color: "#d97706" }}>{uploadPreview.existingSkus}</strong></span>
+                <span>{isAdmin ? "New" : "Unmatched in assigned brands"}: <strong style={{ color: "#16a34a" }}>{uploadPreview.newSkus}</strong></span>
+                <span>{isAdmin ? "Existing" : "Matched in assigned brands"}: <strong style={{ color: "#d97706" }}>{uploadPreview.existingSkus}</strong></span>
               </div>
               {uploadPreview.warnings.length > 0 ? (
                 <div style={{ maxHeight: 120, overflow: "auto", fontSize: 12, color: "#d97706", marginBottom: 8 }}>
@@ -3323,15 +3326,15 @@ export function OrderGeniusPage() {
                   </tbody>
                 </table>
               </div>
-              <button
+              {isAdmin && <button
                 type="button"
                 className="btn btn-sm btn-primary"
                 disabled={publishing || !uploadSessionId}
                 onClick={handlePublish}
               >
                 {publishing ? "Publishing..." : "Publish Baseline"}
-              </button>
-              {publishResult ? (
+              </button>}
+              {isAdmin && publishResult ? (
                 <span style={{ marginLeft: 12, fontSize: 13, color: "#16a34a" }}>
                   Published {publishResult.baselineName} — {publishResult.skuCount} SKUs,{" "}
                   {publishResult.fobCount} FOBs

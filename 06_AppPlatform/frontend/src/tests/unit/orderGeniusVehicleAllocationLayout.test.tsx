@@ -339,6 +339,33 @@ describe("vehicle detail search and view", () => {
     expect(options).not.toContain("CZ");
   });
 
+  it("replaces an applied VIN batch with the global search in the table, overview and selection", async () => {
+    const pi = detail();
+    const hits = pi.vehicles.slice(1, 3);
+    for (const hit of hits) hit.logisticsNo = "LG-27";
+    vi.mocked(api.getVehicleAllocationPi).mockResolvedValue(pi);
+    vi.mocked(api.searchVehicleAllocation).mockResolvedValue({ vehicles: hits, items: [], total: 1, matched: 2, page: 1, pageSize: 8, missingVins: [] });
+    await selectPi();
+    fireEvent.click(screen.getByLabelText("Select CAR-0"));
+    openView();
+    fireEvent.change(screen.getByLabelText("VIN batch search / VIN 批量搜索"), { target: { value: vehicle(0).vin } });
+    fireEvent.click(screen.getByRole("button", { name: "Search VIN batch / 搜索 VIN" }));
+    expect(screen.getByText("1 filtered")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await applySearch("LG-27");
+    expect(screen.getByText("2 filtered")).toBeTruthy();
+    await screen.findByText(/1 selected .*1 outside current filters/);
+    fireEvent.click(screen.getByRole("button", { name: "勾选这 2 台" }));
+    await screen.findByText(/2 selected .*0 outside current filters/);
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    const row = within(screen.getByLabelText("Vehicle overview")).getByText("LG-27").closest("tr");
+    expect(row?.lastElementChild?.textContent).toBe("2");
+    fireEvent.click(screen.getByRole("button", { name: "Clear search / 清空搜索" }));
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    expect(screen.getByText("150 filtered")).toBeTruthy();
+    expect(screen.getByText(/2 selected .*0 outside current filters/)).toBeTruthy();
+  });
+
   it("defaults VIN selection to global matches and permits filtered matches without auto selection", async () => {
     await selectPi(); openView();
     fireEvent.change(screen.getByLabelText("VIN batch search / VIN 批量搜索"), { target: { value: [vehicle(0).vin, vehicle(1).vin].join("\n") } });

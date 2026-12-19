@@ -230,10 +230,13 @@ def initiate_material_master_upload(
 @router.get("/material-master-uploads/{upload_id}")
 def get_material_master_upload_session(
     upload_id: str,
-    _=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("editor")),
 ) -> dict:
     try:
-        return upload_svc.get_session(upload_id)
+        meta = upload_svc.get_session(upload_id)
+        if not is_admin(user.role):
+            meta.pop("preview", None)  # Older sessions may contain an unrestricted comparison.
+        return meta
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
 
@@ -284,10 +287,13 @@ def parse_material_master_upload(
 def preview_material_master_upload(
     upload_id: str,
     session: Session = Depends(get_db_session),
-    _=Depends(require_min_role("editor")),
+    user=Depends(require_min_role("editor")),
 ) -> dict:
+    brands = ordering_brands(session, user)
+    if brands == set():
+        raise HTTPException(403, "No brands assigned. Contact your administrator.")
     try:
-        return upload_svc.preview_upload(session, upload_id)
+        return upload_svc.preview_upload(session, upload_id, allowed_brands=brands)
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:

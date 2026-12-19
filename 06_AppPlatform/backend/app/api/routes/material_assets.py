@@ -399,18 +399,17 @@ def archive_response(output, filename: str) -> StreamingResponse:
 
 @router.get("/download-preview")
 def monthly_download_preview(reference_month: str = Query(alias="referenceMonth"), session: Session = Depends(get_db_session), user=Depends(reader)) -> dict:
-    svc.month_bounds(reference_month)
     return svc.download_preview(session, svc.catalog_materials(session, user, reference_month), reference_month)
 
 
 @router.post("/download")
 def monthly_download(body: MonthlyDownload, session: Session = Depends(get_db_session), user=Depends(reader)):
-    preview = monthly_download_preview(body.referenceMonth, session, user)
+    materials = svc.catalog_materials(session, user, body.referenceMonth)
+    preview = svc.download_preview(session, materials, body.referenceMonth)
     if body.signature != preview["signature"]:
         raise HTTPException(409, "Assets changed; reload preview / 资料已变化，请重读预览")
     entries, index = svc.selected_download(preview, body.selected)
-    # Reuse the same per-file authorization as single-album downloads.
-    materials = svc.catalog_materials(session, user)
+    # Authorize each file against the same freshly recomputed month as the preview.
     for id in {id for id, _ in entries}:
         authorized_file(session, id, materials, user)
     return archive_response(svc.build_download_archive(session, entries, index), f"Material_Assets_{body.referenceMonth}.zip")
