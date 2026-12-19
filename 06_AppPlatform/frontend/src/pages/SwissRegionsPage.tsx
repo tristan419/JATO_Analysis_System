@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
 import "./SwissRegionsPage.css";
@@ -117,7 +118,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     return () => controller.abort();
   }, []);
 
-  if (!data) return error ? <p role="alert" className="alert">{error}</p> : <p role="status">读取瑞士月报…</p>;
+  if (!data) return error ? <p role="alert" className="alert">{error}</p> : <PageLoadingShell label="Loading Swiss report…" />;
   const periods = Object.keys(data.months).sort().reverse();
   const period = month || periods[0];
   const current = data.months[period] ?? {};

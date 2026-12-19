@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../contexts/AuthContext";
 import { useOrderingBrands } from "../hooks/useOrderingBrands";
+import { LoadingSurface } from "../components/LoadingSurface";
 import { useAccountCountryOptions } from "../hooks/useAccountCountryOptions";
 import { isAdminRole } from "../utils/pageNavigation";
 import {
@@ -394,7 +395,7 @@ export function AccessControlPage() {
               {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
           </div>
-          {loading ? <p style={{ color: "#64748b" }}>Loading...</p> : (
+          {loading ? <LoadingSurface mode="overlay" label="Loading accounts…" /> : (
             <table className="data-table" style={{ fontSize: 13 }}>
               <thead>
                 <tr>
@@ -622,7 +623,7 @@ export function AccessControlPage() {
               </button>
             </div>
           </div>
-          {requestsLoading ? <p style={{ color: "#64748b" }}>Loading requests...</p> : null}
+          {requestsLoading ? <LoadingSurface mode="inline" label="Loading requests…" /> : null}
           {!requestsLoading && requests.length === 0 ? (
             <div className="alert" style={{ marginTop: 8 }}>
               No {requestStatus === "all" ? "" : requestStatus} role requests.

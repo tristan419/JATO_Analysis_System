@@ -1,5 +1,4 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
 
 import { LoadingSurface } from "./LoadingSurface";
 import type { PlotlyChartProps } from "./PlotlyChart";
@@ -24,14 +23,6 @@ export function preloadPlotlyChartRuntime() {
   return loadPlotlyChartModule().then(() => undefined);
 }
 
-const FALLBACK_SHELL_STYLE: CSSProperties = {
-  width: "100%",
-  minHeight: 220,
-  display: "grid",
-  placeItems: "center",
-  border: "1px dashed var(--c-border-soft)",
-  background: "linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(237, 243, 249, 0.92) 100%)",
-};
 const CHART_VIEWPORT_ROOT_MARGIN = "160px 0px";
 const CHART_VISIBILITY_FALLBACK_DELAY_MS = 6_000;
 
@@ -48,15 +39,10 @@ function normalizeDeferMs(value: number | undefined): number {
   return Math.floor(value);
 }
 
-function ChartFallback({ height }: { height: number }) {
+function ChartFallback({ height, active = true }: { height: number; active?: boolean }) {
   return (
-    <div style={{ ...FALLBACK_SHELL_STYLE, minHeight: Math.max(height, 220) }}>
-      <LoadingSurface
-        mode="inline"
-        kicker="Chart"
-        label="正在加载图表运行时"
-        detail="Plotly 会按需下载，页面其他区域不再等待它。"
-      />
+    <div className="chart-loading-grid" style={{ height }}>
+      {active && <LoadingSurface mode="inline" label="Loading chart…" />}
     </div>
   );
 }
@@ -109,7 +95,7 @@ export function LazyPlotlyChart({ deferMs, ...props }: LazyPlotlyChartProps) {
   if (!shouldLoad) {
     return (
       <div ref={placeholderRef}>
-        <ChartFallback height={height} />
+        <ChartFallback height={height} active={isEligibleToLoad} />
       </div>
     );
   }

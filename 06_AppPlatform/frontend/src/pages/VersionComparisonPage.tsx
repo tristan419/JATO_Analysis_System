@@ -1411,7 +1411,7 @@ export function VersionComparisonPage() {
                     onClick={() => setReloadToken((v) => v + 1)}>Refresh</button>
                   <button type="button" className="btn btn-primary btn-sm"
                     onClick={() => { void handleExportSlide(); }}
-                    disabled={!deck || !page || exportingSlide}>
+                    disabled={!deck || !page || loading || !!error || exportingSlide}>
                     {exportingSlide ? "导出中..." : "Export PNG"}
                   </button>
                   <button type="button" className="btn btn-ghost btn-sm"
@@ -1434,7 +1434,6 @@ export function VersionComparisonPage() {
                 <span className="market-scan-hero-chip">口径 {customRangeActive ? "自定义区间累计" : (deck?.metadata.labels.salesModeLabel ?? "当月")}</span>
                 <span className="market-scan-hero-chip">模式 {activeModeLabel}</span>
                 <span className="market-scan-hero-chip">Models {activeModels.length}/{MAX_SELECTED_MODELS}</span>
-                {loading && deck ? <span className="market-scan-hero-chip market-scan-hero-chip--live">Refreshing</span> : null}
                 {isMixedSegment ? <span className="market-scan-hero-chip market-scan-hero-chip--warn">跨Segment</span> : null}
               </div>
             </div>
@@ -1923,16 +1922,7 @@ export function VersionComparisonPage() {
 
         {deck && page ? (
           <div className="market-scan-content" aria-busy={loading}>
-            {loading ? (
-              <div className="market-scan-refresh-layer">
-                <LoadingSurface
-                  mode="overlay"
-                  kicker="Refreshing"
-                  label="正在刷新版型对比结果"
-                  detail="会随 segment、model、时间口径同步重算左侧价格带和右侧 version drilldown。"
-                />
-              </div>
-            ) : null}
+            {loading && <LoadingSurface mode="refresh" label="Updating · previous results shown" />}
 
             <div ref={slidePreview.shellRef} className="market-scan-slide-shell">
               <div className="market-scan-slide-scale-box" style={slidePreview.scaleBoxStyle}>
@@ -1986,12 +1976,7 @@ export function VersionComparisonPage() {
                                 height={chartHeight}
                               />
                             ) : (
-                              <LoadingSurface
-                                mode="inline"
-                                kicker="Bands"
-                                label="暂无价格带数据"
-                                detail="当前 segment / model 组合下没有可堆叠的价格带销量。"
-                              />
+                              <div className="chart-empty">暂无价格带数据，请调整筛选条件。</div>
                             )}
                           </div>
                         </Panel>
@@ -2021,12 +2006,7 @@ export function VersionComparisonPage() {
                                 onSelected={handleBubbleSelect}
                               />
                           ) : (
-                            <LoadingSurface
-                              mode="inline"
-                              kicker="Versions"
-                              label="暂无版型气泡图数据"
-                              detail="当前 segment / model / 时间口径下没有满足条件的 version。"
-                            />
+                            <div className="chart-empty">暂无版型气泡图数据，请调整筛选条件。</div>
                           )}
                         </div>
                       </Panel>
@@ -2084,7 +2064,7 @@ export function VersionComparisonPage() {
                 type="button"
                 className={`btn btn-primary btn-liquid deck-export-primary${exportingSlide ? " is-loading" : ""}`}
                 onClick={() => { void handleExportSlide(); }}
-                disabled={exportingSlide}
+                disabled={loading || !!error || exportingSlide}
               >
                 <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}</span>
                 {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}

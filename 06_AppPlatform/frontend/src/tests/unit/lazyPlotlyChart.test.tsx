@@ -45,7 +45,8 @@ describe("LazyPlotlyChart", () => {
     render(<LazyPlotlyChart data={[]} height={320} />);
 
     expect(screen.queryByTestId("plotly-chart")).toBeNull();
-    expect(screen.getByText("正在加载图表运行时")).toBeTruthy();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(document.querySelector(".chart-loading-grid")?.getAttribute("style")).toContain("height: 320px");
     expect(observerOptions?.rootMargin).toBe("160px 0px");
 
     const target = document.querySelector("[style]") as Element;
@@ -59,6 +60,7 @@ describe("LazyPlotlyChart", () => {
     });
 
     expect(await screen.findByTestId("plotly-chart")).toBeTruthy();
+    expect(document.querySelector(".chart-loading-grid")).toBeNull();
   });
 
   it("can defer Plotly loading after the chart reaches the viewport", async () => {
@@ -79,6 +81,7 @@ describe("LazyPlotlyChart", () => {
       expect(screen.queryByTestId("plotly-chart")).toBeNull();
 
       await act(async () => {
+        expect(screen.getByRole("status").textContent).toBe("Loading chart…");
         vi.advanceTimersByTime(3499);
       });
       expect(screen.queryByTestId("plotly-chart")).toBeNull();

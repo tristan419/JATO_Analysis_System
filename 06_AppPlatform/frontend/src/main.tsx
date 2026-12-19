@@ -1,3 +1,5 @@
+import { startOpeningFilm } from "./utils/openingFilm";
+
 type RouteProbeWindow = Window & typeof globalThis & {
   __JATO_ROUTE_PROBE_IN_FLIGHT__?: boolean;
 };
@@ -60,3 +62,4 @@ async function bootApp(): Promise<void> {
 }
 
 void bootApp();
+startOpeningFilm();

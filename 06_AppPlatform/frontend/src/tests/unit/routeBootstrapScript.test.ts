@@ -78,8 +78,11 @@ describe("route bootstrap script", () => {
 
   it("renders a static bootstrap placeholder before React starts", () => {
     expect(indexHtml).toContain('<div id="root">');
-    expect(indexHtml).toContain('class="bootstrap-loading"');
-    expect(indexHtml).toContain("Loading workspace");
-    expect(indexHtml).toContain("@keyframes bootstrap-loading-bar");
+    expect(indexHtml).toMatch(/<div id="root"><\/div>\s*<div class="bootstrap-loading" role="status"/);
+    expect(indexHtml).toContain("Opening workspace…");
+    expect(indexHtml).toContain("Checking access…");
+    expect(indexHtml).toContain("#root:has(> .workspace-access-pending)");
+    expect(indexHtml).toContain("prefers-reduced-motion: reduce");
+    expect(indexHtml).not.toContain("Preparing the nearest access route");
   });
 });

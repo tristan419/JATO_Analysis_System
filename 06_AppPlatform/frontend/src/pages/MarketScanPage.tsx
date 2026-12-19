@@ -363,7 +363,7 @@ function MarketScanDeckSkeleton() {
   return (
     <PageLoadingShell
       kicker="Deck"
-      label="正在生成市场扫描页面"
+      label="Loading Market Scan…"
       detail="后端会按国家、月份和燃料组合动态聚合 Parquet 数据。"
     />
   );
@@ -2766,7 +2766,6 @@ export function MarketScanPage({
   const refreshingActiveView = deck !== null
     && deckCacheKey.current[activePage] !== activeRequestKey
     && requestError?.requestKey !== activeRequestKey;
-  const showViewTransitionOverlay = refreshingActiveView && loadingPresentation === "view";
   const previewWidth = normalizeMarketScanExportDimension(exportSettings.exportWidth, 1920, 400);
   const previewHeight = normalizeMarketScanExportDimension(exportSettings.exportHeight, 1080, 300);
   const slidePreview = useFixedCanvasPreview({
@@ -2995,9 +2994,6 @@ export function MarketScanPage({
                 <span className="market-scan-hero-chip">
                   下钻 {(deck?.metadata.selectedDrilldownSegments ?? selectedDrilldownSegments).join(", ")}
                 </span>
-                {refreshingActiveView ? (
-                  <span className="market-scan-hero-chip market-scan-hero-chip--live">Refreshing</span>
-                ) : null}
               </div>
               {heroMetrics.length > 0 ? (
                 <div className="market-scan-hero-metrics">
@@ -3313,16 +3309,10 @@ export function MarketScanPage({
 
         {deck ? (
           <div className="market-scan-content" aria-busy={refreshingActiveView}>
-            {showViewTransitionOverlay ? (
-              <div className="market-scan-refresh-layer">
-                <LoadingSurface
-                  mode="overlay"
-                  kicker="Refreshing"
-                  label={`正在刷新 ${activeTab.label}`}
-                  detail="保留当前画布尺寸，等待新的筛选结果完成。"
-                />
-              </div>
-            ) : null}
+            {refreshingActiveView && (
+              <LoadingSurface mode="refresh" label={loadingPresentation === "view"
+                ? `Opening ${activeTab.label}…` : "Updating · previous results shown"} />
+            )}
             <div className="market-scan-slide-shell-actions">
               <div className="market-scan-slide-shell-meta">
                 <span className={`market-scan-toolbar-chip slide-edit-shell-chip${slideEditMode ? " is-active" : ""}`}>
@@ -3420,7 +3410,7 @@ export function MarketScanPage({
                 type="button"
                 className={`btn btn-primary btn-liquid deck-export-primary${exportingSlide ? " is-loading" : ""}`}
                 onClick={() => { void handleExportSlide(); }}
-                disabled={exportingSlide}
+                disabled={exportingSlide || refreshingActiveView || requestError?.requestKey === activeRequestKey}
               >
                 <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}</span>
                 {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}
