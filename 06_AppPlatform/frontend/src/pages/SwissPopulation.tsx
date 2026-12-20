@@ -30,11 +30,11 @@ export function gridPoint({ lat, lon }: Point): { x: number; y: number } {
   };
 }
 
-export function populationReach(grid: Grid, dealers: Point[], km: number, trial?: Point | null): {
+export function populationReach(grid: Grid, dealers: Point[], km: number, comparison: Point[] = []): {
   reached: number; total: number; extra: number; overlap: number;
 } {
   const pins = dealers.map(gridPoint);
-  const site = trial && gridPoint(trial);
+  const sites = comparison.map(gridPoint);
   let extra = 0;
   let overlap = 0;
   let reached = 0;
@@ -42,13 +42,14 @@ export function populationReach(grid: Grid, dealers: Point[], km: number, trial?
   for (const [north, row] of Object.entries(grid)) {
     const y = Number(north) + 0.5;
     const nearby = pins.filter(pin => Math.abs(pin.y - y) <= km);
+    const compared = sites.filter(site => Math.abs(site.y - y) <= km);
     for (let i = 0; i < row.length; i += 2) {
       const x = row[i] + 0.5;
       const people = row[i + 1];
       total += people;
       const covered = nearby.some(pin => (pin.x - x) ** 2 + (pin.y - y) ** 2 <= km ** 2);
       if (covered) reached += people;
-      if (site && (site.x - x) ** 2 + (site.y - y) ** 2 <= km ** 2) {
+      if (compared.some(site => (site.x - x) ** 2 + (site.y - y) ** 2 <= km ** 2)) {
         if (covered) overlap += people;
         else extra += people;
       }
@@ -57,7 +58,9 @@ export function populationReach(grid: Grid, dealers: Point[], km: number, trial?
   return { reached, total, extra, overlap };
 }
 
-export function SwissPopulation({ dealers, trial }: { dealers: Point[]; trial: Business | null }): ReactElement {
+export function SwissPopulation({ dealers, trial, brand }: {
+  dealers: Point[]; trial: Business | null; brand?: { label: string; places: Point[] };
+}): ReactElement {
   const [km, setKm] = useState(20);
   const [grid, setGrid] = useState<Grid | null>(null);
   const [failed, setFailed] = useState(false);
@@ -66,8 +69,10 @@ export function SwissPopulation({ dealers, trial }: { dealers: Point[]; trial: B
       .then(data => setGrid(data.default))
       .catch(() => setFailed(true));
   }, []);
-  const reach = useMemo(() => grid && populationReach(grid, dealers, km, trial), [grid, dealers, km, trial]);
-  const combined = reach ? reach.reached + reach.extra : 0;
+  const reach = useMemo(() => grid && populationReach(grid, dealers, km, trial ? [trial] : brand?.places),
+    [grid, dealers, km, trial, brand]);
+  const combined = reach ? reach.reached + (trial ? reach.extra : 0) : 0;
+  const sampleTotal = reach ? reach.extra + reach.overlap : 0;
   return <section className="swiss-detail swiss-reach" aria-label="门店人口覆盖">
     <strong>{trial ? "选址试算 · " + trial.name : "本页网点 · 瑞士人口覆盖估算"}</strong>
     <div role="group" aria-label="直线半径">
@@ -81,6 +86,13 @@ export function SwissPopulation({ dealers, trial }: { dealers: Point[]; trial: B
         {trial && dealers.length > 0 && <><br />新增 {reach.extra.toLocaleString("en-US")} 人 · 重叠 {reach.overlap.toLocaleString("en-US")} 人</>}
       </>
       : failed || reach ? "人口网格暂不可用，请刷新重试。" : "加载瑞士人口网格…"}</p>
+    {brand && reach && reach.total > 0 && <details className="swiss-tools" aria-label="品牌样本人口对比">
+      <summary>{brand.label} · 仅样本覆盖 {reach.extra.toLocaleString("en-US")} 人</summary>
+      <p>{brand.label} · {brand.places.length} 条销售记录 · 样本覆盖 {sampleTotal.toLocaleString("en-US")} 人
+        <br />双方重叠 {reach.overlap.toLocaleString("en-US")} 人
+        {sampleTotal > 0 && <> · 占样本 {(100 * reach.overlap / sampleTotal).toFixed(1)}%</>}</p>
+      <small>仅取本次 3 km 搜索中 OSM 标注的销售点。按相同 {km} km 半径去重，扣除本页网点已覆盖人口。非品牌全国覆盖率。</small>
+    </details>}
     <details className="swiss-tools">
       <summary>2021 年 · 直线半径，重叠不重复计入</summary>
       <p>{trial ? "该地点仅供试算，不加入门店名单。" : "仅统计手动标点。"}以瑞士 1 km 网格中心估算，除以全国网格人口 {reach?.total.toLocaleString("en-US") ?? "—"}。

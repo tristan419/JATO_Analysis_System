@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Map as StreetMap, NavigationControl, Marker, Popup, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
@@ -36,6 +36,7 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
 type CantonLayer = { counts: Record<string, number>; selected: string; select: (code: string) => void };
 
 type ShopGroup = { key: string; label: string; places: Business[] };
+const unbranded = "未标注品牌";
 type SearchOrigin = Point & { name?: string };
 
 function groupShops(shops: Business[]): ShopGroup[] {
@@ -43,7 +44,7 @@ function groupShops(shops: Business[]): ShopGroup[] {
   const brands = new Map<string, ShopGroup>();
   for (const place of sales) {
     const labels = place.brand?.split(/[;,]/).map(s => s.trim()).filter(Boolean) ?? [];
-    for (const label of labels.length ? labels : ["未标注品牌"]) {
+    for (const label of labels.length ? labels : [unbranded]) {
       const key = "brand:" + label.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
       const group: ShopGroup = brands.get(key) ?? { key, label, places: [] };
       if (!group.places.includes(place)) group.places.push(place);
@@ -78,7 +79,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
   const local = !charging && Math.hypot((origin.lat - develier.lat) * 111, (origin.lon - develier.lon) * 76) <= 3;
-  const groups = !charging && shops?.length ? groupShops(shops) : [];
+  const groups = useMemo(() => !charging && shops?.length ? groupShops(shops) : [], [charging, shops]);
   const filtered = groups.find(group => group.key === shopFilter);
   const nearbyPlaces = filtered?.places ?? (local ? [develier, ...(shops ?? [])] : shops ?? []);
   const salesByGap = !showCantons && validPins && dealers.length && filtered?.places.length && filtered.key !== "repair"
@@ -99,6 +100,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const cantonAction = !layer && active ? cantonLink(active) : null;
   const publicShop = cantonAction && active?.source && !active.charging ? active : null;
   const trialSite = trial && validPins ? publicShop : null;
+  const brand = !layer && !trialSite && filtered?.key.startsWith("brand:") && filtered.label !== unbranded
+    ? filtered : undefined;
 
   useEffect(() => {
     if (!canvas.current) return;
@@ -252,7 +255,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     </div>
     <aside className={layer ? "swiss-list" : "swiss-places"}>
       {!validPins ? <p role="status">请修正无效或无法匹配瑞士州界的坐标，再估算人口覆盖。</p>
-        : dealers.length || trialSite ? <SwissPopulation dealers={dealers} trial={trialSite} /> : null}
+        : dealers.length || trialSite ? <SwissPopulation dealers={dealers} trial={trialSite} brand={brand} /> : null}
       {layer ? children : <>
         <form className="swiss-search" onSubmit={event => {
           event.preventDefault();

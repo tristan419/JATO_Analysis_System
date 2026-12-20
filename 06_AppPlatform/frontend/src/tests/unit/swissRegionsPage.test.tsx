@@ -32,8 +32,9 @@ it("matches the EPSG:9820 example and counts grid centres in overlapping circles
   expect(gridPoint(west).x).toBeCloseTo(3962.79945, 4);
   expect(gridPoint(west).y).toBeCloseTo(2999.71885, 4);
   const row = { "2999": [3962, 30, 3963, 20, 3964, 10, 3970, 5] };
-  expect(populationReach(row, [west], 1, east)).toEqual({ reached: 50, total: 65, extra: 10, overlap: 20 });
-  expect(populationReach(row, [west, west], 1, west)).toEqual({ reached: 50, total: 65, extra: 0, overlap: 50 });
+  expect(populationReach(row, [west], 1, [east])).toEqual({ reached: 50, total: 65, extra: 10, overlap: 20 });
+  expect(populationReach(row, [west, west], 1, [west])).toEqual({ reached: 50, total: 65, extra: 0, overlap: 50 });
+  expect(populationReach(row, [west], 1, [east, west, east])).toEqual({ reached: 50, total: 65, extra: 10, overlap: 50 });
   expect(populationReach(row, [east], 1).reached).toBe(30);
   expect(populationReach(row, [west, east, west], 1).reached).toBe(60);
   expect(populationReach(population, [west], 1)).toMatchObject({ reached: 0, total: 8_738_823 });
@@ -369,6 +370,45 @@ it("filters sales by mapped brands without counting workshops, repeated tags or 
   fireEvent.click(screen.getByText("充电站"));
   await screen.findByText(/不代表没有充电设施/);
   expect(screen.queryByLabelText("商家类型与销售品牌")).toBeNull();
+});
+
+it("compares just the selected sales brand sample without adding its residents to the local network", async () => {
+  const site = { lat: 47.36, lon: 7.31 };
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { name: "A", shop: "car", brand: "Toyota;Kia" }, { name: "B", shop: "car", brand: "Toyota" },
+    { name: "C", shop: "car_repair", brand: "Toyota" }, { name: "D", shop: "car" },
+  ].map((tags, id) => ({ type: "node", id, ...site, tags: { ...tags, "addr:full": "Test 1" } })) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  const pins = screen.getByLabelText(/每行一个门店/);
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  fireEvent.change(pins, { target: { value: "Remote,47.3769,8.5417" } });
+  const sample = await screen.findByLabelText("品牌样本人口对比");
+  const count = (radius: number) => populationReach(population, [site], radius).reached.toLocaleString("en-US");
+  expect(sample.textContent).toContain("Toyota · 2 条销售记录");
+  expect(sample.textContent).toContain("仅样本覆盖 " + count(20) + " 人");
+  expect(sample.textContent).toContain("双方重叠 0 人");
+  expect(sample.textContent).toContain("占样本 0.0%");
+  const local = populationReach(population, [{ lat: 47.3769, lon: 8.5417 }], 20);
+  expect(screen.getByText(local.reached.toLocaleString("en-US") + " 人 · " + (100 * local.reached / local.total).toFixed(2) + "%")).toBeTruthy();
+  fireEvent.click(screen.getByText("10 km"));
+  expect(sample.textContent).toContain("仅样本覆盖 " + count(10) + " 人");
+  fireEvent.change(pins, { target: { value: "Here,47.36,7.31" } });
+  expect(sample.textContent).toContain("双方重叠 " + count(10) + " 人");
+  expect(sample.textContent).toContain("仅样本覆盖 0 人");
+  expect(sample.textContent).toContain("占样本 100.0%");
+  fireEvent.click(screen.getByText("A"));
+  fireEvent.click(screen.getByText("在此试算人口覆盖"));
+  expect(screen.queryByLabelText("品牌样本人口对比")).toBeNull();
+  fireEvent.click(screen.getByText("退出试算"));
+  expect(screen.getByLabelText("品牌样本人口对比")).toBeTruthy();
+  for (const value of ["brand:未标注品牌", "repair", "sales", ""]) {
+    fireEvent.change(filter, { target: { value } });
+    expect(screen.queryByLabelText("品牌样本人口对比")).toBeNull();
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
 });
 
 it("orders the selected sales sample by nearest local pin, recalculating privately and ignoring workshops", async () => {
