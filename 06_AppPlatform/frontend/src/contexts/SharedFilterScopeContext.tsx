@@ -346,16 +346,14 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
   const { user } = useAuth();
   const currentSearch = location.search;
   const bootSearchRef = useRef(currentSearch);
-  const cachedScopeRef = useRef<SharedFilterScopeCache | null>(null);
-
-  if (cachedScopeRef.current === null) {
+  // Reading our own first cache write would cancel the still-pending option request.
+  const [cachedScope] = useState<SharedFilterScopeCache | null>(() => {
     const cached = getCachedPageValue<SharedFilterScopeCache>(
       SHARED_FILTER_SCOPE_CACHE_KEY,
     );
-    cachedScopeRef.current = cached && (cached.search === currentSearch || currentSearch === "") ? cached : null;
-  }
+    return cached && (cached.search === currentSearch || currentSearch === "") ? cached : null;
+  });
 
-  const cachedScope = cachedScopeRef.current;
   const [columns, setColumns] = useState<string[]>(() => cachedScope?.columns ?? []);
   const [selections, setSelections] = useState<FilterSelections>(() =>
     createSharedSelections(cachedScope?.selections),
