@@ -9,6 +9,7 @@ import { MaterialAssetTrash } from "../components/orderGenius/MaterialAssetTrash
 import { MaterialAssetDownload } from "../components/orderGenius/MaterialAssetDownload";
 import { errorMessage, formatBytes, useAssetLanguage } from "../components/orderGenius/materialAssetUi";
 import { MaterialAssetCapacity } from "../components/orderGenius/MaterialAssetCapacity";
+import { LoadingSurface } from "../components/LoadingSurface";
 import { orderGeniusPowertrainColor } from "../utils/orderGeniusBomAdmin";
 import "../components/orderGenius/MaterialWorkspace.css";
 
@@ -23,7 +24,7 @@ interface Props { request?: MaterialAssetRequest; onClose?: () => void }
 export function MaterialAssetsPage({ request, onClose }: Props) {
   const { user, token, profileLoaded } = useAuth();
   const scope = JSON.stringify([token, user?.username, user?.role, user?.primaryCountry, user?.secondaryCountries, user?.brands]);
-  if (!profileLoaded || !user) return <div role="status">Loading…</div>;
+  if (!profileLoaded || !user) return <LoadingSurface mode="overlay" label="Loading materials…" />;
   if (!["order_filler", "editor", "admin", "developer"].includes(user.role)) return <div role="alert">403 · Not authorized / 无访问权限</div>;
   return <MaterialAssetsWorkspace key={scope} scope={scope} editor={user.role !== "order_filler"} request={request} onClose={onClose} />;
 }
@@ -83,7 +84,7 @@ function MaterialAssetsWorkspace({ scope, editor, request, onClose }: Props & { 
     {downloading && catalog ? <MaterialAssetDownload initialMonth={catalog.today.slice(0, 7)} t={t} onClose={() => setDownloading(false)} /> : null}
     {trash && editor ? <MaterialAssetTrash t={t} onClose={() => setTrash(false)} onChanged={reload} /> : null}
     {error ? <p role="alert">{error}</p> : null}
-    {!catalog ? <div role="status">{error ? "—" : t("Loading…", "读取中…")}</div> : <div className="mw-assets-layout">
+    {!catalog ? (error ? null : <LoadingSurface mode="overlay" label={t("Loading materials…", "正在读取物料…")} />) : <div className="mw-assets-layout">
       <nav className="mw-material-list" aria-label={t("Materials", "物料")}><div className="mw-toolbar"><input type="search" aria-label={t("Find material", "搜索物料")} placeholder={t("Model, material…", "车型、物料号…")} value={query} onChange={e => setQuery(e.target.value)} /></div>
         <div className="mw-toolbar"><button type="button" className="mw-primary" disabled={selected.length < 2 || comparing} onClick={() => void compare()}>{comparing ? "…" : t("Compare", "对比")} {selected.length || ""}</button>{selected.length ? <button type="button" onClick={() => { setSelected([]); setComparison(null); }}>{t("Clear", "清空")}</button> : null}</div>
         {renderModels(visible.filter(m => !m.historical))}

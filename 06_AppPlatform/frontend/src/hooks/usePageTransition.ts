@@ -1,48 +1,17 @@
-import { useEffect, useRef } from "react";
-import { animate } from "animejs";
+import { useLayoutEffect, useRef } from "react";
 
-/**
- * Fades in the target element whenever `trigger` changes.
- * Uses requestAnimationFrame to ensure the DOM has the new content before animating.
- *
- * Typical use: animate a tab content area when the active tab changes.
- *
- * Network/server note: zero additional bytes — anime.js is already in the vendor bundle.
- * The animation runs entirely on the GPU (opacity + transform), no layout thrashing.
- */
-export function usePageTransition(
-  trigger: string,
-  selector: string,
-  duration = 280,
-) {
-  const prevRef = useRef(trigger);
-  const mountedRef = useRef(false);
+/** Reveal changed content in place; never hide the previous result behind a fade from zero. */
+export function usePageTransition(trigger: string, selector: string, duration = 160): void {
+  const previous = useRef(trigger);
+  useLayoutEffect(() => {
+    if (previous.current === trigger) return;
+    previous.current = trigger;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
-  useEffect(() => {
-    // Skip the initial mount — only animate on subsequent changes
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      return;
-    }
-    if (prevRef.current === trigger) return;
-    prevRef.current = trigger;
-
-    // Defer to the next frame so the DOM has the new content
-    const rafId = requestAnimationFrame(() => {
-      const el = document.querySelector(selector);
-      if (!el) return;
-
-      try {
-        animate(el as HTMLElement, {
-          opacity: [0, 1],
-          duration,
-          ease: "outQuad",
-        });
-      } catch {
-        /* decorative only — never break the page */
-      }
-    });
-
-    return () => cancelAnimationFrame(rafId);
+    const animation = document.querySelector(selector)?.animate?.(
+      [{ opacity: 0.8 }, { opacity: 1 }],
+      { duration, easing: "ease-out" },
+    );
+    return () => animation?.cancel();
   }, [trigger, selector, duration]);
 }

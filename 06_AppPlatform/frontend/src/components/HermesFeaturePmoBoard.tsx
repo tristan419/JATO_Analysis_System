@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
+import { LoadingSurface } from "./LoadingSurface";
 import type {
   HermesFeatureGoal,
   HermesFeatureGoalChecklistItem,
@@ -304,7 +305,7 @@ export function HermesFeaturePmoBoard() {
   }, []);
 
   if (loading) {
-    return <div className="card crud-card" style={{ padding: 16, color: "#64748b", fontSize: 12 }}>Loading Feature PMO Board...</div>;
+    return <LoadingSurface mode="inline" label="Loading Feature PMO Board…" />;
   }
   if (error) {
     return <div className="card crud-card" style={{ padding: 16, color: "#dc2626", fontSize: 12 }}>{error}</div>;

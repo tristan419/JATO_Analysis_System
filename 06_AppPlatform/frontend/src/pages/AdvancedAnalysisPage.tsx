@@ -5,6 +5,7 @@ import type { Data, Layout as PlotlyLayout } from "plotly.js";
 
 import { LazyPlotlyChart, type PlotlyChartProps } from "../components/LazyPlotlyChart";
 import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
+import { LoadingSurface } from "../components/LoadingSurface";
 import { SearchSelectFilter } from "../components/SearchSelectFilter";
 import { TRANSPARENT_CHART_LAYOUT as CHART_LAYOUT } from "../utils/plotlyDefaults";
 import { SERIES_COLORS } from "../utils/colors";
@@ -721,7 +722,7 @@ export function AdvancedAnalysisPage() {
         footer={<div className="market-scan-toolbar-meta"><span className="market-scan-toolbar-chip">{exportSettings.exportWidth}×{exportSettings.exportHeight}</span></div>}
       >
         <button type="button" className="btn btn-primary btn-sm" onClick={handleExportPng} style={{ marginBottom: 12, width: "100%" }}>Export Current Chart PNG</button>
-        <Suspense fallback={<div className="market-scan-toolbar-meta">Loading export settings...</div>}>
+        <Suspense fallback={<LoadingSurface mode="inline" label="Loading export settings…" />}>
           <AdvancedAnalysisExportPanel value={exportSettings} onChange={setExportSettings} showExportButton={false} collapsible={false} />
         </Suspense>
       </DeckExportDrawer>

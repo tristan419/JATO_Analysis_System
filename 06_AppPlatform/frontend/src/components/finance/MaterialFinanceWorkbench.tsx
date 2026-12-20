@@ -6,6 +6,7 @@ import type {
   CountryMaterialFinanceUpdate,
 } from "../../types/orderGenius";
 import { formatCountryCodeTooltip } from "../../utils/jatoCountries";
+import { LoadingSurface } from "../LoadingSurface";
 import { CountryCbuPastePanel } from "./CountryCbuPastePanel";
 import { MaterialFinanceMatrix } from "./MaterialFinanceMatrix";
 
@@ -104,7 +105,7 @@ export function MaterialFinanceWorkbench({
         </div>
       </header>
       {loading ? (
-        <div className="material-finance-empty">Loading finance rows...</div>
+        <LoadingSurface mode="inline" label="Loading finance rows…" />
       ) : !isNlPriceCbu ? (
         <CountryCbuPastePanel
           countryCode={countryCode}

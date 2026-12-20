@@ -179,7 +179,7 @@ describe("quantity save → PI readiness", () => {
   it("ends initial loading for an empty country scope without fetching a fallback country", async () => {
     vi.mocked(api.getOrderGeniusCountries).mockResolvedValue({ items: [] });
     render(<OrderGeniusPage />);
-    await waitFor(() => expect(screen.queryByText("Loading...")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Loading orders…")).toBeNull());
     expect(api.getOrderGeniusMatrixBatch).not.toHaveBeenCalled();
     expect(api.getOrderGeniusOptions).not.toHaveBeenCalled();
   });
@@ -188,7 +188,7 @@ describe("quantity save → PI readiness", () => {
     vi.mocked(api.getOrderGeniusCountries).mockRejectedValue(new Error("offline"));
     render(<OrderGeniusPage />);
     await screen.findByText("Failed to load countries");
-    expect(screen.queryByText("Loading...")).toBeNull();
+    expect(screen.queryByText("Loading orders…")).toBeNull();
     expect(api.getOrderGeniusMatrixBatch).not.toHaveBeenCalled();
   });
 

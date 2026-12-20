@@ -45,9 +45,17 @@ it("overlays and clears same-ranking lines without querying again", async () => 
     fireEvent.click(view.getByRole("button", { name: /iX3/ }));
     expect(chart()).toContain('"y":[0,289]');
     expect(chart()).toContain('"y":[null,180]');
+    const rows = () => [...view.container.querySelectorAll(".ranking-pace tbody tr")].map(row =>
+      [...row.querySelectorAll("td")].map(cell => cell.textContent));
+    expect(rows()).toEqual([
+      ["2026-02", "2 / 2", "220"],
+      ["2026-03", "1 / 2", "289"],
+      ["2026-03", "1 / 1", "180"],
+    ]);
     fireEvent.click(view.getByRole("button", { name: /Enyaq/ }));
     expect(chart()).not.toContain("Enyaq");
     fireEvent.click(view.getByText("清除对比"));
+    expect(rows()).toHaveLength(1);
     expect(chart()).toContain("Elroq");
     expect(chart()).not.toContain("iX3");
     expect(request).toHaveBeenCalledTimes(1);

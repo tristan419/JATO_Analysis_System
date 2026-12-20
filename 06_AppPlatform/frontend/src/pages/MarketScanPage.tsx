@@ -30,7 +30,7 @@ import { DeckSubpageNav } from "../components/DeckSubpageNav";
 import { DebouncedNumberInput, DeckExportDrawer, DeckFloatingDrawer } from "../components/deckControls";
 import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { LoadingSurface } from "../components/LoadingSurface";
-import { PageBannerStack } from "../components/PageFeedback";
+import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
 import { SlideLayoutEditor } from "../components/SlideLayoutEditor";
 import {
   buildDrilldownInsight,
@@ -358,6 +358,7 @@ interface PanelProps {
   actions?: ReactNode;
   className?: string;
 }
+
 
 function formatVolume(value: number | null | undefined): string {
   return Number(value ?? 0).toLocaleString("en-US");
@@ -2745,7 +2746,6 @@ export function MarketScanPage({
   const refreshingActiveView = deck !== null
     && (deckCacheKey.current !== activeRequestKey || !deckCache.current[activePage])
     && requestError?.requestKey !== activeRequestKey;
-  const showViewTransitionOverlay = loading && (!deck || (refreshingActiveView && loadingPresentation === "view"));
   const previewWidth = normalizeMarketScanExportDimension(exportSettings.exportWidth, 1920, 400);
   const previewHeight = normalizeMarketScanExportDimension(exportSettings.exportHeight, 1080, 300);
   const slidePreview = useFixedCanvasPreview({
@@ -2959,7 +2959,7 @@ export function MarketScanPage({
             <div className="dashboard-hero-copy market-scan-hero-copy">
               <span className="page-kicker">Market Scan</span>
               <h1>{deck?.metadata.labels.pageTitle ?? "Market Scan Deck"}</h1>
-              <p>{narrative}</p>
+              <p className="market-scan-narrative" title={narrative}>{narrative}</p>
               <div className="market-scan-hero-ribbon">
                 <span className="market-scan-hero-chip">
                   国家 {deck?.metadata.selectedCountryLabel ?? "Sweden"}
@@ -2976,9 +2976,6 @@ export function MarketScanPage({
                 <span className="market-scan-hero-chip">
                   下钻 {(deck?.metadata.selectedDrilldownSegments ?? selectedDrilldownSegments).join(", ")}
                 </span>
-                {refreshingActiveView ? (
-                  <span className="market-scan-hero-chip market-scan-hero-chip--live">Refreshing</span>
-                ) : null}
               </div>
               {heroMetrics.length > 0 ? (
                 <div className="market-scan-hero-metrics">
@@ -3290,19 +3287,9 @@ export function MarketScanPage({
           ]}
         />
 
-        <div className="market-scan-content" aria-busy={loading}>
-          {showViewTransitionOverlay ? (
-            <div className="market-scan-refresh-layer">
-              <LoadingSurface
-                className="market-scan-loading-indicator"
-                mode="overlay"
-                kicker="Market Scan"
-                label={`正在加载 ${activeTab.label}`}
-              />
-            </div>
-          ) : null}
-          {deck ? (<>
-            <div className="market-scan-slide-shell-actions">
+        {deck || loading ? (
+          <div className="market-scan-content" aria-busy={refreshingActiveView}>
+            <div className="market-scan-slide-shell-actions" style={deck ? undefined : { visibility: "hidden" }}>
               <div className="market-scan-slide-shell-meta">
                 <span className={`market-scan-toolbar-chip slide-edit-shell-chip${slideEditMode ? " is-active" : ""}`}>
                   {slideEditMode ? "Edit Mode" : "Preview"}
@@ -3321,8 +3308,13 @@ export function MarketScanPage({
                 {slideEditMode ? "返回 Preview" : "一键 Edit"}
               </button>
             </div>
+            {!deck ? <PageLoadingShell preview={slidePreview} label="Loading Market Scan…" /> : <>
             <div ref={slidePreview.shellRef} className="market-scan-slide-shell">
               <div className="market-scan-slide-scale-box" style={slidePreview.scaleBoxStyle}>
+                {refreshingActiveView && !exportingSlide && (
+                  <LoadingSurface mode="refresh" label={loadingPresentation === "view"
+                    ? `Opening ${activeTab.label}…` : "Updating · previous results shown"} />
+                )}
                 <div
                   ref={slideRef}
                   className={`market-scan-slide-frame market-scan-slide-frame--${activePage}${exportingSlide ? " is-exporting" : ""}${slideEditMode && !exportingSlide ? " is-editing" : ""}`}
@@ -3399,7 +3391,7 @@ export function MarketScanPage({
                 type="button"
                 className={`btn btn-primary btn-liquid deck-export-primary${exportingSlide ? " is-loading" : ""}`}
                 onClick={() => { void handleExportSlide(); }}
-                disabled={exportingSlide}
+                disabled={exportingSlide || refreshingActiveView || requestError?.requestKey === activeRequestKey}
               >
                 <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}</span>
                 {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}
@@ -3432,8 +3424,9 @@ export function MarketScanPage({
                 seriesNames={selectedFuelTypes}
               />
             </DeckExportDrawer>
-          </>) : null}
-        </div>
+            </>}
+          </div>
+        ) : null}
       </div>
     </div>
     {trendDrawer && (

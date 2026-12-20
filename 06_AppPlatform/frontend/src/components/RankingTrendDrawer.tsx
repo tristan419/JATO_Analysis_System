@@ -169,6 +169,31 @@ export function RankingTrendPopover({
                 <div className="market-scan-empty">无趋势数据</div>
               ) : null}
 
+              {model && comparison && lines.length > 0 && (
+                <div className="ranking-pace">
+                  <table>
+                    <caption>截至 {comparison.months.at(-1)} · 近 12 个月。首次有量按全部可见历史，不代表官方上市日期。</caption>
+                    <thead><tr>
+                      <th>车型</th><th>首次有量</th><th>有量月 / 已报月</th><th>有量月均（台）</th>
+                    </tr></thead>
+                    <tbody>{lines.map(({ name, sales }, index) => {
+                      const first = sales.findIndex(value => value !== null && value > 0);
+                      const reported = sales.slice(-12).filter((value): value is number => value !== null);
+                      const positive = reported.filter(value => value > 0);
+                      const average = positive.length
+                        ? Math.round(positive.reduce((sum, value) => sum + value, 0) / positive.length)
+                        : null;
+                      return <tr key={name}>
+                        <th scope="row"><span aria-hidden="true" style={{ color: SERIES_COLORS[index % SERIES_COLORS.length] }}>● </span>{name}</th>
+                        <td>{comparison.months[first] ?? "—"}</td>
+                        <td>{reported.length ? `${positive.length} / ${reported.length}` : "—"}</td>
+                        <td>{average?.toLocaleString() ?? "—"}</td>
+                      </tr>;
+                    })}</tbody>
+                  </table>
+                </div>
+              )}
+
               {comparison && comparison.series.length > 1 ? (
                 <div className="ranking-compare">
                   <div className="ranking-popover-models-head">

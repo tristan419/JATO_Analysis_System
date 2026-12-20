@@ -29,16 +29,20 @@ export function DeckSubpageNav<Key extends string>({
 }: DeckSubpageNavProps<Key>) {
   const stripRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll active tab into view on change
+  // Centre inside the tab strip only; scrollIntoView also moves the document.
   useEffect(() => {
     const strip = stripRef.current;
     if (!strip) return;
     const activeButton = strip.querySelector<HTMLButtonElement>(
       ".market-scan-tab.is-active",
     );
-    if (activeButton) {
-      activeButton.scrollIntoView({ inline: "center", behavior: "smooth" });
-    }
+    if (!activeButton || strip.scrollWidth <= strip.clientWidth) return;
+    const tab = activeButton.getBoundingClientRect();
+    const rail = strip.getBoundingClientRect();
+    strip.scrollTo({
+      left: strip.scrollLeft + tab.left - rail.left + (tab.width - rail.width) / 2,
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+    });
   }, [activeKey]);
 
   // Keyboard navigation

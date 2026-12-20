@@ -22,6 +22,7 @@ import {
   type GridApi,
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
+import { GridLoadingRows } from "./LoadingSurface";
 
 import { parseOrderGeniusColourSwatch } from "../utils/orderGeniusColourSwatch";
 import type { MonthCell } from "../types/orderGenius";
@@ -103,6 +104,7 @@ function monthFob(row: OrderGeniusGridRow, month: number): number {
 }
 
 export interface OrderGeniusGridProps {
+  loading?: boolean;
   rows: OrderGeniusGridRow[];
   selectedMonth: number | null;
   selectedRowIds?: ReadonlySet<string>;
@@ -598,6 +600,7 @@ const QuantityCellEditor = forwardRef(
 );
 
 export function OrderGeniusGrid({
+  loading = false,
   rows,
   selectedMonth,
   selectedRowIds,
@@ -891,6 +894,9 @@ export function OrderGeniusGrid({
         <AgGridReact<OrderGeniusGridRow>
           theme={themeAlpine}
           rowData={rows}
+          loading={loading}
+          overlayComponentSelector={({ overlayType }) => overlayType === "loading"
+            ? { component: GridLoadingRows, params: { label: "Loading orders…" } } : undefined}
           pinnedBottomRowData={pinnedBottomRowData}
           columnDefs={columnDefs}
           components={components}

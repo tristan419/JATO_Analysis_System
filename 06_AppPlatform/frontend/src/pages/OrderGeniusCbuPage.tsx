@@ -4,6 +4,8 @@ import { useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import { MaterialFinanceWorkbench } from "../components/finance";
+import { LoadingSurface } from "../components/LoadingSurface";
+import { PageLoadingShell } from "../components/PageFeedback";
 import { usePageTransition } from "../hooks/usePageTransition";
 import type {
   CountryMaterialFinanceHistoryItem,
@@ -212,7 +214,7 @@ export function OrderGeniusCbuPage() {
     return (
       <section className="crud-shell material-finance-page">
         <h1>CBU Finance Detail</h1>
-        <p role={error ? "alert" : "status"}>{error || "Loading assigned countries…"}</p>
+        {error ? <p role="alert">{error}</p> : <PageLoadingShell label="Loading assigned countries…" />}
       </section>
     );
   }
@@ -354,7 +356,7 @@ export function OrderGeniusCbuPage() {
               </button>
             </header>
             {historyLoading ? (
-              <div className="material-finance-empty">Loading history...</div>
+              <LoadingSurface mode="inline" label="Loading history…" />
             ) : historyItems.length === 0 ? (
               <div className="material-finance-empty">No edit history yet.</div>
             ) : (

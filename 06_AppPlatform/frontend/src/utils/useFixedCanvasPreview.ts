@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties, type RefCallback } from "react";
+import { useCallback, useLayoutEffect, useMemo, useState, type CSSProperties, type RefCallback } from "react";
 
 type FixedCanvasPreviewOptions = {
   width: number;
@@ -6,7 +6,7 @@ type FixedCanvasPreviewOptions = {
   exporting: boolean;
 };
 
-type FixedCanvasPreviewState = {
+export type FixedCanvasPreviewState = {
   shellRef: RefCallback<HTMLDivElement>;
   scale: number;
   scaleBoxStyle: CSSProperties;
@@ -28,7 +28,7 @@ export function useFixedCanvasPreview({
     setShellElement(node);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (exporting) {
       return;
     }

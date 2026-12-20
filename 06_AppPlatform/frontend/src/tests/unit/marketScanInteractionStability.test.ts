@@ -86,7 +86,7 @@ describe("Monthly Fuel Trend data labels", () => {
 });
 
 describe("Market Scan async loading feedback", () => {
-  it("uses a blocking overlay only when switching views", () => {
+  it("distinguishes changing views from refreshing an existing result", () => {
     expect(resolveMarketScanLoadingPresentation("suvAll", "suvAll")).toBe("refresh");
     expect(resolveMarketScanLoadingPresentation("overview", "suvAll")).toBe("view");
   });
@@ -106,7 +106,7 @@ describe("Market Scan async loading feedback", () => {
     )).toBe("2025年12月 - 2026年2月");
   });
 
-  it("binds the refresh overlay to the real request lifecycle", () => {
+  it("shows a non-blocking progress line until the current request settles", () => {
     const source = marketScanPageSource;
     const requestStart = source.indexOf("setLoading(true);");
     const requestCall = source.indexOf("api.marketScanDeck({", requestStart);
@@ -117,10 +117,10 @@ describe("Market Scan async loading feedback", () => {
     expect(requestCall).toBeGreaterThan(requestStart);
     expect(requestFinally).toBeGreaterThan(requestCall);
     expect(requestStop).toBeGreaterThan(requestFinally);
-    expect(source).toContain('loading && (!deck || (refreshingActiveView && loadingPresentation === "view"))');
-    expect(source).not.toContain("MarketScanDeckSkeleton");
-    expect(source).toMatch(/showViewTransitionOverlay \? \(\s*<div className="market-scan-refresh-layer">/);
-    expect(source).toContain('mode="overlay"');
+    expect(source).toContain('aria-busy={refreshingActiveView}');
+    expect(source).toContain('<LoadingSurface mode="refresh"');
+    expect(source).not.toContain("market-scan-refresh-layer");
+    expect(source).toContain("disabled={exportingSlide || refreshingActiveView");
     expect(source).not.toContain("results.overview.summary.customRangeLabel");
   });
 });

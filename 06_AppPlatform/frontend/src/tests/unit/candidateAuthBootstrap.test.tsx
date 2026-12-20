@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -81,6 +81,25 @@ beforeEach(() => {
 });
 
 describe("Candidate auth bootstrap", () => {
+  it("renders Dashboard after redirecting a Viewer within the same guarded layout", async () => {
+    useOrigin("www.ojeur.cloud", "", "", "/product/order-genius");
+    render(
+      <MemoryRouter initialEntries={["/product/order-genius"]}>
+        <AuthProvider>
+          <Routes>
+            <Route element={<RequireRole><Outlet /></RequireRole>}>
+              <Route path="/product/order-genius" element={<div>Orders</div>} />
+              <Route path="/dashboard" element={<div>Dashboard</div>} />
+            </Route>
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Dashboard")).toBeTruthy();
+    expect(screen.queryByText("Orders")).toBeNull();
+  });
+
   it("does not create an admin identity without an application login", () => {
     useOrigin("candidate.ojeur.cloud", "");
 
@@ -123,8 +142,18 @@ describe("Candidate auth bootstrap", () => {
     );
 
     expect(screen.getByLabelText("Username")).toBeTruthy();
-    expect(screen.getByLabelText("Password")).toBeTruthy();
+    const password = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(password.type).toBe("password");
+    fireEvent.change(password, { target: { value: "sample" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(password.type).toBe("text");
+    expect(password.value).toBe("sample");
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(password.type).toBe("password");
+    expect(fetchAuthEndpoint).not.toHaveBeenCalled();
     expect(screen.queryByText("Continue with Google")).toBeNull();
+    expect(screen.getByRole("link", { name: /Continue as Viewer/ }).getAttribute("href"))
+      .toBe("https://www.ojeur.cloud/dashboard");
   });
 
   it("keeps Google login visible on the Active origin", () => {
@@ -137,6 +166,53 @@ describe("Candidate auth bootstrap", () => {
     );
 
     expect(screen.getByText("Continue with Google")).toBeTruthy();
+  });
+
+  it.each([
+    ["/market/overview?country=CH", "/market/overview?country=CH"],
+    ["/product/order-genius/cbu", "/dashboard"],
+    ["/login", "/dashboard"],
+    ["/dashboard?token=bad", "/dashboard"],
+    ["//example.com", "/dashboard"],
+  ])("keeps only viewer-safe destinations from %s", (target, expected) => {
+    useOrigin("www.ojeur.cloud", "", "", "/login");
+    render(
+      <MemoryRouter initialEntries={["/login?redirect=" + encodeURIComponent(target)]}>
+        <AuthProvider><LoginPage /></AuthProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("link", { name: "Continue as Viewer" }).getAttribute("href")).toBe(expected);
+    expect(fetchAuthEndpoint).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "google"])("resumes a valid %s session without flashing the form", async (oauthProvider) => {
+    useOrigin("www.ojeur.cloud", "", "", "/login");
+    localStorage.setItem("jato_auth_token", "saved");
+    vi.mocked(fetchAuthEndpoint).mockResolvedValueOnce(Response.json({ username: "user", role: "viewer", oauthProvider }));
+    render(
+      <MemoryRouter initialEntries={["/login?redirect=/market/overview"]}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/market/overview" element={<AuthState />} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    expect((await screen.findByTestId("username")).textContent).toBe("user");
+    expect(fetchAuthEndpoint).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(fetchAuthEndpoint).mock.calls[0]?.[0]).toBe("/auth/me?requireSession=true");
+  });
+
+  it.each([401, 503])("distinguishes an expired session from a temporary failure (%i)", async (status) => {
+    useOrigin("www.ojeur.cloud", "", "", "/login");
+    localStorage.setItem("jato_auth_token", "saved");
+    vi.mocked(fetchAuthEndpoint).mockResolvedValueOnce(new Response(null, { status }));
+    render(<MemoryRouter><AuthProvider><LoginPage /></AuthProvider></MemoryRouter>);
+    expect(await screen.findByLabelText("Username")).toBeTruthy();
+    expect(localStorage.getItem("jato_auth_token")).toBe(status === 401 ? null : "saved");
+    expect(screen.getByText(status === 401 ? "Continue as Viewer" : "Retry session check")).toBeTruthy();
   });
 
   it("ignores unsupported OAuth callback credentials on Candidate", () => {

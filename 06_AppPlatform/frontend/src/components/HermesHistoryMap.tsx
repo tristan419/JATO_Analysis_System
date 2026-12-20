@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
+import { LoadingSurface } from "./LoadingSurface";
 import type {
   HermesHistoryCluster,
   HermesHistoryClustersResponse,
@@ -305,7 +306,7 @@ export function HermesHistoryMap() {
         </div>
 
         {loading ? (
-          <div style={{ padding: 16, color: "#64748b", fontSize: 12 }}>Loading history clusters...</div>
+          <LoadingSurface mode="inline" label="Loading history clusters…" />
         ) : error ? (
           <div style={{ padding: 16, color: "#dc2626", fontSize: 12 }}>{error}</div>
         ) : clusters.length === 0 ? (

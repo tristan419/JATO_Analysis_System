@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { AllCommunityModule, ModuleRegistry, themeAlpine, type ColDef, type ColGroupDef, type FilterModel, type GridApi, type ICellRendererParams, type IDoesFilterPassParams } from "ag-grid-community";
 import { AgGridReact, useGridFilter, type CustomFilterProps } from "ag-grid-react";
 import { CommandMultiSelect } from "./CommandSelect";
+import { GridLoadingRows } from "./LoadingSurface";
 import type { PiVehicleUnit } from "../types/orderGeniusVehicle";
 import { type VehicleColumnKey, type VehicleColumn } from "./vehicleAllocationFields";
 import type { PiCocLookup } from "../types/cocLibrary";
@@ -20,6 +21,7 @@ interface Props {
   visibleKeys: ReadonlySet<VehicleColumnKey>;
   selectedCodes: ReadonlySet<string>;
   busy: boolean;
+  loading?: boolean;
   resetKey: number;
   filterScope: string;
   cocStatuses: ReadonlyMap<string, PiCocLookup["items"][number]["status"]>;
@@ -59,7 +61,7 @@ function ValueListFilter({ api, getValue, model, onModelChange }: CustomFilterPr
     <button type="button" onClick={() => onModelChange(null)}>All values / 全部值</button>
   </div>;
 }
-export function VehicleAllocationGrid({ vehicles, ordinaryVehicles, columns, groups, visibleKeys, selectedCodes, busy, resetKey, filterScope, cocStatuses, renderCell, onEdit, onSelection, onFilterChange, onViewChange, preferenceKey }: Props) {
+export function VehicleAllocationGrid({ vehicles, ordinaryVehicles, columns, groups, visibleKeys, selectedCodes, busy, loading = false, resetKey, filterScope, cocStatuses, renderCell, onEdit, onSelection, onFilterChange, onViewChange, preferenceKey }: Props) {
   const grid = useRef<AgGridReact<PiVehicleUnit>>(null);
   const syncingSelection = useRef(false);
   const renderer = useRef(renderCell);
@@ -162,6 +164,9 @@ export function VehicleAllocationGrid({ vehicles, ordinaryVehicles, columns, gro
     <div className="va-grid-body">
       <AgGridReact<PiVehicleUnit>
         ref={grid}
+        loading={loading}
+        overlayComponentSelector={({ overlayType }) => overlayType === "loading"
+          ? { component: GridLoadingRows, params: { label: "Loading PI / 正在读取 PI…" } } : undefined}
         theme={themeAlpine}
         rowData={showSelected ? vehicles.filter((vehicle) => selectedCodes.has(vehicle.carCode)) : ordinaryVehicles}
         columnDefs={definitions}
