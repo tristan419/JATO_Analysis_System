@@ -442,9 +442,9 @@ async function main() {
       assert.equal(await opening.locator('#root > *').count(), 0);
       const scripts = await opening.locator('link[rel="modulepreload"]').evaluateAll(links =>
         links.map(link => new URL(link.href).pathname.split('/').pop()));
-      assert.ok(scripts.length <= 3, 'Keep the cold shell within three module preloads');
+      assert.ok(scripts.length <= 2, 'Reserve a connection for the first film alongside CSS, logo and entry');
       assert.ok(scripts.some(name => name.startsWith('App-')), 'Preload the application shell');
-      assert.ok(scripts.every(name => /^(App|react-vendor|vite-runtime)-/.test(name)),
+      assert.ok(scripts.every(name => /^(App|react-vendor)-/.test(name)),
         'Do not preload a page, chart, grid or export runtime on login');
     } finally {
       await opening.close();
