@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 
 import { api } from "../api/client";
 import { CollapsibleDeckHero } from "../components/CollapsibleDeckHero";
@@ -7,6 +7,7 @@ import { CollapsibleFilterSidebar } from "../components/CollapsibleFilterSidebar
 import { LoadingSurface } from "../components/LoadingSurface";
 import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
 import { SearchSelectFilter } from "../components/SearchSelectFilter";
+import { useAuth } from "../contexts/AuthContext";
 import { useSharedFilterScope } from "../contexts/SharedFilterScopeContext";
 import { FILTER_ORDER } from "../dashboardFilters";
 import type { DetailResponse } from "../types";
@@ -38,24 +39,26 @@ const SPECIFICATION_CACHE_KEY = "specification-page";
 const PAGE_CACHE_TTL_MS = 30 * 60 * 1000;
 
 interface SpecificationPageCache {
+  scope: string;
   search: string;
-  detail: DetailResponse | null;
-  detailPage: number;
+  filterPayloadStr: string;
+  detail: DetailResponse;
   detailPageSize: number;
   selectedCols: string[];
   excludeZeroSales: boolean;
 }
 
 export function SpecificationPage() {
-  const currentSearch = typeof window !== "undefined" ? window.location.search : "";
-  const cachedPageRef = useRef<SpecificationPageCache | null>(null);
-  if (cachedPageRef.current === null) {
-    const cached = getCachedPageValue<SpecificationPageCache>(
-      SPECIFICATION_CACHE_KEY,
-    );
-    cachedPageRef.current = cached && cached.search === currentSearch ? cached : null;
-  }
-  const cachedPage = cachedPageRef.current;
+  const { user } = useAuth();
+  const { search } = useLocation();
+  const scope = JSON.stringify([
+    user?.username, user?.role, user?.primaryCountry, user?.secondaryCountries, user?.brands,
+  ]);
+  const [result, setResult] = useState<SpecificationPageCache | null>(() => {
+    const cached = getCachedPageValue<SpecificationPageCache>(SPECIFICATION_CACHE_KEY);
+    return cached?.detail && cached.scope === scope && cached.search === search
+      ? cached : null;
+  });
 
   const {
     columns,
@@ -80,39 +83,32 @@ export function SpecificationPage() {
     resetFilters,
   } = useSharedFilterScope();
 
-  const [detail, setDetail] = useState<DetailResponse | null>(
-    () => cachedPage?.detail ?? null,
-  );
+  const detail = result?.scope === scope ? result.detail : null;
   const [detailPage, setDetailPage] = useState(
-    () => cachedPage?.detailPage ?? 1,
+    () => detail?.page ?? 1,
   );
   const [detailPageSize, setDetailPageSize] = useState(
-    () => cachedPage?.detailPageSize ?? 100,
+    () => result?.detailPageSize ?? 100,
   );
   const [selectedCols, setSelectedCols] = useState<string[]>(
-    () => cachedPage?.selectedCols ?? [],
+    () => result?.selectedCols ?? [],
   );
   const [excludeZeroSales, setExcludeZeroSales] = useState(
-    () => cachedPage?.excludeZeroSales ?? true,
+    () => result?.excludeZeroSales ?? true,
   );
   const [detailLoading, setDetailLoading] = useState(false);
   const [error, setError] = useState("");
-  const skipInitialDetailResetRef = useRef(Boolean(cachedPage));
-  const skipInitialDetailFetchRef = useRef(Boolean(cachedPage));
+  const skipInitialDetailResetRef = useRef(Boolean(result));
 
   useEffect(() => {
     if (columns.length === 0) return;
     setSelectedCols((current) => {
       const sanitized = current.filter((column) => columns.includes(column));
-      if (sanitized.length > 0) return sanitized;
-      return pickDefaultDetailColumns(columns);
+      if (!sanitized.length) return pickDefaultDetailColumns(columns);
+      return sanitized.length === current.length ? current : sanitized;
     });
   }, [columns]);
 
-  const selectedColsStr = useMemo(
-    () => JSON.stringify(selectedCols),
-    [selectedCols],
-  );
   const visibleCols = selectedCols.length ? selectedCols : columns.slice(0, 8);
   const combinedError = sharedError || error;
   const detailDeckState = detailLoading || sharedLoading ? "SYNC" : "READY";
@@ -125,7 +121,7 @@ export function SpecificationPage() {
       return;
     }
     setDetailPage(1);
-  }, [filterPayloadStr, selectedColsStr, detailPageSize, excludeZeroSales]);
+  }, [filterPayloadStr, selectedCols, detailPageSize, excludeZeroSales]);
 
   useEffect(() => {
     if (
@@ -136,8 +132,13 @@ export function SpecificationPage() {
     ) {
       return;
     }
-    if (skipInitialDetailFetchRef.current) {
-      skipInitialDetailFetchRef.current = false;
+    if (
+      result?.scope === scope && result.filterPayloadStr === filterPayloadStr &&
+      result.selectedCols === selectedCols && result.detail.page === detailPage &&
+      result.detailPageSize === detailPageSize && result.excludeZeroSales === excludeZeroSales
+    ) {
+      setDetailLoading(false);
+      setError("");
       return;
     }
 
@@ -154,15 +155,21 @@ export function SpecificationPage() {
           exclude_zero_sales: excludeZeroSales,
         });
         if (!cancelled) {
-          setDetail(detailResponse);
+          // Persist rows and the exact controls that produced them together.
+          const completed: SpecificationPageCache = {
+            scope, search: dashboardSearch, filterPayloadStr, detail: detailResponse,
+            detailPageSize, selectedCols, excludeZeroSales,
+          };
+          setResult(completed);
           setDetailPage(detailResponse.page);
+          setCachedPageValue(SPECIFICATION_CACHE_KEY, completed, PAGE_CACHE_TTL_MS);
         }
       } catch (err) {
         if (!cancelled) setError((err as Error).message);
       } finally {
         if (!cancelled) setDetailLoading(false);
       }
-    }, 250);
+    }, result ? 250 : 0);
 
     return () => {
       cancelled = true;
@@ -177,36 +184,10 @@ export function SpecificationPage() {
     filtersReady,
     optionsSyncPending,
     selectedCols,
-    selectedColsStr,
+    dashboardSearch,
+    result,
+    scope,
   ]);
-
-  const specificationCacheSnapshot = useMemo<SpecificationPageCache>(
-    () => ({
-      search: dashboardSearch,
-      detail,
-      detailPage,
-      detailPageSize,
-      selectedCols,
-      excludeZeroSales,
-    }),
-    [
-      dashboardSearch,
-      detail,
-      detailPage,
-      detailPageSize,
-      excludeZeroSales,
-      selectedCols,
-    ],
-  );
-
-  useEffect(() => {
-    if (!filtersReady || columns.length === 0) return;
-    setCachedPageValue(
-      SPECIFICATION_CACHE_KEY,
-      specificationCacheSnapshot,
-      PAGE_CACHE_TTL_MS,
-    );
-  }, [columns.length, filtersReady, specificationCacheSnapshot]);
 
   async function exportCsv() {
     try {

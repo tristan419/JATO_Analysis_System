@@ -528,6 +528,26 @@ async function main() {
     assert.equal(new URL(page.url()).search, '?powertrain=BEV&make=BMW&model=iX1', 'Specification refresh should preserve query');
 
     const afterSpecificationRefresh = snapshot();
+    assert.equal(afterSpecificationRefresh.detail, afterSpecification.detail,
+      'Restoring an unchanged table should not download the same detail again');
+
+    const pageSize = page.locator('.specification-toolbar select');
+    const changedDetail = page.waitForResponse(response =>
+      response.url().endsWith('/analysis/detail') && response.request().postDataJSON().page_size === 50);
+    await pageSize.selectOption('50');
+    assert.equal((await changedDetail).status(), 200);
+    await page.locator('.specification-toolbar button:enabled').first().waitFor();
+    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
+    assert.equal(counters.detail, afterSpecificationRefresh.detail + 1,
+      'Changing the page size should request the new projection once');
+    await page.route('**/v1/analysis/detail', route => route.fulfill({
+      status: 503, json: { detail: 'Interrupted detail response' },
+    }), { times: 1 });
+    await pageSize.selectOption('100');
+    await page.getByText(/Interrupted detail response/).first().waitFor({ timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await pageSize.inputValue(), '50', 'Failed refresh must not replace the last complete result');
+    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
 
     await page.goBack({ waitUntil: 'networkidle' });
     await page.waitForURL('**/?powertrain=BEV&make=BMW&model=iX1');
@@ -582,6 +602,8 @@ async function main() {
         'slow_route_replaces_previous_page_without_fetching_detail_early',
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',
+        'specification_reuses_complete_detail_until_page_size_changes',
+        'specification_does_not_save_failed_detail_requests',
         'browser_back_query_preserved',
         'crud_redirect_to_data_management',
         'spec_share_link_back_query_preserved',
