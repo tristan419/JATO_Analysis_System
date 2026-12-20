@@ -826,7 +826,11 @@ export function VersionComparisonPage() {
   });
 
   const countryOptions = deck?.metadata.availableCountries ?? [];
-  const modelScopeKey = useMemo(() => JSON.stringify({
+  // Server defaults populate the controls, not the query that produced them.
+  const queryMin = priceControlsTouched ? msrpMin : null;
+  const queryMax = priceControlsTouched ? msrpMax : null;
+  const queryStep = priceControlsTouched ? priceBandSize : null;
+  const modelScopeKeyFor = useCallback((segment: string | null): string => JSON.stringify({
     bodyType: comparisonMode === "free_comparison" ? (bodyType ?? "") : "",
     comparisonMode,
     country: selectedCountry || "",
@@ -834,11 +838,11 @@ export function VersionComparisonPage() {
     fuelTypes: selectedFuelTypes.slice().sort(),
     lengthMax: comparisonMode === "free_comparison" ? lengthMax : null,
     lengthMin: comparisonMode === "free_comparison" ? lengthMin : null,
-    msrpMax: priceControlsTouched ? msrpMax : null,
-    msrpMin: priceControlsTouched ? msrpMin : null,
+    msrpMax: queryMax,
+    msrpMin: queryMin,
     period: selectedPeriod || "",
     salesMode,
-    segment: comparisonMode === "same_segment" ? (selectedSegment || "") : "",
+    segment: comparisonMode === "same_segment" ? (segment || "") : "",
     segments: comparisonMode === "free_comparison" ? selectedSegments.slice().sort() : [],
     timeEnd: selectedTimeRange?.end ?? "",
     timeStart: selectedTimeRange?.start ?? "",
@@ -848,14 +852,12 @@ export function VersionComparisonPage() {
     driveTypes,
     lengthMax,
     lengthMin,
-    msrpMax,
-    msrpMin,
-    priceControlsTouched,
+    queryMax,
+    queryMin,
     salesMode,
     selectedCountry,
     selectedFuelTypes,
     selectedPeriod,
-    selectedSegment,
     selectedSegments,
     selectedTimeRange,
   ]);
@@ -905,6 +907,7 @@ export function VersionComparisonPage() {
   });
 
   useEffect(() => {
+    const modelScopeKey = modelScopeKeyFor(selectedSegment);
     const selectedModelKey = selectedModels.join("||");
     const previousModelScopeKey = modelScopeKeyRef.current;
     const previousModelSelectionMode = modelSelectionModeRef.current;
@@ -944,9 +947,9 @@ export function VersionComparisonPage() {
       segment: selectedSegment || undefined,
       models: requestModels,
       refill_models: refillModels,
-      msrp_min: priceControlsTouched ? (msrpMin ?? undefined) : undefined,
-      msrp_max: priceControlsTouched ? (msrpMax ?? undefined) : undefined,
-      price_band_size: priceControlsTouched ? (priceBandSize ?? undefined) : undefined,
+      msrp_min: queryMin ?? undefined,
+      msrp_max: queryMax ?? undefined,
+      price_band_size: queryStep ?? undefined,
       body_type: bodyType || undefined,
       drive_types: driveTypes.length > 0 ? driveTypes : undefined,
       segments: selectedSegments.length > 0 ? selectedSegments : undefined,
@@ -956,6 +959,11 @@ export function VersionComparisonPage() {
       .then((response) => {
         if (requestId !== requestRef.current) {
           return;
+        }
+        // An unfiltered deck already contains the server's default segment and models.
+        if (comparisonMode === "same_segment" && !selectedSegment && requestModels.length === 0 && response.metadata.selectedSegment) {
+          modelScopeKeyRef.current = modelScopeKeyFor(response.metadata.selectedSegment);
+          skipResolvedModelFetchRef.current = response.metadata.selectedModels.join("||");
         }
         setDeck(response);
       })
@@ -970,7 +978,7 @@ export function VersionComparisonPage() {
           setLoading(false);
         }
       });
-  }, [msrpMax, msrpMin, modelScopeKey, modelSelectionMode, priceBandSize, priceControlsTouched, reloadToken, salesMode, comparisonMode, selectedCountry, selectedFuelTypes, selectedModels, selectedPeriod, selectedSegment, selectedTimeRange, bodyType, driveTypes, selectedSegments, lengthMin, lengthMax]);
+  }, [queryMax, queryMin, modelScopeKeyFor, modelSelectionMode, queryStep, reloadToken, salesMode, comparisonMode, selectedCountry, selectedFuelTypes, selectedModels, selectedPeriod, selectedSegment, selectedTimeRange, bodyType, driveTypes, selectedSegments, lengthMin, lengthMax]);
 
   useEffect(() => {
     if (!deck) {
@@ -1406,7 +1414,7 @@ export function VersionComparisonPage() {
                   <h1>{deck?.metadata.labels.pageTitle ?? "版型对比"}</h1>
                   <p>{page?.summaryText ?? "按 segment 和 model 组合，对比不同 version/trim 的定位分布。"}</p>
                 </div>
-                <div className="btn-group" style={{ flexShrink: 0 }}>
+                <div className="btn-group version-comparison-actions">
                   <button type="button" className="btn btn-secondary btn-sm"
                     onClick={() => setReloadToken((v) => v + 1)}>Refresh</button>
                   <button type="button" className="btn btn-primary btn-sm"
@@ -1757,8 +1765,7 @@ export function VersionComparisonPage() {
                   inputMode="numeric"
                   className="version-comparison-number-input"
                   placeholder={String(page?.priceBands.range.min ?? "")}
-                  onDraftChange={() => setPriceControlsTouched(true)}
-                  onCommit={setMsrpMin}
+                  onCommit={(value) => { setPriceControlsTouched(true); setMsrpMin(value); }}
                 />
               </label>
               <label className="market-scan-field">
@@ -1772,8 +1779,7 @@ export function VersionComparisonPage() {
                   inputMode="numeric"
                   className="version-comparison-number-input"
                   placeholder={String(page?.priceBands.range.max ?? "")}
-                  onDraftChange={() => setPriceControlsTouched(true)}
-                  onCommit={setMsrpMax}
+                  onCommit={(value) => { setPriceControlsTouched(true); setMsrpMax(value); }}
                 />
               </label>
               <label className="market-scan-field">
@@ -1787,8 +1793,7 @@ export function VersionComparisonPage() {
                   inputMode="numeric"
                   className="version-comparison-number-input"
                   placeholder={String(page?.priceBands.bandSize ?? "")}
-                  onDraftChange={() => setPriceControlsTouched(true)}
-                  onCommit={setPriceBandSize}
+                  onCommit={(value) => { setPriceControlsTouched(true); setPriceBandSize(value); }}
                 />
               </label>
 

@@ -1,5 +1,6 @@
 /* ── Design tokens ───────────────────────────────────── */
 :root {
+  --deck-drawer-width: 420px;
   --c-bg: #dfe4ea;
   --c-bg-grid: rgba(17, 17, 17, 0.06);
   --c-bg-deep: #101214;
@@ -6396,6 +6397,12 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   margin-top: 8px;
 }
 
+.version-comparison-actions { flex-shrink: 0; }
+
+@media (min-width: 1280px) {
+  .version-comparison-actions { margin-inline-end: var(--deck-drawer-width); }
+}
+
 .deck-floating-drawer {
   position: fixed;
   top: calc(96px + var(--candidate-banner-height, 0px));
@@ -6405,7 +6412,7 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   flex-direction: column;
   align-items: flex-end;
   gap: 10px;
-  width: min(420px, calc(100vw - 32px));
+  width: min(var(--deck-drawer-width), calc(100vw - 32px));
   margin: 0;
   pointer-events: none;
 }
