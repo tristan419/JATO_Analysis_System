@@ -19,6 +19,30 @@ import {
   type SlideFitAssessment,
 } from "./slideFit";
 
+interface MarketScanViews {
+  key: string;
+  startedAt: number;
+  views: Partial<Record<MarketScanPageKey, MarketScanDeckResponse>>;
+}
+
+export type MarketScanViewCache = { active: MarketScanViews; previous?: MarketScanViews };
+
+// Keep one comparison partner while this page is mounted. Revisiting it never renews its age.
+export function selectMarketScanViews(
+  cache: MarketScanViewCache | null,
+  key: string,
+  now: number,
+): MarketScanViewCache {
+  if (cache?.active.key === key) return cache;
+  const prior = cache?.previous;
+  return {
+    active: prior?.key === key && now - prior.startedAt < 60_000
+      ? prior
+      : { key, startedAt: now, views: {} },
+    previous: cache?.active,
+  };
+}
+
 export function buildDefaultMarketScanSlideLayouts(): Record<
   MarketScanPageKey,
   SlideLayoutSettings

@@ -57,6 +57,8 @@ import {
   buildMarketScanSlideFitAssessment,
   reconcileMarketScanPeriodSelection,
   resetMarketScanActiveSlideLayout,
+  selectMarketScanViews,
+  type MarketScanViewCache,
   toggleMarketScanSlideEditModeState,
   updateMarketScanActiveSlideLayout,
 } from "../utils/marketScanPageState";
@@ -2521,8 +2523,7 @@ export function MarketScanPage({
   useEffect(() => {
     setRenderedTabs((prev) => prev.at(-1) === activePage ? prev : [...prev.slice(-1), activePage]);
   }, [activePage]);
-  const deckCache = useRef<Partial<Record<MarketScanPageKey, MarketScanDeckResponse>>>({});
-  const deckCacheKey = useRef("");
+  const deckCache = useRef<MarketScanViewCache | null>(null);
   const lastRequestedPageRef = useRef<MarketScanPageKey>(activePage);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const drilldownPickerRef = useRef<HTMLDivElement | null>(null);
@@ -2533,16 +2534,17 @@ export function MarketScanPage({
     ? periodSelection.end
     : null;
   const selectedTimeRange = isCustomTimeRange(periodSelection) ? periodSelection : null;
-  const activeRequestKey = [
+  const activeRequestKey = JSON.stringify([
+    user?.username, user?.role, user?.primaryCountry, user?.secondaryCountries, user?.brands,
     currentCountry,
-    selectedFuelTypes.slice().sort().join(","),
-    selectedPeriod || "_",
-    JSON.stringify(selectedTimeRange),
-    selectedDrilldownSegments.slice().sort().join(",") || "_",
-    selectedBodyTypes.slice().sort().join(",") || "_",
+    selectedFuelTypes,
+    selectedPeriod,
+    selectedTimeRange,
+    selectedDrilldownSegments,
+    selectedBodyTypes,
     rankingLimit,
     reloadToken,
-  ].join("|");
+  ]);
 
   // Sync filter state back to URL search params
   const syncUrlParams = useCallback(() => {
@@ -2625,12 +2627,9 @@ export function MarketScanPage({
     );
     lastRequestedPageRef.current = activePage;
 
-    // Fast path: use per-view cache if params haven't changed
-    if (deckCacheKey.current !== activeRequestKey) {
-      deckCache.current = {};
-      deckCacheKey.current = activeRequestKey;
-    }
-    const cachedView = deckCache.current[activePage];
+    deckCache.current = selectMarketScanViews(deckCache.current, activeRequestKey, Date.now());
+    const { views } = deckCache.current.active;
+    const cachedView = views[activePage];
     setRequestError(null);
     if (cachedView) {
       setDeck(cachedView);
@@ -2659,7 +2658,7 @@ export function MarketScanPage({
     }, signal)
       .then((response) => {
         if (signal.aborted) return;
-        deckCache.current[activePage] = response;
+        views[activePage] = response;
         setDeck(response);
       })
       .catch((reason: Error) => {
@@ -2741,7 +2740,7 @@ export function MarketScanPage({
   const narrative = deck ? pageNarrative(deck, activePage) : "按国家、月份与动力组合切换市场扫描页。";
   const activeTab = TAB_ITEMS.find((item) => item.key === activePage) ?? TAB_ITEMS[0];
   const refreshingActiveView = deck !== null
-    && (deckCacheKey.current !== activeRequestKey || !deckCache.current[activePage])
+    && (deckCache.current?.active.key !== activeRequestKey || !deckCache.current.active.views[activePage])
     && requestError?.requestKey !== activeRequestKey;
   const previewWidth = normalizeMarketScanExportDimension(exportSettings.exportWidth, 1920, 400);
   const previewHeight = normalizeMarketScanExportDimension(exportSettings.exportHeight, 1080, 300);
@@ -2818,7 +2817,7 @@ export function MarketScanPage({
 
   // Opening or editing a trend must not rebuild Plotly data for the two canvases.
   const tabContents = useMemo(() => renderedTabs.map((pageKey) => {
-    const d = deckCache.current[pageKey] ?? deck;
+    const d = deckCache.current?.active.views[pageKey] ?? deck;
     if (!d) return null;
     const viewLoaded = (() => {
       const ov = d.results.overview as unknown as Record<string, unknown> | undefined;
