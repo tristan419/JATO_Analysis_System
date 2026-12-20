@@ -351,7 +351,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
     const cached = getCachedPageValue<SharedFilterScopeCache>(
       SHARED_FILTER_SCOPE_CACHE_KEY,
     );
-    return cached && (cached.search === currentSearch || currentSearch === "") ? cached : null;
+    return cached?.overview && (cached.search === currentSearch || currentSearch === "") ? cached : null;
   });
 
   const [columns, setColumns] = useState<string[]>(() => cachedScope?.columns ?? []);
@@ -672,13 +672,16 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
     ],
   );
   useEffect(() => {
-    if (!filtersReady || columns.length === 0) return;
+    // Restoring this snapshot skips both requests. Never pair new selections with
+    // the previous overview, or persist a partially loaded list of options.
+    if (!filtersReady || !overview || error || loading || optionsSyncPending) return;
+    if (overviewAbortRef.current || deferredOptionsAbortRef.current) return;
     setCachedPageValue(
       SHARED_FILTER_SCOPE_CACHE_KEY,
       scopeCacheSnapshot,
       PAGE_CACHE_TTL_MS,
     );
-  }, [columns.length, filtersReady, scopeCacheSnapshot]);
+  }, [error, filtersReady, loading, optionsSyncPending, overview, scopeCacheSnapshot]);
 
   const applySelections = useCallback(
     async (next: FilterSelections, dimKey: FilterKey) => {

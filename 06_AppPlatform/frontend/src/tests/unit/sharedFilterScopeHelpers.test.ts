@@ -62,6 +62,7 @@ function SharedScopeProbe() {
     createElement("span", { "data-testid": "search" }, location.search),
     createElement("span", { "data-testid": "ready" }, String(scope.filtersReady)),
     createElement("span", { "data-testid": "makes" }, scope.optionsMap.make?.join(",")),
+    createElement("span", { "data-testid": "rows" }, scope.overview?.kpis.totalRows),
     createElement(
       "button",
       {
@@ -326,6 +327,31 @@ describe("SharedFilterScopeProvider boot", () => {
       prefer_precomputed: true,
       top_n: 120,
     }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  });
+
+  it.each(["overview", "options"])("retries an interrupted %s on return, then reuses the complete view", async (pending) => {
+    const open = () => render(createElement(
+      MemoryRouter,
+      { initialEntries: ["/dashboard"] },
+      createElement(SharedFilterScopeProvider, { children: createElement(SharedScopeProbe) }),
+    ));
+    const request = pending === "overview" ? apiMock.overview : apiMock.filterOptionsBatch;
+    request.mockImplementationOnce(() => new Promise(() => {}));
+    const first = open();
+    await flushEffects();
+    expect(request).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    const second = open();
+    await flushEffects();
+    expect(screen.getByTestId("rows").textContent).toBe("12");
+    expect(request).toHaveBeenCalledTimes(2);
+    second.unmount();
+
+    open();
+    await flushEffects();
+    expect(screen.getByTestId("rows").textContent).toBe("12");
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("aborts the in-flight overview request before syncing a new filter selection", async () => {
