@@ -27,9 +27,11 @@ describe("Advanced Analysis startup", () => {
     expect(advancedAnalysisSource).not.toContain('import { HeroProductAnalysisView } from "./HeroProductAnalysisView";');
   });
 
-  it("defers Plotly runtime so the transfer result shell paints before heavy chart code", () => {
-    expect(advancedAnalysisSource).toContain("const ADVANCED_ANALYSIS_PLOTLY_DEFER_MS = 6_000;");
-    expect(advancedAnalysisSource).toContain("return <LazyPlotlyChart {...props} deferMs={ADVANCED_ANALYSIS_PLOTLY_DEFER_MS} />;");
+  it("overlaps the first transfer query with Plotly and leaves rendering to viewport visibility", () => {
+    expect(advancedAnalysisSource).toContain("LazyPlotlyChart as PlotlyChart");
+    expect(advancedAnalysisSource).toContain("preloadPlotlyChartRuntime()");
+    expect(advancedAnalysisSource).not.toContain("deferMs=");
+    expect(advancedAnalysisSource).toContain("transferStarted.current ? 500 : 0");
   });
 
   it("loads export settings only when the export drawer is opened", () => {
