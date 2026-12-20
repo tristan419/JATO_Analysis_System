@@ -371,6 +371,34 @@ it("filters sales by mapped brands without counting workshops, repeated tags or 
   expect(screen.queryByLabelText("商家类型与销售品牌")).toBeNull();
 });
 
+it("orders the selected sales sample by nearest local pin, recalculating privately and ignoring workshops", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { name: "Near", shop: "car" }, { name: "Far", shop: "car" }, { name: "Workshop", shop: "car_repair" },
+  ].map((tags, id) => ({ type: "node", id, lat: 47.36 + id * 0.01, lon: 7.31,
+    tags: { ...tags, brand: "Toyota", "addr:full": "Test 1" } })) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  const pins = screen.getByLabelText(/每行一个门店/);
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  expect(screen.queryByText(/最近网点：/)).toBeNull();
+  fireEvent.change(pins, { target: { value: "West,47.36,7.31\nEast,47.4,8.5" } });
+  expect(screen.getByText("最近网点：West · 直线约 1.1 km").closest("button")?.textContent).toContain("Far");
+  expect(screen.getByText("最近网点：West · 直线约 0 米")).toBeTruthy();
+  expect(screen.getByText("Far").compareDocumentPosition(screen.getByText("Near")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("Near").compareDocumentPosition(screen.getByText("West")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(pins, { target: { value: "North,47.37,7.31" } });
+  expect(screen.getByText("最近网点：North · 直线约 0 米").closest("button")?.textContent).toContain("Far");
+  expect(screen.getByText("Near").compareDocumentPosition(screen.getByText("Far")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "repair" } });
+  expect(screen.queryByText(/最近网点：/)).toBeNull();
+  fireEvent.change(filter, { target: { value: "sales" } });
+  expect(screen.getAllByText(/最近网点：/)).toHaveLength(2);
+  fireEvent.change(pins, { target: { value: "North,47.37,7.31\nBad,47.14,9.52" } });
+  expect(screen.queryByText(/最近网点：/)).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 it("uses the selected public shop as the charging origin until a new location is searched", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
     { type: "node", id: 1, lat: 47.36, lon: 7.33, tags: { name: "Garage B", shop: "car", "addr:full": "Rue 2" } },

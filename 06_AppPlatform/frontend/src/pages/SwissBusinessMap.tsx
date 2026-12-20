@@ -3,7 +3,7 @@ import { Map as StreetMap, NavigationControl, Marker, Popup, type MapLayerMouseE
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import { SwissPopulation } from "./SwissPopulation";
-import { develier, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
+import { develier, distanceM, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
 
 function BusinessCard({ place, children }: { place: Business; children: ReactElement | null }): ReactElement {
   const [street, setStreet] = useState("");
@@ -81,6 +81,19 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const groups = !charging && shops?.length ? groupShops(shops) : [];
   const filtered = groups.find(group => group.key === shopFilter);
   const nearbyPlaces = filtered?.places ?? (local ? [develier, ...(shops ?? [])] : shops ?? []);
+  const salesByGap = !showCantons && validPins && dealers.length && filtered?.places.length && filtered.key !== "repair"
+    ? nearbyPlaces.map(place => {
+        let nearest = "", metres = Infinity;
+        for (const dealer of dealers) {
+          const distance = distanceM(place, dealer.lat, dealer.lon);
+          if (distance < metres) {
+            metres = distance;
+            nearest = dealer.name;
+          }
+        }
+        return { place, nearest, metres };
+      }).sort((a, b) => b.metres - a.metres)
+    : null;
   const places = [...dealers, ...nearbyPlaces];
   const active = places.find(p => p.source === selected?.source && p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
   const cantonAction = !layer && active ? cantonLink(active) : null;
@@ -155,9 +168,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 15.5) });
   }
 
-  function placeButton(place: Business, index: number): ReactElement {
+  function placeButton(place: Business, index: number, distanceLabel?: string): ReactElement {
     return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
       <strong>{place.name}</strong>
+      {distanceLabel && <span>{distanceLabel}</span>}
       {place.charging && place.distanceM != null && <span>距查询中心约 {Math.round(place.distanceM)} 米</span>}
       {(place.service || place.brand) && <span>{[place.service, place.brand].filter(Boolean).join(" · ")}</span>}
       <span>{place.address || "暂无公开地址"}</span>
@@ -223,6 +237,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     return () => { search.current?.abort(); search.current = null; };
   }, []);
 
+  const dealerRows = !layer && dealers.length > 0 && <>
+    <h2>本页网点 · 不限距离 ({dealers.length})</h2>
+    {dealers.map((place, index) => placeButton(place, index))}
+  </>;
   return <section className="swiss-live" aria-label="瑞士商家地图">
     <div className="swiss-streets">
       <div className="swiss-canvas" ref={canvas} aria-label="在线街道底图" />
@@ -273,11 +291,15 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
         {charging && origin.name && <div className="swiss-legend">直线距离起点：{origin.name}</div>}
         {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
         {message && <span role="status">{message}</span>}
-        <div className="swiss-hits">
-          {dealers.length > 0 && <h2>本页网点 · 不限距离 ({dealers.length})</h2>}
-          {dealers.map(placeButton)}
+        <div className="swiss-hits" key={salesByGap ? "gap:" + shopFilter : shopFilter}>
+          {!salesByGap && dealerRows}
           <h2>周边 3 km · {charging ? "充电站记录" : filtered?.label ?? "公开商家"}{shops && ` (${nearbyPlaces.length})`}</h2>
-          {nearbyPlaces.map(placeButton)}
+          {salesByGap ? <>
+            <span>距本页最近网点由远到近 · 仅本次搜索结果，非行车距离</span>
+            {salesByGap.map(({ place, nearest, metres }, index) => placeButton(place, index,
+              `最近网点：${nearest} · 直线约 ${metres < 1000 ? Math.round(metres) + " 米" : (metres / 1000).toFixed(1) + " km"}`))}
+            {dealerRows}
+          </> : nearbyPlaces.map((place, index) => placeButton(place, index))}
         </div>
         <div className="swiss-legend">
           <span>{charging ? "蓝色为充电站记录，按直线距离排序。非实时，仅供参考，记录数不代表充电枪数。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>

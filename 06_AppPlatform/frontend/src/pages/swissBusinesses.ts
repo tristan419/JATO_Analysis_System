@@ -16,7 +16,7 @@ type Shop = {
   lat?: number; lon?: number; center?: Point;
 };
 
-function distanceM({ lat, lon }: Point, y: number, x: number): number {
+export function distanceM({ lat, lon }: Point, y: number, x: number): number {
   return Math.hypot(y - lat, (x - lon) * Math.cos(lat * Math.PI / 180)) * 111320;
 }
 
