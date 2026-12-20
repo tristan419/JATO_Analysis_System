@@ -15,6 +15,11 @@ export function filmBlocked(): boolean {
 }
 
 export function startOpeningFilm(): void {
+  // Other routes release the intro at mount and handle long waits themselves.
+  const dashboardEntry = location.pathname === "/" || location.pathname === "/dashboard";
+  const login = location.pathname === "/login";
+  if (!dashboardEntry && !login) return;
+
   const shell = document.querySelector<HTMLElement>(".bootstrap-loading");
   const frame = document.querySelector<HTMLElement>(".opening-frame");
   const sound = document.querySelector<HTMLButtonElement>(".opening-sound");
@@ -26,14 +31,12 @@ export function startOpeningFilm(): void {
   const params = new URLSearchParams(location.search);
   const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
   if (motion.matches || filmBlocked() || navigation?.type === "back_forward"
-    || ["token", "code", "state"].some(key => params.has(key))
-    || location.pathname === "/route-diagnostics") return;
+    || ["token", "code", "state"].some(key => params.has(key))) return;
 
   let film: FilmClip;
   let audible: boolean;
   try {
     const seen = sessionStorage.getItem(seenKey);
-    const login = location.pathname === "/login";
     if (localStorage.getItem("jato_auth_token") || (seen && !(login && seen === "played"))) return;
     const last = localStorage.getItem("ojeur:intro:last");
     const choices = films.filter(name => name !== last && (!login || name === "apex" || name === "twin-run"));
@@ -49,8 +52,6 @@ export function startOpeningFilm(): void {
   video.setAttribute("aria-hidden", "true");
   const events = new AbortController();
   const options = { signal: events.signal };
-  // The dashboard shell mounts before its first overview is available.
-  const dashboardEntry = location.pathname === "/" || location.pathname === "/dashboard";
   const desktop = !window.matchMedia("(max-width: 790px)").matches;
   let dockedAt: Element | undefined;
   const syncPage = () => {

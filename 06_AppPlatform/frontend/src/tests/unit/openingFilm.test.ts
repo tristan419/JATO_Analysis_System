@@ -32,6 +32,19 @@ describe("opening film", () => {
     expect(document.querySelector("video")).toBeNull();
   });
 
+  it.each(["/market/overview?country=CH", "/product/order-genius", "/route-diagnostics"])(
+    "leaves %s to its own loading state without consuming the opening film",
+    path => {
+      history.replaceState(null, "", path);
+      startOpeningFilm();
+      expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+      expect(document.querySelector("video")).toBeNull();
+      history.replaceState(null, "", "/login");
+      startOpeningFilm();
+      expect(document.querySelectorAll("video")).toHaveLength(1);
+    },
+  );
+
   it("plays through route transfer and fast app mount, then releases the clip once", async () => {
     history.replaceState(null, "", "/?jatoRouteTarget=intl");
     localStorage.setItem("ojeur:intro:last", "apex");
