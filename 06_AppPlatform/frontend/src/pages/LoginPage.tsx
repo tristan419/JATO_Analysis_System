@@ -6,6 +6,17 @@ import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { isKnownAppRoute, isRouteAllowedForRole } from "../utils/pageNavigation";
 import "./LoginPage.css";
 
+function EyeIcon({ crossed = false }: { crossed?: boolean }) {
+  return (
+    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+      <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {crossed && <path d="m3 3 18 18" />}
+    </svg>
+  );
+}
+
 function loginTarget(value: string | null): string {
   if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/dashboard";
   const url = new URL(value, window.location.origin);
@@ -125,12 +136,7 @@ export function LoginPage() {
             />
             <button type="button" aria-label={showPassword ? "Hide password" : "Show password"}
               onClick={() => setShowPassword(visible => !visible)}>
-              <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
-                stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-                <path d="M2 12Q12 -2 22 12Q12 26 2 12Z" />
-                <circle cx="12" cy="12" r="3" />
-                {showPassword && <path d="m3 3 18 18" />}
-              </svg>
+              <EyeIcon crossed={showPassword} />
             </button>
           </div>
           <button type="submit" disabled={!!pending}>
@@ -138,28 +144,26 @@ export function LoginPage() {
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
               stroke="currentColor" strokeWidth="1.8"><path d="M3 12h17m-7-7 7 7-7 7" /></svg>
           </button>
+          <div className="login-divider">or</div>
           {!candidateOrigin && (
-            <>
-              <div className="login-divider">or</div>
-              <button className="login-google" type="button" onClick={handleOAuth} disabled={!!pending}>
-                <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
-                  <path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.09-1.92 3.27-4.75 3.27-8.1Z" />
-                  <path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.29-2.65l-3.57-2.77c-.99.66-2.25 1.06-3.72 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z" />
-                  <path fill="#fbbc05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z" />
-                  <path fill="#ea4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.6 10.6 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z" />
-                </svg>
-                {pending === "google" ? "Connecting…" : "Continue with Google"}
-              </button>
-            </>
+            <button className="login-google" type="button" onClick={handleOAuth} disabled={!!pending}>
+              <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                <path fill="#4285f4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.09-1.92 3.27-4.75 3.27-8.1Z" />
+                <path fill="#34a853" d="M12 23c2.97 0 5.46-.98 7.29-2.65l-3.57-2.77c-.99.66-2.25 1.06-3.72 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z" />
+                <path fill="#fbbc05" d="M5.84 14.11a6.6 6.6 0 0 1 0-4.22V7.05H2.18a11 11 0 0 0 0 9.9Z" />
+                <path fill="#ea4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.6 10.6 0 0 0 12 1a11 11 0 0 0-9.82 6.05l3.66 2.84C6.71 7.29 9.14 5.36 12 5.36Z" />
+              </svg>
+              {pending === "google" ? "Connecting…" : "Continue with Google"}
+            </button>
           )}
           {candidateOrigin ? (
             <a className="login-viewer" href="https://www.ojeur.cloud/dashboard" rel="noreferrer">
-              Continue as Viewer on the live site ↗
+              <EyeIcon /> Continue as Viewer on the live site ↗
             </a>
           ) : token ? (
             <button className="login-viewer" type="button" onClick={() => setChecking(true)}>Retry session check</button>
           ) : (
-            <a className="login-viewer" href={viewerTarget}>Continue as Viewer</a>
+            <a className="login-viewer" href={viewerTarget}><EyeIcon /> Continue as Viewer</a>
           )}
         </form>
       </section>

@@ -1658,6 +1658,9 @@ export function DashboardPage() {
     ? `聚合口径：${monthGrain === "month" ? "月" : monthGrain === "quarter" ? "季" : "年"}`
     : "聚焦年度对比区间";
   const timeWindowStateValue = timeRange ? "CUSTOM" : "FULL";
+  const awaitingFirstSeries = isGrouped
+    ? groupedLoading && filteredGrouped.length === 0
+    : loading && aggregatedSingle.length === 0;
   const timeSeriesDeckState = isGrouped
     ? (groupedLoading ? "SYNCING" : filteredGrouped.length > 0 ? "READY" : "IDLE")
     : (loading ? "SYNCING" : aggregatedSingle.length > 0 ? "READY" : "IDLE");
@@ -1952,6 +1955,11 @@ export function DashboardPage() {
 
           {!chartRuntimeReady && (
             <DeferredDashboardChartPlaceholder height={timeSeriesDeckLayout.height} onActivate={releaseDashboardChartWork} />
+          )}
+          {chartRuntimeReady && awaitingFirstSeries && (
+            <div className="chart-loading-grid" style={{ height: timeSeriesDeckLayout.height }}>
+              <LoadingSurface mode="inline" label="Loading sales data…" />
+            </div>
           )}
 
           {/* single-series */}

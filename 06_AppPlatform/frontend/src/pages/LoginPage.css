@@ -69,18 +69,18 @@
 .login-panel p { margin: 10px 0 34px; color: #576568; font-size: 16px; }
 .login-panel [role="alert"] { margin: -12px 0 20px; color: #a83026; overflow-wrap: anywhere; }
 .login-panel label { display: block; margin: 20px 0 7px; font-weight: 600; }
-.login-panel input, .login-panel button {
+.login-panel input, .login-panel button, .login-panel .login-viewer {
   width: 100%; height: 50px; border: 1px solid #c4cdce; border-radius: 8px;
   background: #fff; color: inherit; font: inherit; font-size: 16px;
 }
 .login-panel input { padding: 0 14px; }
 .login-panel input:focus { border-color: #087865; outline: 3px solid #0aab841f; }
-.login-panel button {
+.login-panel button, .login-panel .login-viewer {
   display: flex; justify-content: center; align-items: center; gap: 12px;
-  font-weight: 600; cursor: pointer; font-size: 15px;
+  font-weight: 600; cursor: pointer; font-size: 15px; text-decoration: none;
 }
-.login-panel button:focus-visible { outline: 3px solid #2278df; outline-offset: 3px; }
-.login-panel button:hover { background: #f2f6f6; }
+.login-panel :is(button, .login-viewer):focus-visible { outline: 3px solid #2278df; outline-offset: 3px; }
+.login-panel :is(button, .login-viewer):hover { background: #f2f6f6; }
 .login-password { position: relative; }
 .login-password input { padding-right: 56px; }
 .login-password button {
@@ -93,12 +93,7 @@
 .login-divider { display: flex; align-items: center; gap: 15px; margin: 22px 0; color: #657172; }
 .login-divider::before, .login-divider::after { content: ""; height: 1px; flex: 1; background: #dfe5e5; }
 
-.login-panel .login-viewer {
-  display: block; width: fit-content; height: auto; margin: 20px auto 0; padding: 8px;
-  font-size: 15px; font-weight: 600; text-align: center; color: #086d5e; border: 0;
-}
-.login-viewer:hover { text-decoration: underline; text-underline-offset: 4px; }
-.login-viewer:focus-visible { outline: 3px solid #2278df; outline-offset: 2px; }
+.login-google + .login-viewer { margin-top: 12px; }
 
 @media (max-width: 790px) {
   .login-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(100px, 23svh, 215px) 1fr; }
