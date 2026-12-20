@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect, useState, type ReactElement } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactElement } from "react";
+import inside from "point-in-polygon";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -34,6 +35,15 @@ function countsFor(month: Month, vehicle: Vehicle): Counts {
   const counts: Counts = { ...month.cars };
   for (const [code, count] of Object.entries(month.lcv ?? {})) counts[code] = (counts[code] ?? 0) + count;
   return counts;
+}
+
+function cantonAt(point: [number, number]): string | undefined {
+  const matches = geo.features.filter(feature => {
+    const shape = feature.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
+    const polygons = shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
+    return polygons.some(([outer, ...holes]) => inside(point, outer) && !holes.some(hole => inside(point, hole)));
+  });
+  return matches.length === 1 ? matches[0].properties.code : undefined;
 }
 
 function SwissUpdate({ onPublish }: { onPublish: (dataset: Dataset) => void }): ReactElement {
@@ -120,13 +130,21 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const mapped = ranking.filter(item => item.count != null);
   const mappedTotal = mapped.reduce((sum, { count }) => sum + count, 0);
   const partial = vehicle === "all" && mapped.some(({ code }) => current.cars?.[code] == null || current.lcv?.[code] == null);
-  const lines = locations.split(/\r?\n/).filter(line => line.trim());
-  const dealers = lines.flatMap(line => {
-    const [name, latitude, longitude, ...address] = line.split(/[,，\t]/).map(part => part.trim());
-    const lat = Number(latitude), lon = Number(longitude);
-    if (!name || !(lat >= 45.8 && lat <= 47.9 && lon >= 5.9 && lon <= 10.5)) return [];
-    return [{ name, lat, lon, address: address.join(", ") }];
-  });
+  const { dealers, invalid } = useMemo(() => {
+    const lines = locations.split(/\r?\n/).filter(line => line.trim());
+    const dealers = lines.flatMap(line => {
+      const [name, latitude, longitude, ...address] = line.split(/[,，\t]/).map(part => part.trim());
+      const lat = Number(latitude), lon = Number(longitude);
+      if (!name || !(lat >= 45.8 && lat <= 47.9 && lon >= 5.9 && lon <= 10.5)) return [];
+      return [{ name, lat, lon, address: address.join(", "), canton: cantonAt([lon, lat]) }];
+    });
+    return { dealers, invalid: lines.length - dealers.length };
+  }, [locations]);
+  const pinned = new Set(dealers.flatMap(({ canton }) => canton ? [canton] : []));
+  const unmatched = dealers.filter(dealer => !dealer.canton).length;
+  const pinnedTotal = mapped.filter(item => pinned.has(item.code)).reduce((sum, item) => sum + item.count, 0);
+  const complete = !partial && mapped.length === ranking.length && !unmatched && !invalid;
+  const gap = complete && mapped.find(item => !pinned.has(item.code) && item.count > 0);
 
   return <section className="crud-shell swiss-page">
     <header className="swiss-head">
@@ -155,11 +173,21 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           </div>
           {!period && <p role="status">尚未发布瑞士分州月报。请联系管理员导入数据。</p>}
           {partial && <p role="status">部分州缺少乘用车或轻型商用车记录，合计仅含已提供的数据。</p>}
+          {dealers.length > 0 && <section className="swiss-detail" aria-label="本页网点与上牌">
+            <strong>本页网点所在州 · {pinned.size}/26</strong>
+            {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
+            {complete && mappedTotal > 0 ? <p>所在州上牌 {format(pinnedTotal)} 辆，占瑞士 {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
+              : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
+            {gap && <button className="btn btn-secondary" onClick={() => setSelected(gap.code)}>
+              未标点州上牌最高：{names[gap.code]} · {format(gap.count)}
+            </button>}
+            <div className="swiss-legend">按州界估算，仅含手动标点，不代表人口或商圈覆盖率。</div>
+          </section>}
           <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
           <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
-          <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}`}
+          <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}${pinned.has(code) ? " · 有标点" : ""}`}
             onClick={() => setSelected(selected === code ? "" : code)}>
-            <b>{code}</b><span>{names[code]}</span><strong>{format(count)}</strong>
+            <b>{code}</b><span>{names[code]}{pinned.has(code) && " · 有标点"}</span><strong>{format(count)}</strong>
           </button>)}</div>
         </>}
       </SwissBusinessMap>
@@ -173,7 +201,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       <label>每行一个门店：名称、纬度、经度（WGS84）、地址（选填），用逗号或制表符分隔。
         <textarea rows={4} value={locations} onChange={event => setLocations(event.target.value)} />
       </label>
-      {dealers.length < lines.length && <p role="alert">{lines.length - dealers.length} 行格式无效或超出地图范围，未显示。</p>}
+      {invalid > 0 && <p role="alert">{invalid} 行格式无效或超出地图范围，未显示。</p>}
     </details>
     {registrations && admin && data && <SwissUpdate onPublish={next => { setData(next); setMonth(""); }} />}
   </section>;
