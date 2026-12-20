@@ -208,6 +208,38 @@ it("opens businesses by default and keeps addresses usable without WebGL or mont
   expect(fetch.mock.calls[0][0]).not.toContain("Local");
 });
 
+it("filters sales by mapped brands without counting workshops, repeated tags or local pins as sales", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { name: "Multi", shop: "car", brand: "Toyota; Škoda; TOYOTA", "addr:full": "Test 1" },
+    { name: "Second", shop: "car", brand: "Skoda,Volkswagen" },
+    { name: "Service", shop: "car_repair", brand: "Toyota" },
+    { name: "Unknown", shop: "car" },
+  ].map((tags, id) => ({ type: "node", id, lat: 47.36, lon: 7.31, tags })) }))
+    .mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.4,8.5" } });
+  expect(screen.getByText("汽车销售 (3)")).toBeTruthy();
+  expect(screen.getByText("汽车维修 (1)")).toBeTruthy();
+  expect(screen.getByText("Toyota (1)")).toBeTruthy();
+  expect(screen.getByText("未标注品牌 (1)")).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "brand:skoda" } });
+  expect(screen.getByText("周边 3 km · Škoda (2)")).toBeTruthy();
+  expect(screen.getByText("Local")).toBeTruthy();
+  expect(screen.queryByText("Service")).toBeNull();
+  expect(screen.queryByText("Unknown")).toBeNull();
+  fireEvent.click(screen.getByText("Multi"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Multi");
+  fireEvent.change(filter, { target: { value: "repair" } });
+  expect(screen.queryByLabelText("商家详情")).toBeNull();
+  expect(screen.getByText("Service")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText(/不代表没有充电设施/);
+  expect(screen.queryByLabelText("商家类型与销售品牌")).toBeNull();
+});
+
 it("loads chargers on demand, sorts by distance and keeps private pins separate", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
     .mockResolvedValueOnce(Response.json({ elements: [
