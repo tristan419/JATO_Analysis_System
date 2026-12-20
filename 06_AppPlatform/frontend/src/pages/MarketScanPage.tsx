@@ -2400,7 +2400,7 @@ function searchDrilldownOptions(options: { value: string; label: string }[], que
 }
 
 export function MarketScanPage({
-  initialActivePage,
+  initialActivePage = "overview",
 }: {
   initialActivePage?: MarketScanPageKey;
 } = {}) {
@@ -2458,14 +2458,8 @@ export function MarketScanPage({
     () => resolveDefaultMarketScanCountry(user?.primaryCountry),
     [user?.primaryCountry],
   );
-  const [activePage, setActivePage] = useState<MarketScanPageKey>(
-    () => {
-      const urlPage = searchParams.get("activePage");
-      if (isMarketScanPageKey(urlPage)) return urlPage;
-      try { const saved = sessionStorage.getItem("ms_activePage"); if (isMarketScanPageKey(saved)) return saved; } catch { /* ignore */ }
-      return initialActivePage || "overview";
-    },
-  );
+  const requestedPage = searchParams.get("activePage");
+  const activePage = isMarketScanPageKey(requestedPage) ? requestedPage : initialActivePage;
   const [selectedCountry, setSelectedCountry] = useState<string | null>(
     () => {
       const urlCountry = searchParams.get("country");
@@ -2547,7 +2541,7 @@ export function MarketScanPage({
   ]);
 
   // Sync filter state back to URL search params
-  const syncUrlParams = useCallback(() => {
+  const syncUrlParams = useCallback((page: MarketScanPageKey) => {
     const params = new URLSearchParams();
     if (selectedCountry) params.set("country", selectedCountry);
     if (periodSelection) {
@@ -2558,7 +2552,7 @@ export function MarketScanPage({
         params.set("period", periodSelection.end);
       }
     }
-    if (activePage !== "overview") params.set("activePage", activePage);
+    if (page !== initialActivePage) params.set("activePage", page);
     if (salesMode !== DEFAULT_MARKET_SCAN_SALES_MODE) params.set("salesMode", salesMode);
     const dsSorted = selectedDrilldownSegments.slice().sort().join(",");
     if (dsSorted !== "SUV A0") params.set("drilldownSegments", dsSorted);
@@ -2568,13 +2562,12 @@ export function MarketScanPage({
     const ft = selectedFuelTypes.slice().sort().join(",");
     const defaultFt = DEFAULT_FUEL_TYPES.slice().sort().join(",");
     if (ft !== defaultFt) params.set("fuelTypes", selectedFuelTypes.join(","));
-    setSearchParams(params, { replace: true });
-    try { sessionStorage.setItem("ms_activePage", activePage); } catch { /* ignore */ }
-  }, [activePage, periodSelection, rankingLimit, salesMode, selectedBodyTypes, selectedCountry, selectedDrilldownSegments, selectedFuelTypes, setSearchParams]);
+    if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
+  }, [initialActivePage, periodSelection, rankingLimit, salesMode, selectedBodyTypes, selectedCountry, selectedDrilldownSegments, selectedFuelTypes, searchParams, setSearchParams]);
 
   useEffect(() => {
-    syncUrlParams();
-  }, [syncUrlParams]);
+    syncUrlParams(activePage);
+  }, [activePage, syncUrlParams]);
 
   // Defer Plotly preload to idle time — avoids blocking first-screen JS parse
   useEffect(() => {
@@ -3244,7 +3237,7 @@ export function MarketScanPage({
                     setSelectedDrilldownSegments(["SUV A0"]);
                     setSelectedBodyTypes([]);
                     setRankingLimit(MIN_MARKET_SCAN_RANKING_LIMIT);
-                    setActivePage("overview");
+                    setSearchParams(initialActivePage === "overview" ? {} : { activePage: "overview" }, { replace: true });
                   }}
                 >
                   Reset
@@ -3257,7 +3250,7 @@ export function MarketScanPage({
         <DeckSubpageNav
           items={TAB_ITEMS}
           activeKey={activePage}
-          onSelect={setActivePage}
+          onSelect={syncUrlParams}
           ariaLabel="Market Scan Pages"
           tabsClassName="market-scan-tab-strip"
         />

@@ -574,6 +574,24 @@ async function main() {
     await page.waitForURL((url) => url.pathname === '/');
     await page.getByRole('heading', { name: 'Dashboard Control View' }).waitFor();
 
+    // Inspect the first request, not just the selected label after the response.
+    await page.route('**/v1/market-scan/deck', route =>
+      route.fulfill({ status: 503, json: { detail: 'Offline route check' } }));
+    const firstScanView = async (open, expected) => {
+      const [request] = await Promise.all([
+        page.waitForRequest(r => r.url().endsWith('/market-scan/deck') && r.method() === 'POST'),
+        open(),
+      ]);
+      assert.equal(request.postDataJSON().view, expected);
+    };
+    const openScan = path => page.goto(baseUrl + path, { waitUntil: 'domcontentloaded' });
+    await firstScanView(() => openScan('/market/overview?activePage=suvA'), 'suvA');
+    await firstScanView(() => openScan('/market/segments'), 'segment');
+    await firstScanView(() => page.getByRole('button', { name: /01.*Overview/i }).click(), 'overview');
+    await firstScanView(() => page.reload({ waitUntil: 'domcontentloaded' }), 'overview');
+    await firstScanView(() => openScan('/market/overview?activePage=origin'), 'origin');
+    await firstScanView(() => openScan('/market/overview'), 'overview');
+
     console.log(JSON.stringify({
       status: 'ok',
       counters,
@@ -587,6 +605,7 @@ async function main() {
         'spec_share_link_back_query_preserved',
         'shared_filter_boot_not_repeated_on_route_switch',
         'not_found_route_renders_shell',
+        'market_scan_link_and_tab_determine_first_request',
       ],
     }, null, 2));
   } catch (error) {
