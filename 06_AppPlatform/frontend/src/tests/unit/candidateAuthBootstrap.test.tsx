@@ -123,7 +123,15 @@ describe("Candidate auth bootstrap", () => {
     );
 
     expect(screen.getByLabelText("Username")).toBeTruthy();
-    expect(screen.getByLabelText("Password")).toBeTruthy();
+    const password = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(password.type).toBe("password");
+    fireEvent.change(password, { target: { value: "sample" } });
+    fireEvent.click(screen.getByRole("button", { name: "Show password" }));
+    expect(password.type).toBe("text");
+    expect(password.value).toBe("sample");
+    fireEvent.click(screen.getByRole("button", { name: "Hide password" }));
+    expect(password.type).toBe("password");
+    expect(fetchAuthEndpoint).not.toHaveBeenCalled();
     expect(screen.queryByText("Continue with Google")).toBeNull();
   });
 

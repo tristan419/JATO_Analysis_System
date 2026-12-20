@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/intro/signature.webp" as="image" />
     <title>JATO App Platform</title>
     <style>
       html,
@@ -33,14 +34,14 @@
       #root:not(:empty) + .bootstrap-loading .boot-label { display: none; }
       .opening-frame {
         position: relative; width: min(100vw, 177.78dvh); aspect-ratio: 16 / 9;
-        background: center / contain no-repeat url("/intro/signature.webp");
-        animation: ojeur-reveal 160ms ease-out 200ms backwards;
+        background: center / min(100%, 980px) auto no-repeat url("/intro/signature.webp");
+        animation: ojeur-reveal 140ms ease-out;
       }
       @media (orientation: portrait) { .opening-frame { width: 145vw; } }
       .opening-frame video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
       .opening-frame.is-playing video { opacity: 1; transition: opacity 140ms ease-out; }
       .opening-frame.is-playing .opening-status { visibility: hidden; }
-      .opening-status { position: absolute; top: 79%; width: 100%; text-align: center; }
+      .opening-status { position: absolute; top: calc(50% + min(29%, 160px)); width: 100%; text-align: center; }
       .opening-status .ojeur-beam { margin: 0 auto 10px; width: min(32vw, 250px); background: #162623; }
       .opening-sound, .opening-skip {
         position: absolute; right: 20px; bottom: max(20px, env(safe-area-inset-bottom));

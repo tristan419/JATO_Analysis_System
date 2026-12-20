@@ -64,6 +64,21 @@ describe("opening film", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["av01", ".av1"],
+    ["hvc1", ".hevc"],
+    ["unsupported", ""],
+  ])("fetches just one playable rendition for %s", async (codec, suffix) => {
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation(
+      type => type.includes(codec) ? "probably" : "",
+    );
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    startOpeningFilm();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(`/intro/apex${suffix}.mp4`, expect.anything());
+  });
+
   it("allows skipping even before any bytes arrive", async () => {
     startOpeningFilm();
     document.querySelector<HTMLButtonElement>(".opening-skip")!.click();
