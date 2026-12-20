@@ -3,7 +3,7 @@ import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type 
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import { SwissPopulation } from "./SwissPopulation";
-import { develier, distanceM, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
+import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type Point } from "./swissBusinesses";
 
 const accessLabels = { yes: "标注公开", customers: "仅限顾客", unknown: "待核实" };
 function stationAccess({ access, accessConditional }: Business): keyof typeof accessLabels {
@@ -118,7 +118,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
-  const local = !charging && Math.hypot((origin.lat - develier.lat) * 111, (origin.lon - develier.lon) * 76) <= 3;
+  const local = !charging && distanceM(origin, develier.lat, develier.lon) <= nearbyRadiusM;
   const groups = useMemo(() => !charging && shops?.length ? groupShops(shops) : [], [charging, shops]);
   const filtered = groups.find(group => group.key === shopFilter);
   const nearbyPlaces = filtered?.places ?? (local ? [develier, ...(shops ?? [])] : shops ?? []);
@@ -191,6 +191,30 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     }
     view.fitBounds(bounds, { padding: 48, duration: 0 });
   }, [focusCode, showCantons]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !ready || showCantons) return;
+    const dot = document.createElement("span");
+    dot.className = "swiss-origin";
+    const anchor = new Marker({ element: dot }).setLngLat([origin.lon, origin.lat]).addTo(view);
+    dot.setAttribute("aria-hidden", "true");
+    view.addSource("nearby", { type: "geojson", data: { type: "LineString", coordinates: nearbyBoundary(origin) } });
+    view.addLayer({ id: "nearby", type: "line", source: "nearby",
+      paint: { "line-color": "#185fbd", "line-width": 2, "line-dasharray": [4, 3] } });
+    return () => {
+      anchor.remove();
+      if (map.current !== view) return;
+      view.removeLayer("nearby");
+      view.removeSource("nearby");
+    };
+  }, [ready, showCantons, origin]);
+
+  function showSearchArea(): void {
+    const bounds = new LngLatBounds();
+    for (const point of nearbyBoundary(origin)) bounds.extend(point);
+    map.current?.fitBounds(bounds, { padding: 72, duration: 0 });
+  }
 
   useEffect(() => {
     const view = map.current;
@@ -318,7 +342,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       if (charging && point !== origin) setShopView(null);
       setCharging(stations);
       setTrial(false);
-      setOrigin(point);
+      setOrigin(typeof target === "string" ? { ...point, name: `搜索「${target}」` } : point);
       setShopFilter("");
       setShops(null);
       setSelected(!stations && point === develier ? develier : null);
@@ -354,7 +378,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       </button>}
       {!layer && ready && <button className="swiss-nearby" onClick={() => {
         const c = map.current?.getCenter();
-        if (c) void find({ lat: c.lat, lon: c.lng });
+        if (c) {
+          setQuery("");
+          void find({ lat: c.lat, lon: c.lng });
+        }
       }}>搜索此区域</button>}
       {mapError && <p role="alert">在线底图加载受限，仍可使用列表。</p>}
     </div>
@@ -396,8 +423,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
             </button>}
           </>
         </BusinessCard>}
-        {origin.name && (charging || origin !== develier) &&
-          <div className="swiss-legend">直线距离起点：{origin.name}</div>}
+        <div className="swiss-legend">
+          <span>直线距离起点：{origin.name ?? `${origin.lat.toFixed(4)}, ${origin.lon.toFixed(4)}`}</span>
+          {ready && <button type="button" onClick={showSearchArea}>回看 3 km 范围</button>}
+        </div>
         {charging && shops && shops.length > 0 && <ChargingSummary stations={shops} choose={choose} />}
         {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
         {message && <span role="status">{message}</span>}

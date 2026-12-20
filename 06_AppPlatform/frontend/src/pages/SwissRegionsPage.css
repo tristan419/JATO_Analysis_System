@@ -23,6 +23,14 @@
 }
 .swiss-streets { grid-column: 2; position: relative; background: #edf1f4; }
 .swiss-canvas { width: 100%; height: 100%; }
+.swiss-canvas .swiss-origin {
+  pointer-events: none; width: 12px; height: 12px; border-radius: 50%; background: #185fbd;
+  border: 2px solid white; box-shadow: 0 0 0 6px #236fdd38, 0 1px 4px #142e5855;
+}
+.swiss-legend button {
+  cursor: pointer; color: #135cbf; border: 0; background: #eaf2ff; border-radius: 14px; padding: 4px 9px; font: inherit;
+}
+.swiss-legend button:hover { background: #dbeaff; }
 .swiss-streets:has(.swiss-nearby[aria-pressed=true]) .maplibregl-canvas { cursor: crosshair; }
 .swiss-nearby, .swiss-streets [role="alert"] { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); }
 .swiss-nearby { box-shadow: 0 2px 8px #142e5840; padding: 11px 22px; }

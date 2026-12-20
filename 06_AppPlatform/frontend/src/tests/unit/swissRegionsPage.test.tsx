@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
+import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
 import { gridPoint, populationReach } from "../../pages/SwissPopulation";
 import population from "../../assets/swiss-population-2021.json";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
@@ -632,6 +633,15 @@ it("orders the selected sales sample by nearest local pin, recalculating private
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("draws a closed 3 km search boundary using the same distance scale as the results", () => {
+  for (const origin of [{ lat: 46.1, lon: 6.2 }, { lat: 47.7, lon: 9.2 }]) {
+    const ring = nearbyBoundary(origin);
+    expect(ring.length).toBeGreaterThan(20);
+    expect(ring[0]).toEqual(ring.at(-1));
+    for (const [lon, lat] of ring) expect(distanceM(origin, lat, lon)).toBeCloseTo(3000, 1);
+  }
+});
+
 it("uses the selected public shop as the charging origin until a new location is searched", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
     { type: "node", id: 1, lat: 47.36, lon: 7.33, tags: { name: "Garage B", shop: "car", "addr:full": "Rue 2" } },
@@ -655,6 +665,10 @@ it("uses the selected public shop as the charging origin until a new location is
   fireEvent.click(screen.getByText("搜索地点"));
   await screen.findByText(/不代表没有充电设施/);
   expect(screen.queryByText("直线距离起点：Garage B")).toBeNull();
+  expect(screen.getByText("直线距离起点：搜索「Bern」")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("城市、邮编或地址"), { target: { value: "Basel" } });
+  expect(screen.getByText("直线距离起点：搜索「Bern」")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(4);
   expect(screen.queryByText("返回原门店")).toBeNull();
   expect(screen.queryByText(/本次记录：标注公开/)).toBeNull();
   expect(new URL(fetch.mock.calls[3][0]).searchParams.get("data")).toContain("around:3000,46.9500,7.4400");

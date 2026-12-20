@@ -21,6 +21,18 @@ export function distanceM({ lat, lon }: Point, y: number, x: number): number {
   return Math.hypot(y - lat, (x - lon) * Math.cos(lat * Math.PI / 180)) * 111320;
 }
 
+export const nearbyRadiusM = 3000;
+
+export function nearbyBoundary(point: Point): [number, number][] {
+  const { lat, lon } = point;
+  const dx = nearbyRadiusM / distanceM(point, lat, lon + 1);
+  const dy = nearbyRadiusM / distanceM(point, lat + 1, lon);
+  return Array.from({ length: 65 }, (_, i) => {
+    const angle = (i % 64) * Math.PI / 32;
+    return [lon + dx * Math.cos(angle), lat + dy * Math.sin(angle)];
+  });
+}
+
 // OSM socket:*:output is per connector. Station totals and socket counts are not connector power.
 function maxSocketKw(tags: Record<string, string>): number | undefined {
   let highest = 0;
@@ -38,7 +50,7 @@ function maxSocketKw(tags: Record<string, string>): number | undefined {
 
 export async function nearby(point: Point, signal: AbortSignal, charging = false): Promise<Business[]> {
   const filter = charging ? '["amenity"="charging_station"]["access"!~"^(private|no)$"]' : '["shop"~"^(car|car_repair)$"]["name"]';
-  const query = `[out:json][timeout:12];nwr(around:3000,${point.lat.toFixed(4)},${point.lon.toFixed(4)})${filter};out center 100;`;
+  const query = `[out:json][timeout:12];nwr(around:${nearbyRadiusM},${point.lat.toFixed(4)},${point.lon.toFixed(4)})${filter};out center 100;`;
   const res = await fetch("https://overpass.osm.ch/api/interpreter?" + new URLSearchParams({ data: query }), { signal });
   if (!res.ok) throw new Error("OSM");
   const data: { elements: Shop[]; remark?: string } = await res.json();
