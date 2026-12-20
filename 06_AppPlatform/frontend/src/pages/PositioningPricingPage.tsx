@@ -1223,6 +1223,7 @@ export function PositioningPricingPage() {
 
         {loading && !deck ? (
           <PageLoadingShell
+            preview={slidePreview}
             kicker="Deck"
             label="正在生成定位定价页面"
             detail="按国家、月份与动力实时聚合价格带与气泡定位数据。"
@@ -1231,10 +1232,9 @@ export function PositioningPricingPage() {
 
         {deck && page ? (
           <div className="market-scan-content" aria-busy={loading}>
-            {loading && <LoadingSurface mode="refresh" label="Updating · previous results shown" />}
-
             <div ref={slidePreview.shellRef} className="market-scan-slide-shell">
               <div className="market-scan-slide-scale-box" style={slidePreview.scaleBoxStyle}>
+                {loading && !exportingSlide && <LoadingSurface mode="refresh" label="Updating · previous results shown" />}
                 <div
                   ref={slideRef}
                   className="market-scan-slide-frame positioning-pricing-slide-frame"

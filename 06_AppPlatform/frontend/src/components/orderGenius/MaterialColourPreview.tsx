@@ -1,3 +1,4 @@
+import { LoadingSurface } from "../LoadingSurface";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { AssetCatalog, AssetGroup } from "../../types/materialAssets";
@@ -69,8 +70,8 @@ export function MaterialColourPreview({ material, kind, name, background, scope,
       onClick={event => { event.stopPropagation(); view(); }} style={{ background: interior?.background ?? background }}>
       {interior?.isMissing ? "▧" : null}</button>
     {open ? createPortal(<div className="mw-swatch-preview" style={position} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
-      {current?.group?.files.length ? <button type="button" aria-label={t("Open photo gallery", "打开图库")} onClick={view}>{image.url ? <img src={image.url} alt={name} /> : <span role={image.error ? "alert" : "status"}>{image.error || t("Loading…", "读取中…")}</span>}</button>
-        : <span role={current?.error ? "alert" : "status"}>{current?.error || (current ? t("No photos linked", "暂无关联图片") : t("Loading…", "读取中…"))}</span>}
+      {current?.group?.files.length ? <button type="button" aria-label={t("Open photo gallery", "打开图库")} onClick={view}>{image.url ? <img src={image.url} alt={name} /> : image.error ? <span role="alert">{image.error}</span> : <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} />}</button>
+        : current ? <span role={current.error ? "alert" : "status"}>{current.error || t("No photos linked", "暂无关联图片")}</span> : <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} />}
     </div>, document.body) : null}
     {gallery === key && current?.group ? <MaterialPhotoViewer group={current.group} scope={scope} t={t} onClose={() => setGallery(null)} /> : null}
   </>;

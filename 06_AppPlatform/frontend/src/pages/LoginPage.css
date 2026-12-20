@@ -63,6 +63,13 @@
 .login-divider { display: flex; align-items: center; gap: 15px; margin: 22px 0; color: #657172; }
 .login-divider::before, .login-divider::after { content: ""; height: 1px; flex: 1; background: #dfe5e5; }
 
+.login-panel .login-viewer {
+  display: block; width: fit-content; height: auto; margin: 20px auto 0; padding: 8px;
+  font-size: 15px; font-weight: 600; text-align: center; color: #086d5e; border: 0;
+}
+.login-viewer:hover { text-decoration: underline; text-underline-offset: 4px; }
+.login-viewer:focus-visible { outline: 3px solid #2278df; outline-offset: 2px; }
+
 @media (max-width: 790px) {
   .login-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(100px, 23svh, 215px) 1fr; }
   .login-hero { justify-content: center; padding: 0 7vw; background-position: 72% 48%; }

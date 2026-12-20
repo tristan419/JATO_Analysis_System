@@ -65,8 +65,8 @@ describe("opening film", () => {
   });
 
   it.each([
-    ["av01", ".av1"],
-    ["hvc1", ".hevc"],
+    ["av01.0.08M.08", ".1080.av1"],
+    ["hvc1.1.6.L120.B0", ".1080.hevc"],
     ["unsupported", ""],
   ])("fetches just one playable rendition for %s", async (codec, suffix) => {
     vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation(
@@ -77,6 +77,13 @@ describe("opening film", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch).toHaveBeenCalledWith(`/intro/apex${suffix}.mp4`, expect.anything());
+  });
+
+  it("does not delay returning accounts behind an intro download", () => {
+    localStorage.setItem("jato_auth_token", "saved-session");
+    startOpeningFilm();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(document.querySelector(".is-intro")).toBeNull();
   });
 
   it("allows skipping even before any bytes arrive", async () => {

@@ -31,18 +31,19 @@ export function LoadingSurface({
       </div>
     );
   }
+  const Container = mode === "inline" ? "span" : "div";
   const classes = ["loading-surface", `loading-surface-${mode}`, className]
     .filter(Boolean)
     .join(" ");
 
   return (
-    <div className={classes} role="status" aria-live="polite">
+    <Container className={classes} role="status" aria-live="polite">
       <span className="ojeur-mark" aria-hidden="true"><i /></span>
-      <div className="loading-surface-copy">
+      <Container className="loading-surface-copy">
         {kicker && <span className="loading-surface-kicker">{kicker}</span>}
         <strong className="loading-surface-label">{label}</strong>
         {detail && <span className="loading-surface-detail">{detail}</span>}
-      </div>
-    </div>
+      </Container>
+    </Container>
   );
 }

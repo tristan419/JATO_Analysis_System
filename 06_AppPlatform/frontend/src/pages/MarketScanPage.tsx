@@ -359,15 +359,6 @@ interface PanelProps {
   className?: string;
 }
 
-function MarketScanDeckSkeleton() {
-  return (
-    <PageLoadingShell
-      kicker="Deck"
-      label="Loading Market Scan…"
-      detail="后端会按国家、月份和燃料组合动态聚合 Parquet 数据。"
-    />
-  );
-}
 
 function formatVolume(value: number | null | undefined): string {
   return Number(value ?? 0).toLocaleString("en-US");
@@ -2852,7 +2843,7 @@ export function MarketScanPage({
       if (pageKey === "segment") return seg?.matrix != null;
       return dd?.monthTotalRanking != null;
     })();
-    if (!viewLoaded) return <MarketScanDeckSkeleton />;
+    if (!viewLoaded) return null;
     if (pageKey === "overview") {
       return (
         <OverviewSection
@@ -2977,7 +2968,7 @@ export function MarketScanPage({
             <div className="dashboard-hero-copy market-scan-hero-copy">
               <span className="page-kicker">Market Scan</span>
               <h1>{deck?.metadata.labels.pageTitle ?? "Market Scan Deck"}</h1>
-              <p>{narrative}</p>
+              <p className="market-scan-narrative" title={narrative}>{narrative}</p>
               <div className="market-scan-hero-ribbon">
                 <span className="market-scan-hero-chip">
                   国家 {deck?.metadata.selectedCountryLabel ?? "Sweden"}
@@ -3305,15 +3296,9 @@ export function MarketScanPage({
           ]}
         />
 
-        {loading && !deck ? <MarketScanDeckSkeleton /> : null}
-
-        {deck ? (
+        {deck || loading ? (
           <div className="market-scan-content" aria-busy={refreshingActiveView}>
-            {refreshingActiveView && (
-              <LoadingSurface mode="refresh" label={loadingPresentation === "view"
-                ? `Opening ${activeTab.label}…` : "Updating · previous results shown"} />
-            )}
-            <div className="market-scan-slide-shell-actions">
+            <div className="market-scan-slide-shell-actions" style={deck ? undefined : { visibility: "hidden" }}>
               <div className="market-scan-slide-shell-meta">
                 <span className={`market-scan-toolbar-chip slide-edit-shell-chip${slideEditMode ? " is-active" : ""}`}>
                   {slideEditMode ? "Edit Mode" : "Preview"}
@@ -3332,8 +3317,13 @@ export function MarketScanPage({
                 {slideEditMode ? "返回 Preview" : "一键 Edit"}
               </button>
             </div>
+            {!deck ? <PageLoadingShell preview={slidePreview} label="Loading Market Scan…" /> : <>
             <div ref={slidePreview.shellRef} className="market-scan-slide-shell">
               <div className="market-scan-slide-scale-box" style={slidePreview.scaleBoxStyle}>
+                {refreshingActiveView && !exportingSlide && (
+                  <LoadingSurface mode="refresh" label={loadingPresentation === "view"
+                    ? `Opening ${activeTab.label}…` : "Updating · previous results shown"} />
+                )}
                 <div
                   ref={slideRef}
                   className={`market-scan-slide-frame market-scan-slide-frame--${activePage}${exportingSlide ? " is-exporting" : ""}${slideEditMode && !exportingSlide ? " is-editing" : ""}`}
@@ -3443,6 +3433,7 @@ export function MarketScanPage({
                 seriesNames={selectedFuelTypes}
               />
             </DeckExportDrawer>
+            </>}
           </div>
         ) : null}
       </div>

@@ -21,7 +21,7 @@ export function startOpeningFilm(): void {
   let film: string;
   let audible: boolean;
   try {
-    if (sessionStorage.getItem(seenKey)) return;
+    if (sessionStorage.getItem(seenKey) || localStorage.getItem("jato_auth_token")) return;
     const last = localStorage.getItem("ojeur:intro:last");
     const choices = films.filter(name => name !== last);
     film = choices[Math.floor(Math.random() * choices.length)];
@@ -87,8 +87,8 @@ export function startOpeningFilm(): void {
   }, options);
 
   // One small, fully buffered clip avoids range-request stalls on long international routes.
-  const suffix = video.canPlayType('video/mp4; codecs="av01.0.05M.08, mp4a.40.2"') === "probably" ? ".av1"
-    : video.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0, mp4a.40.2"') === "probably" ? ".hevc" : "";
+  const suffix = video.canPlayType('video/mp4; codecs="av01.0.08M.08, mp4a.40.2"') === "probably" ? ".1080.av1"
+    : video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"') === "probably" ? ".1080.hevc" : "";
   void fetch(`/intro/${film}${suffix}.mp4`, options).then(async response => {
     if (!response.ok) return stop();
     const blob = await response.blob();

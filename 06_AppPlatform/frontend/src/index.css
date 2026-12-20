@@ -1209,6 +1209,14 @@ button, input, select, textarea {
   bottom: auto;
 }
 
+@media (min-width: 1025px) {
+  .dashboard-hero-actions:has(> .hero-meta-block-immersive) {
+    width: 300px;
+    flex-shrink: 0;
+  }
+  .dashboard-hero .hero-meta-block.hero-meta-block-immersive { min-height: 72px; }
+}
+
 .dashboard-hero .hero-meta-block {
   min-height: 68px;
   border-color: #d5dde7;
@@ -1320,8 +1328,8 @@ button, input, select, textarea {
 
 .dashboard-skeleton-line--hero {
   width: 84%;
-  height: 30px;
-  margin: 10px 0 8px;
+  height: .95em;
+  font-size: clamp(18px, 2vw, 26px);
 }
 
 .dashboard-skeleton-line--short {
@@ -1839,17 +1847,14 @@ button, input, select, textarea {
 }
 
 .hero-meta-loader {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--c-primary);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  /* The progress line is visual. Keep the status accessible without adding a fourth row. */
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
-.hero-meta-loader::before,
 .btn-liquid-loader {
   content: "";
   width: 12px;
@@ -4059,7 +4064,7 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   .grid-loading-rows, .bom-search-field .ojeur-mark,
   .loading-surface, .loading-route, .loading-refresh, .hero-meta-block-immersive.is-loading::after,
   .ojeur-mark::before, .ojeur-mark i, .ojeur-mark::after,
-  .btn-liquid.is-loading::after, .hero-meta-loader::before, .btn-liquid-loader {
+  .btn-liquid.is-loading::after, .btn-liquid-loader {
     animation: none;
   }
 }
@@ -5118,6 +5123,17 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   max-width: 78ch;
 }
 
+@media (min-width: 1025px) {
+  .market-scan-hero-copy .market-scan-narrative {
+    max-width: 100%;
+    min-height: 1lh;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+
 .market-scan-hero-ribbon {
   display: flex;
   flex-wrap: wrap;
@@ -6051,6 +6067,11 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   position: relative;
 }
 
+.deck-loading-canvas {
+  background: var(--c-surface);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
+}
+
 .market-scan-slide-shell-actions {
   display: flex;
   align-items: center;
@@ -6346,6 +6367,7 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   padding: 16px 18px;
 }
 
+
 .positioning-pricing-summary-head {
   width: 100%;
   display: flex;
@@ -6359,6 +6381,7 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 
 .positioning-pricing-summary-hero .market-scan-hero-copy p {
+  min-height: 2lh; /* Reserve the two-line price summary while filters load. */
   max-width: 88ch;
   margin-top: 4px;
 }
@@ -7957,8 +7980,6 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 
 .customer-insight-slide-frame {
   padding: 16px 18px;
-  min-height: min(860px, calc(100vh - 108px));
-  max-height: calc(100vh - 108px);
   background:
     radial-gradient(circle at top right, rgba(245, 158, 11, 0.12) 0%, rgba(245, 158, 11, 0) 28%),
     radial-gradient(circle at bottom left, rgba(15, 118, 110, 0.08) 0%, rgba(15, 118, 110, 0) 24%),

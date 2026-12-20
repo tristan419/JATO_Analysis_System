@@ -8616,7 +8616,7 @@ export function BomAdminPanel({
                       <strong>{editFob.countryCode} · Price & released colours / 价格与释放颜色</strong>
                       <span>No phases: use global default. With phases: each phase is independent; gaps have no quote. / 无阶段用全局；有阶段按阶段，空档无报价。</span>
                     </div>
-                    {fobPeriodsLoading ? <span>Loading…</span> : null}
+                    {fobPeriodsLoading ? <LoadingSurface mode="inline" label="Loading…" /> : null}
                   </div>
                   <div className="bom-fob-focus" aria-label="Editing scope">
                     <button type="button" className="btn btn-sm btn-ghost" aria-pressed={fobPeriodDraft?.scope === "default"}

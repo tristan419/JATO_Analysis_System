@@ -1,3 +1,4 @@
+import { LoadingSurface } from "../LoadingSurface";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { materialAssets, saveAssetBlob } from "../../api/materialAssets";
@@ -18,7 +19,7 @@ export function MaterialPhotoViewer({ group, scope, t, onClose }: Props) {
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
   return <ConfirmDialog title={group.name} description={`${group.modelName} · ${group.colourKey.replace(/^(code|name):/, "")} · ${index + 1}/${group.files.length}`} cancelLabel={t("Close", "关闭")} confirmLabel={t("Download photos", "下载图片")} loadingLabel={t("Downloading…", "下载中…")} submitting={busy} confirmDisabled={!file} error={error ? { title: t("Unable to load", "读取失败"), message: error } : null} onCancel={onClose} onConfirm={() => void download()}>
-    <div className="mw-photo-stage">{image.url ? <img src={image.url} decoding="async" alt={`${group.name} · ${file?.filename ?? ""}`} /> : <span role={image.error ? "alert" : "status"}>{image.error || (!file ? t("No photos", "暂无图片") : t("Loading…", "读取中…"))}</span>}</div>
+    <div className="mw-photo-stage">{image.url ? <img src={image.url} decoding="async" alt={`${group.name} · ${file?.filename ?? ""}`} /> : image.error || !file ? <span role={image.error ? "alert" : "status"}>{image.error || t("No photos", "暂无图片")}</span> : <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} />}</div>
     <div className="mw-toolbar"><button type="button" disabled={index === 0} onClick={() => setIndex(i => i - 1)}>←</button><span>{file?.filename}</span><button type="button" disabled={index >= group.files.length - 1} onClick={() => setIndex(i => i + 1)}>→</button></div>
   </ConfirmDialog>;
 }
