@@ -601,6 +601,49 @@ it("locates the closest explicitly public station, not the nearest restricted or
   expect(screen.queryByText(/定位最近公开站/)).toBeNull();
 });
 
+it("locates the nearest public 150 kW connector without adding sockets, using site totals or guessing missing power", async () => {
+  const elements = [
+    { "socket:type2:output": "80 kW", "socket:chademo:output": "80 kW", "charging_station:output": "500 kW" },
+    { "socket:type2_combo:output": "300 kW", access: "customers" },
+    { "socket:type2_combo:output": "350 kW", "access:conditional": "no @ (Su)" },
+    { "socket:type2_combo:output": "50 kW;150000 W" },
+    { "socket:type2_combo:output": "0.35 MW" },
+    { "socket:type2:output": "0 kW;250 kWh;150 A;unknown" },
+    { "charging_station:output": "600 kW", "socket:type2:output": "350" },
+    { "socket:type2_combo:output": "350 kW", motorcar: "no", bicycle: "yes" },
+    { "socket:type2_combo:output": "350 kW", motor_vehicle: "private" },
+    { "socket:type2_combo:output": "350 kW", motorcar: "customers" },
+    { "socket:type2_combo:output": "350 kW", "motorcar:conditional": "no @ (Su)" },
+    { "socket:type2_combo:output": "350 kW", access: "customers", motorcar: "yes" },
+    { "socket:type2_combo:output": "350 kW", access: "", motorcar: "yes" },
+  ].map((tags, id) => ({ type: "node", id, lat: 47.361 + id / 1000, lon: 7.307206,
+    tags: { name: "Charger " + id, amenity: "charging_station", access: "yes", "addr:full": "Route 1", ...tags } }));
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] })).mockResolvedValueOnce(Response.json({ elements }))
+    .mockResolvedValueOnce(Response.json({ elements: elements.slice(3) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("公开站中：单接口 ≥150 kW 2 条 · 功率未知 2 条");
+  expect(screen.queryByText("Charger 7")).toBeNull();
+  expect(screen.queryByText("Charger 8")).toBeNull();
+  expect(screen.getByText("Charger 9").closest("button")?.textContent).toContain("仅限顾客");
+  expect(screen.getByText("Charger 10").closest("button")?.textContent).toContain("待核实");
+  expect(screen.getByText("Charger 11").closest("button")?.textContent).toContain("仅限顾客");
+  expect(screen.getByText("Charger 12").closest("button")?.textContent).toContain("待核实");
+  expect(screen.getByText("Charger 0").closest("button")?.textContent).toContain("80 kW");
+  expect(screen.getByText("Charger 4").closest("button")?.textContent).toContain("350 kW");
+  fireEvent.click(screen.getByRole("button", { name: /定位最近 ≥150 kW 公开站/ }));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Charger 3");
+  expect(screen.getByLabelText("商家详情").textContent).toContain("单接口最高标注：150 kW");
+  fireEvent.click(screen.getByText("Charger 6"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("单接口最高标注：未知");
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText(/定位最近公开站（≥150 kW）/);
+  expect(screen.getAllByRole("button", { name: /定位最近/ })).toHaveLength(1);
+});
+
 it("loads chargers on demand, sorts by distance and keeps private pins separate", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
     .mockResolvedValueOnce(Response.json({ elements: [

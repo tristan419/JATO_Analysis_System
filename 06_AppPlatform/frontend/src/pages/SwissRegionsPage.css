@@ -74,7 +74,7 @@
 .swiss-popup .maplibregl-popup-content::first-line { font-weight: 700; }
 .swiss-controls, .swiss-legend { flex-wrap: wrap; }
 .swiss-controls select { width: 100%; padding: 8px; font: inherit; border: 1px solid var(--c-border-soft); }
-.swiss-controls .btn { flex: 1; letter-spacing: 0; padding-inline: 6px; font-size: 12px; }
+.swiss-controls .btn { flex: 1; letter-spacing: 0; text-transform: none; padding-inline: 6px; font-size: 12px; }
 .swiss-data { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; color: #577087; font-size: 12px; }
 .swiss-data strong { display: block; font-size: 22px; color: #20344b; }
 .swiss-legend i { width: 86px; height: 10px; background: linear-gradient(90deg, #deecff, #0649ac); }

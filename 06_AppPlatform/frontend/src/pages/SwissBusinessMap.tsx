@@ -13,11 +13,18 @@ function stationAccess({ access, accessConditional }: Business): keyof typeof ac
 function ChargingSummary({ stations, choose }: { stations: Business[]; choose: (place: Business) => void }): ReactElement {
   const counts = { yes: 0, customers: 0, unknown: 0 };
   for (const station of stations) counts[stationAccess(station)]++;
-  const nearest = stations.find(place => stationAccess(place) === "yes"); // nearby() sorts by distance.
+  const open = stations.filter(place => stationAccess(place) === "yes"); // nearby() sorts by distance.
+  const highPower = open.filter(place => place.maxSocketKw != null && place.maxSocketKw >= 150);
+  const unknown = open.filter(place => place.maxSocketKw == null).length;
+  const nearest = open[0], nearestHigh = highPower[0];
   return <div className="swiss-controls">
     <span className="swiss-legend">本次记录：标注公开 {counts.yes} · 仅限顾客 {counts.customers} · 待核实 {counts.unknown}</span>
+    {open.length > 0 && <span className="swiss-legend">公开站中：单接口 ≥150 kW {highPower.length} 条 · 功率未知 {unknown} 条</span>}
     {nearest?.distanceM != null && <button className="btn" type="button" onClick={() => choose(nearest)}>
-      定位最近公开站 · 直线约 {Math.round(nearest.distanceM)} 米
+      定位最近公开站{nearest === nearestHigh && "（≥150 kW）"} · 直线约 {Math.round(nearest.distanceM)} 米
+    </button>}
+    {nearestHigh?.distanceM != null && nearestHigh !== nearest && <button className="btn" type="button" onClick={() => choose(nearestHigh)}>
+      定位最近 ≥150 kW 公开站 · 直线约 {Math.round(nearestHigh.distanceM)} 米
     </button>}
   </div>;
 }
@@ -38,6 +45,7 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
     {place.brand && <p>公开标注品牌：{place.brand}</p>}
     {place.charging && <p>使用条件：{accessLabels[stationAccess(place)]} · {place.access || "未标注，请现场确认"}
       {place.accessConditional && " · " + place.accessConditional}</p>}
+    {place.charging && <p>单接口最高标注：{place.maxSocketKw == null ? "未知" : place.maxSocketKw + " kW"}</p>}
     <p>{place.address || "暂无公开地址 · " + coords}</p>
     {street && <p>附近街道：{street} <small>· swisstopo</small></p>}
     {place.phone && <a href={"tel:" + place.phone.replace(/[^0-9+]/g, "")}>{place.phone}</a>}
@@ -199,7 +207,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       <strong>{place.name}</strong>
       {distanceLabel && <span>{distanceLabel}</span>}
       {place.charging && place.distanceM != null && <span>距查询中心约 {Math.round(place.distanceM)} 米</span>}
-      {(place.service || place.brand) && <span>{[place.service, place.brand, place.charging && accessLabels[stationAccess(place)]].filter(Boolean).join(" · ")}</span>}
+      {(place.service || place.brand) && <span>{[place.service, place.brand, place.charging && accessLabels[stationAccess(place)],
+        place.maxSocketKw && place.maxSocketKw + " kW"].filter(Boolean).join(" · ")}</span>}
       <span>{place.address || "暂无公开地址"}</span>
     </button>;
   }
@@ -355,7 +364,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           </> : nearbyPlaces.map((place, index) => placeButton(place, index))}
         </div>
         <div className="swiss-legend">
-          <span>{charging ? "蓝色为充电站记录，按直线距离排序。公开标注不代表免费或实时可用，记录数不代表充电枪数。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>
+          <span>{charging ? "蓝色为充电站记录，按直线距离排序，非枪数。仅计带单位的接口功率标注，不代表实际充电功率、免费或实时可用。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
         </div>
       </>}

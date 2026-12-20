@@ -2,7 +2,7 @@ export type Point = { lat: number; lon: number };
 export type Business = Point & {
   name: string; address: string; phone?: string; website?: string; source?: string;
   brand?: string; service?: string; charging?: boolean; distanceM?: number; access?: string;
-  accessConditional?: string;
+  accessConditional?: string; maxSocketKw?: number;
 };
 
 // Public municipal listing, not a claim of O&J affiliation. Coordinates: swisstopo address 101169333.
@@ -21,6 +21,21 @@ export function distanceM({ lat, lon }: Point, y: number, x: number): number {
   return Math.hypot(y - lat, (x - lon) * Math.cos(lat * Math.PI / 180)) * 111320;
 }
 
+// OSM socket:*:output is per connector. Station totals and socket counts are not connector power.
+function maxSocketKw(tags: Record<string, string>): number | undefined {
+  let highest = 0;
+  for (const [key, value] of Object.entries(tags)) {
+    if (!/^socket:[^:]+:output$/.test(key)) continue;
+    for (const output of value.split(";")) {
+      const match = /^(\d+(?:\.\d+)?)\s*(W|kW|MW)$/.exec(output.trim());
+      if (!match) continue;
+      const kw = Number(match[1]) * (match[2] === "MW" ? 1000 : match[2] === "W" ? 0.001 : 1);
+      if (Number.isFinite(kw)) highest = Math.max(highest, kw);
+    }
+  }
+  return highest || undefined;
+}
+
 export async function nearby(point: Point, signal: AbortSignal, charging = false): Promise<Business[]> {
   const filter = charging ? '["amenity"="charging_station"]["access"!~"^(private|no)$"]' : '["shop"~"^(car|car_repair)$"]["name"]';
   const query = `[out:json][timeout:12];nwr(around:3000,${point.lat.toFixed(4)},${point.lon.toFixed(4)})${filter};out center 100;`;
@@ -32,14 +47,20 @@ export async function nearby(point: Point, signal: AbortSignal, charging = false
     const { lat, lon } = shop.center ?? shop;
     const t = shop.tags;
     if (!t || lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
-    if (charging && (t.amenity !== "charging_station" || t.access === "private" || t.access === "no")) return [];
+    const vehicle = t.motorcar || t.motor_vehicle || t.vehicle;
+    // Vehicle compatibility alone cannot establish public access or lift a customer restriction.
+    const access = charging && vehicle && vehicle !== "yes" ? vehicle : t.access;
+    if (charging && (t.amenity !== "charging_station" || t.access === "private" || t.access === "no"
+      || access === "no" || access === "private")) return [];
     const name = t.name || (charging && (t.operator || t.brand || "未命名充电站"));
     if (!name) return [];
     const street = [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ");
     const city = [t["addr:postcode"], t["addr:city"]].filter(Boolean).join(" ");
     const website = t.website || t["contact:website"];
     return [{ lat, lon, name, address: t["addr:full"] || [street, city].filter(Boolean).join(", "),
-      charging, distanceM: distanceM(point, lat, lon), access: t.access, accessConditional: t["access:conditional"],
+      charging, distanceM: distanceM(point, lat, lon), access,
+      accessConditional: t["motorcar:conditional"] || t["motor_vehicle:conditional"] || t["vehicle:conditional"] || t["access:conditional"],
+      maxSocketKw: charging ? maxSocketKw(t) : undefined,
       brand: t.brand, service: charging ? "充电站" : t.shop === "car" ? "汽车销售" : t.shop === "car_repair" ? "汽车维修" : undefined,
       phone: t.phone || t["contact:phone"], website: /^https?:\/\//i.test(website) ? website : undefined,
       source: `https://www.openstreetmap.org/${shop.type}/${shop.id}` }];
