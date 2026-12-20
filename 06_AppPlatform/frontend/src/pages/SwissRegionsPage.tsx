@@ -37,6 +37,23 @@ function countsFor(month: Month, vehicle: Vehicle): Counts {
   return counts;
 }
 
+function incompleteTotal(month: Month, code: string): boolean {
+  return month.cars?.[code] == null || month.lcv?.[code] == null;
+}
+
+function compareLastYear(months: Dataset["months"], period: string, vehicle: Vehicle, code: string): string {
+  const [year, month] = period.split("-");
+  const baseline = `${Number(year) - 1}-${month}`;
+  const current = months[period], previous = months[baseline] ?? {};
+  const now = countsFor(current, vehicle)[code], then = countsFor(previous, vehicle)[code];
+  if (now == null || then == null || (vehicle === "all" && (incompleteTotal(current, code) || incompleteTotal(previous, code)))) {
+    return "同比：当月或去年同期数据不完整";
+  }
+  const delta = now - then, sign = delta > 0 ? "+" : "";
+  const rate = then > 0 ? `同比 ${sign}${(100 * delta / then).toFixed(1)}%` : "去年为零，不计算增幅";
+  return `${baseline}：${format(then)} 辆 · ${sign}${format(delta)} 辆 · ${rate}`;
+}
+
 function yearToDateMix(months: Dataset["months"], period: string, code: string): string {
   const [year, end] = period.split("-");
   let cars = 0, electric = 0;
@@ -142,7 +159,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
   const mapped = ranking.filter(item => item.count != null);
   const mappedTotal = mapped.reduce((sum, { count }) => sum + count, 0);
-  const partial = vehicle === "all" && mapped.some(({ code }) => current.cars?.[code] == null || current.lcv?.[code] == null);
+  const partial = vehicle === "all" && mapped.some(({ code }) => incompleteTotal(current, code));
   const { dealers, invalid } = useMemo(() => {
     const lines = locations.split(/\r?\n/).filter(line => line.trim());
     const dealers = lines.flatMap(line => {
@@ -218,6 +235,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           </section>}
           <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
           <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
+          {selected && period && <div className="swiss-legend">{compareLastYear(data.months, period, vehicle, selected)}</div>}
           {vehicle === "bev" && selectedCount != null && selectedCars != null && selectedCars > 0 &&
             <div className="swiss-legend">
               <span>本州乘用车中 BEV 占 {(100 * selectedCount / selectedCars).toFixed(1)}%（{format(selectedCount)} / {format(selectedCars)}）</span>
