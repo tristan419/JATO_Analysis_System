@@ -419,6 +419,59 @@ it("opens businesses by default and keeps addresses usable without WebGL or mont
   expect(fetch.mock.calls[0][0]).not.toContain("Local");
 });
 
+it("shows canton BEV demand on request without losing the shop, filter or selected report month", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { cars: { JU: 100 }, bev: { JU: 20 } },
+    "2025-02": { cars: { JU: 80 }, bev: { JU: 10 } },
+    "2026-01": { cars: { JU: 80 }, bev: { JU: 0 } },
+    "2026-02": { cars: { JU: 100, ZH: 40 }, bev: { JU: 30 } },
+  } });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 1, lat: 47.36, lon: 7.31,
+    tags: { name: "Garage A", brand: "Toyota", shop: "car", "addr:full": "Test 1" },
+  }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  fireEvent.click(screen.getByText("Garage A"));
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("本州 BEV 需求"));
+  const demand = await screen.findByText(/Jura · 2026-02 · BEV 上牌 30 辆/);
+  const card = screen.getByLabelText("商家详情");
+  expect(card.contains(demand)).toBe(true);
+  expect(card.textContent).toContain("本州乘用车中 BEV 占 30.0%");
+  expect(card.textContent).toContain("同比 +200.0%");
+  expect(card.textContent).toContain("1–2 月累计：30 辆");
+  expect(card.textContent).toContain("非门店销量");
+  expect(screen.getByDisplayValue("Toyota (1)")).toBe(filter);
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Zürich site,47.3769,8.5417" } });
+  fireEvent.click(screen.getByText("Zürich site"));
+  expect(screen.getByText(/Zürich · 2026-02 · BEV 上牌无记录/)).toBeTruthy();
+  expect(screen.queryByText(/同比 \+200.0%/)).toBeNull();
+  fireEvent.click(screen.getByText("Garage A"));
+  fireEvent.click(screen.getByText("查看 Jura 州上牌"));
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  fireEvent.click(screen.getByText("商家地图"));
+  expect(screen.getByText(/Jura · 2026-01 · BEV 上牌 0 辆/)).toBeTruthy();
+  expect(screen.getByLabelText("商家详情").textContent).toContain("本州乘用车中 BEV 占 0.0%");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the shop usable when the canton report fails and retries on reopening", async () => {
+  request.mockRejectedValueOnce(new Error("Report unavailable")).mockResolvedValueOnce({ months: {} });
+  render(<SwissRegionsPage />);
+  const toggle = await screen.findByText("本州 BEV 需求");
+  fireEvent.click(toggle);
+  expect(await screen.findByText(/Report unavailable/)).toBeTruthy();
+  expect(screen.getByText("导航 ↗")).toBeTruthy();
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(await screen.findByText(/尚未发布瑞士分州月报/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
 it("filters sales by mapped brands without counting workshops, repeated tags or local pins as sales", async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
     { name: "Multi", shop: "car", brand: "Toyota; Škoda; TOYOTA", "addr:full": "Test 1" },

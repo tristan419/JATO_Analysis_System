@@ -44,6 +44,14 @@
 .swiss-detail div a, .swiss-detail div button { padding: 5px 9px; background: white; font-size: 13px; border-radius: 18px; border: 1px solid #cee0fc; }
 .swiss-detail div button { color: #135cbf; cursor: pointer; }
 .swiss-detail div button:hover { background: #eaf2ff; }
+.swiss-detail div button[aria-expanded=true] { color: white; background: #1961bb; }
+.swiss-places:has(.swiss-demand) { gap: 9px; }
+.swiss-detail .swiss-demand {
+  order: 1; flex-basis: 100%; display: grid; gap: 3px; border-top: 1px solid #cee0fc;
+  padding-top: 8px; color: #445f79; font-size: 12px; line-height: 1.5;
+}
+.swiss-demand strong { color: #20344b; font-size: 13px; }
+.swiss-demand div { display: block; margin: 0; }
 .swiss-reach div button { flex: 1; }
 .swiss-reach div button[aria-pressed=true] { color: white; background: #1961bb; }
 .swiss-reach p strong { font-size: 18px; }

@@ -172,16 +172,18 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [selected, setSelected] = useState<string>("");
   const [locations, setLocations] = useState<string>("");
   const [registrations, setRegistrations] = useState(false);
+  const [showDemand, setShowDemand] = useState(false);
+  const needsReport = registrations || showDemand;
 
   useEffect(() => {
-    if (!registrations || data) return;
+    if (!needsReport || data) return;
     setError("");
     const controller = new AbortController();
     request<Dataset>("/market-scan/swiss-regions", { signal: controller.signal }).then(setData).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "无法读取月报");
     });
     return () => controller.abort();
-  }, [registrations, data]);
+  }, [needsReport, data]);
 
   const periods = Object.keys(data?.months ?? {}).sort().reverse();
   const period = month || periods[0];
@@ -241,10 +243,29 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         validPins={!invalid && !unmatched}
         cantonLink={({ lon, lat }) => {
           const code = cantonAt([lon, lat]);
-          return code ? <button type="button" onClick={() => {
-            setSelected(code);
-            setRegistrations(true);
-          }}>查看 {names[code]} 州上牌</button> : null;
+          if (!code) return null;
+          const bev = current.bev?.[code];
+          return <>
+            <button type="button" onClick={() => {
+              setSelected(code);
+              setRegistrations(true);
+            }}>查看 {names[code]} 州上牌</button>
+            <button type="button" aria-expanded={showDemand} onClick={() => setShowDemand(!showDemand)}>本州 BEV 需求</button>
+            {showDemand && <section className="swiss-demand" aria-label="所在州 BEV 需求" aria-live="polite">
+              {error ? <span role="alert">{error} · 收起后重新展开可重试。</span>
+                : !data ? "正在读取分州月报…"
+                : !period ? "尚未发布瑞士分州月报。"
+                : <>
+                  <strong>{names[code]} · {period} · BEV 上牌{bev == null ? "无记录" : ` ${format(bev)} 辆`}</strong>
+                  {bev != null && <>
+                    <span>{compareLastYear(data.months, period, "bev", code)}</span>
+                    {bevMix(data.months, period, code)}
+                    {offerYtd && <span>{compareLastYear(data.months, period, "bev", code, true)}</span>}
+                  </>}
+                  <small>JATO 分州月报 · 全州 BEV 乘用车，非门店销量</small>
+                </>}
+            </section>}
+          </>;
         }}>
         {error ? <p role="alert">{error}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
           <div className="swiss-controls">
