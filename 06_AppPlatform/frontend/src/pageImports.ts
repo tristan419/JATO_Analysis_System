@@ -17,7 +17,10 @@ export const pageImports: Record<string, LoadPage> = {
   "market/ranking/brand": () => import("./pages/MarketBrandRankingPage").then(m => ({ default: m.MarketBrandRankingPage })),
   "market/ranking/model": () => import("./pages/MarketModelRankingPage").then(m => ({ default: m.MarketModelRankingPage })),
   "market/powertrain": () => import("./pages/MarketPowertrainPage").then(m => ({ default: m.MarketPowertrainPage })),
-  "market/msrp-monitor": () => import("./pages/MsrpMonitorPage").then(m => ({ default: m.MsrpMonitorPage })),
+  "market/msrp-monitor": async () => {
+    const [page] = await Promise.all([import("./pages/MsrpMonitorPage"), import("./pages/MsrpMonitorPage.css")]);
+    return { default: page.MsrpMonitorPage };
+  },
   "market/transfer": loadAdvancedAnalysisPage,
   "market/advanced-analysis": loadAdvancedAnalysisPage,
   "product/current-msrp": () => import("./pages/MsrpPage").then(m => ({ default: m.MsrpPage })),

@@ -20,7 +20,7 @@ import {
 } from "../dashboardFilters";
 import type { FilterKey } from "../dashboardFilters";
 import type { OverviewResponse, TimeSeriesPoint, GroupedTimeSeriesItem, ModelVersionItem, PositioningMapItem, PositioningPeerCorridor, OthersDetailItem, DataFreshnessItem } from "../types";
-import { LazyPlotlyChart as PlotlyChart } from "../components/LazyPlotlyChart";
+import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { TimeAxis, type TimeRange } from "../components/TimeAxis";
 import { DEFAULT_EXPORT, applyExportToLayout, getExportPalette, applyDataLabelsToTraces, applySeriesColors, buildExportLabelModeOptions, withExportLabels, type ExportLabelOverlapStrategy, type ExportSettings } from "../components/ExportPanelHelpers";
 import { buildBubbleSizing } from "../utils/bubbleSizing";
@@ -729,6 +729,13 @@ export function DashboardPage() {
     { key: "chart", label: "图表", caption: "切换与分组" },
     { key: "layout", label: "版式", caption: "图表高度" },
   ];
+
+  // Download the first chart alongside filters. Keep rendering and queries gated on real data.
+  useEffect(() => {
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (network?.saveData || network?.effectiveType?.endsWith("2g")) return;
+    void preloadPlotlyChartRuntime().catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     if (chartRuntimeReady || !filtersReady || loading || columns.length === 0) return;
