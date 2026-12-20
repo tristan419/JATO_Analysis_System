@@ -1,4 +1,6 @@
 import { startOpeningFilm } from "./utils/openingFilm";
+import { warmPage } from "./pageImports";
+import { isCandidatePreviewOrigin } from "./utils/candidateRuntime";
 
 type RouteProbeWindow = Window & typeof globalThis & {
   __JATO_ROUTE_PROBE_IN_FLIGHT__?: boolean;
@@ -42,7 +44,12 @@ async function waitForInitialRouteProbe(): Promise<void> {
 async function bootApp(): Promise<void> {
   const routeReady = waitForInitialRouteProbe();
   void routeReady.then(() => {
-    if (!(window as RouteProbeWindow).__JATO_ROUTE_REDIRECTING__) startOpeningFilm();
+    if ((window as RouteProbeWindow).__JATO_ROUTE_REDIRECTING__) return;
+    startOpeningFilm();
+    const params = new URLSearchParams(location.search);
+    if (["token", "code", "state"].some(key => params.has(key))) return;
+    const needsLogin = isCandidatePreviewOrigin(location) && !localStorage.getItem("jato_auth_token");
+    warmPage(needsLogin ? "/login" : location.pathname);
   });
 
   const cssPromise = import("./index.css");

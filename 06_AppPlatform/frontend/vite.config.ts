@@ -33,16 +33,33 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: assetBaseUrl,
-    plugins: [react()],
-    build: {
-      modulePreload: {
-        resolveDependencies(_url, deps, context) {
-          if (context.hostType === "html") {
-            return deps.filter((dep) => !dep.includes("react-vendor"));
+    plugins: [react(), {
+      name: "preload-workspace-shell",
+      apply: "build",
+      transformIndexHtml(_html, { chunk, bundle }) {
+        if (!chunk || !bundle) return [];
+        // main.tsx always requests these together. Stop at the app shell, not the page imports.
+        const scripts = new Set<string>();
+        for (const file of chunk.dynamicImports) {
+          const entry = bundle[file];
+          if (entry?.type !== "chunk" || entry.name !== "App") continue;
+          scripts.add(file);
+          for (const dep of entry.imports) {
+            if (dep !== chunk.fileName && !chunk.imports.includes(dep)) scripts.add(dep);
           }
-          return deps;
-        },
+        }
+        const tags = [...scripts].map(file => ({
+          tag: "link", attrs: { rel: "modulepreload", crossorigin: "", href: assetBaseUrl + file },
+        }));
+        const stylesheet = Object.values(bundle).find(asset =>
+          asset.type === "asset" && asset.names.includes("index.css"),
+        );
+        return stylesheet ? [...tags, {
+          tag: "link", attrs: { rel: "preload", as: "style", crossorigin: "", href: assetBaseUrl + stylesheet.fileName },
+        }] : tags;
       },
+    }],
+    build: {
       rollupOptions: {
         output: {
           manualChunks(id) {

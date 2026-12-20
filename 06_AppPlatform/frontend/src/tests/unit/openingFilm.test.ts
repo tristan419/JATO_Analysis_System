@@ -7,11 +7,6 @@ describe("opening film", () => {
     vi.useFakeTimers();
     vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
     vi.stubGlobal("performance", { getEntriesByType: () => [] });
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("movie")));
-    vi.stubGlobal("URL", class extends URL {
-      static createObjectURL = vi.fn(() => "blob:clip");
-      static revokeObjectURL = vi.fn();
-    });
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
@@ -34,7 +29,7 @@ describe("opening film", () => {
     history.replaceState(null, "", "/");
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     startOpeningFilm();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(document.querySelector("video")).toBeNull();
   });
 
   it("plays through route transfer and fast app mount, then releases the clip once", async () => {
@@ -43,12 +38,12 @@ describe("opening film", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     startOpeningFilm();
     const root = document.getElementById("root")!;
-    root.innerHTML = "<main></main>";
+    root.innerHTML = '<main class="login-page"><input /></main>';
     await vi.advanceTimersByTimeAsync(1);
-    expect(fetch).toHaveBeenCalledWith("/intro/afterhours.mp4", expect.anything());
+    expect(document.querySelector("video")?.getAttribute("src")).toBe("/intro/afterhours.mp4");
     const video = document.querySelector("video")!;
     expect(video.muted).toBe(true);
-    expect(root.inert).toBe(true);
+    expect(root.hasAttribute("inert")).toBe(false);
     expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
     video.dispatchEvent(new Event("playing"));
     document.querySelector<HTMLButtonElement>(".opening-sound")!.click();
@@ -57,11 +52,11 @@ describe("opening film", () => {
     vi.advanceTimersByTime(4500);
     expect(video.isConnected).toBe(true);
     video.dispatchEvent(new Event("ended"));
-    expect(root.inert).toBe(false);
+    expect(root.hasAttribute("inert")).toBe(false);
     expect(video.isConnected).toBe(false);
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:clip");
+    expect(video.hasAttribute("src")).toBe(false);
     startOpeningFilm();
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("video")).toBeNull();
   });
 
   it.each([
@@ -75,14 +70,14 @@ describe("opening film", () => {
     vi.spyOn(Math, "random").mockReturnValue(0);
     startOpeningFilm();
     await vi.advanceTimersByTimeAsync(1);
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(fetch).toHaveBeenCalledWith(`/intro/apex${suffix}.mp4`, expect.anything());
+    expect(document.querySelectorAll("video")).toHaveLength(1);
+    expect(document.querySelector("video")?.getAttribute("src")).toBe(`/intro/apex${suffix}.mp4`);
   });
 
   it("does not delay returning accounts behind an intro download", () => {
     localStorage.setItem("jato_auth_token", "saved-session");
     startOpeningFilm();
-    expect(fetch).not.toHaveBeenCalled();
+    expect(document.querySelector("video")).toBeNull();
     expect(document.querySelector(".is-intro")).toBeNull();
   });
 
@@ -90,20 +85,31 @@ describe("opening film", () => {
     startOpeningFilm();
     document.querySelector<HTMLButtonElement>(".opening-skip")!.click();
     await vi.advanceTimersByTimeAsync(1);
-    expect(document.getElementById("root")!.inert).toBe(false);
-    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    expect(document.getElementById("root")!.hasAttribute("inert")).toBe(false);
+    expect(document.querySelector("video")).toBeNull();
     expect(sessionStorage.getItem("ojeur:intro:seen")).toBe("1");
   });
 
   it("does not lock the site or mark the film seen on slow delivery or failure", async () => {
-    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
     startOpeningFilm();
+    document.querySelector("video")!.dispatchEvent(new Event("error"));
     await vi.advanceTimersByTimeAsync(1);
-    expect(document.getElementById("root")!.inert).toBe(false);
-    vi.mocked(fetch).mockReturnValueOnce(new Promise(() => {}));
+    expect(document.getElementById("root")!.hasAttribute("inert")).toBe(false);
+    expect(document.querySelector("video")).toBeNull();
     startOpeningFilm();
-    vi.advanceTimersByTime(6000);
-    expect(document.getElementById("root")!.inert).toBe(false);
+    vi.advanceTimersByTime(12000);
+    expect(document.querySelector("video")).toBeNull();
+    expect(document.getElementById("root")!.hasAttribute("inert")).toBe(false);
+    expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
+  });
+
+  it("stops a pending clip immediately when the workspace opens", async () => {
+    startOpeningFilm();
+    const root = document.getElementById("root")!;
+    root.innerHTML = '<div class="app-root"></div>';
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.querySelector("video")).toBeNull();
+    expect(root.hasAttribute("inert")).toBe(false);
     expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
   });
 

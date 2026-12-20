@@ -27,20 +27,40 @@
         grid-template-columns: minmax(0, 1fr); place-items: center; background: #020806; color: #c8d5da;
         font: 500 13px/20px "Helvetica Neue", Helvetica, Arial, sans-serif;
       }
-      .bootstrap-loading.is-intro { display: grid; z-index: 10000; }
       #root:empty + .bootstrap-loading,
-      #root:has(> .workspace-access-pending) + .bootstrap-loading { display: grid; }
+      #root:has(> .workspace-access-pending) + .bootstrap-loading,
+      #root:has(> .loading-route) + .bootstrap-loading { display: grid; z-index: 10000; }
       #root:empty + .bootstrap-loading .access-label,
       #root:not(:empty) + .bootstrap-loading .boot-label { display: none; }
       .opening-frame {
         position: relative; width: min(100vw, 177.78dvh); aspect-ratio: 16 / 9;
-        background: center / min(100%, 980px) auto no-repeat url("/intro/signature.webp");
         animation: ojeur-reveal 140ms ease-out;
+      }
+      .opening-brand {
+        position: absolute; left: 50%; top: 50%; width: min(100%, 980px); aspect-ratio: 16 / 9;
+        transform: translate(-50%, -50%); background: center / contain no-repeat url("/intro/signature.webp");
+      }
+      /* The two light trails converge on the E, even before the artwork has arrived. */
+      .opening-brand::before, .opening-brand::after {
+        content: ""; position: absolute; width: 9.1%; height: 3.5%; left: 45.7%; top: 35.6%;
+        background: #00e493; box-shadow: 0 0 24px #00e49380;
+        animation: ojeur-ignition 2.1s cubic-bezier(.22,.74,.22,1) infinite;
+      }
+      .opening-brand::after {
+        background: #1679ff; box-shadow: 0 0 24px #1679ff88; left: 43.8%; top: 46.6%;
+        --travel: 340%;
+      }
+      @keyframes ojeur-ignition {
+        0% { opacity: 0; transform: translateX(var(--travel, -340%)) skewX(-31deg) scale(2.6,.08); }
+        12% { opacity: .92; }
+        36% { opacity: 1; transform: translateX(0) skewX(-31deg); }
+        64%, 100% { opacity: 0; transform: translateX(0) skewX(-31deg); }
       }
       @media (orientation: portrait) { .opening-frame { width: 145vw; } }
       .opening-frame video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
       .opening-frame.is-playing video { opacity: 1; transition: opacity 140ms ease-out; }
-      .opening-frame.is-playing .opening-status { visibility: hidden; }
+      .opening-frame.is-playing :is(.opening-status,.opening-brand) { visibility: hidden; }
+      .opening-frame.is-playing .opening-brand::before, .opening-frame.is-playing .opening-brand::after { animation: none; }
       .opening-status { position: absolute; top: calc(50% + min(29%, 160px)); width: 100%; text-align: center; }
       .opening-status .ojeur-beam { margin: 0 auto 10px; width: min(32vw, 250px); background: #162623; }
       .opening-sound, .opening-skip {
@@ -54,6 +74,7 @@
       .bootstrap-loading.is-intro .boot-label { display: inline; }
       @media (prefers-reduced-motion: reduce) {
         .opening-frame, .ojeur-beam::before { animation: none; }
+        .opening-brand::before, .opening-brand::after { display: none; }
       }
     </style>
   </head>
@@ -61,6 +82,7 @@
     <div id="root"></div>
     <div class="bootstrap-loading" role="status" aria-live="polite">
       <div class="opening-frame" aria-label="OJEUR">
+        <div class="opening-brand" aria-hidden="true"></div>
         <div class="opening-status">
           <div class="ojeur-beam" aria-hidden="true"></div>
           <span class="boot-label">Opening workspace…</span><span class="access-label">Checking access…</span>

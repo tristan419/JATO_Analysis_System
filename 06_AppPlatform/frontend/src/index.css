@@ -4519,6 +4519,11 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   padding: 0;
 }
 
+/* Reserve the slider and its labels while the time range is loading. */
+.dashboard-time-axis-card .dashboard-deck-hero-surface {
+  min-height: 109px;
+}
+
 .dashboard-deck-card--compact-hero {
   gap: 8px;
 }

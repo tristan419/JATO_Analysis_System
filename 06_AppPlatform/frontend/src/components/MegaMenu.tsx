@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link, useLocation } from "react-router-dom";
 
 import { useAuth } from "../contexts/AuthContext";
+import { warmPage } from "../pageImports";
 import {
   filterMenuByRole,
   getActiveMegaMenuId,
@@ -57,8 +58,18 @@ function MegaMenuPanel({
 function MegaMenuPanelLink({ sub, onClick }: { sub: MegaMenuSubItem; onClick: () => void }) {
   const location = useLocation();
   const active = isSubItemActive(sub.to, location);
+  const timer = useRef<number | undefined>(undefined);
+  const cancel = useCallback(() => window.clearTimeout(timer.current), []);
+  useEffect(() => cancel, [cancel]);
+  function anticipate(): void {
+    cancel();
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (active || network?.saveData || network?.effectiveType?.endsWith("2g")) return;
+    timer.current = window.setTimeout(() => warmPage(sub.to.split("?")[0]), 140);
+  }
   return (
-    <Link to={sub.to} className={`mega-menu-panel-link${active ? " active" : ""}`} role="menuitem" onClick={onClick}>
+    <Link to={sub.to} className={`mega-menu-panel-link${active ? " active" : ""}`} role="menuitem" onClick={onClick}
+      onMouseEnter={anticipate} onMouseLeave={cancel} onFocus={anticipate} onBlur={cancel}>
       <span className="mega-menu-panel-link-label">{sub.label}</span>
       <span className="mega-menu-panel-link-sublabel">{sub.sublabel}</span>
     </Link>
