@@ -41,29 +41,38 @@ function incompleteTotal(month: Month, code: string): boolean {
   return month.cars?.[code] == null || month.lcv?.[code] == null;
 }
 
-function compareLastYear(months: Dataset["months"], period: string, vehicle: Vehicle, code: string): string {
+function registrationTotal(months: Dataset["months"], period: string, vehicle: Vehicle, code: string, ytd: boolean): number | undefined {
+  const [year, end] = period.split("-");
+  const last = Number(end);
+  let total = 0;
+  for (let i = ytd ? 1 : last; i <= last; i++) {
+    const month = months[`${year}-${String(i).padStart(2, "0")}`];
+    if (!month || (vehicle === "all" && incompleteTotal(month, code))) return undefined;
+    const count = countsFor(month, vehicle)[code];
+    if (count == null) return undefined;
+    total += count;
+  }
+  return total;
+}
+
+function compareLastYear(months: Dataset["months"], period: string, vehicle: Vehicle, code: string, ytd = false): string {
   const [year, month] = period.split("-");
   const baseline = `${Number(year) - 1}-${month}`;
-  const current = months[period], previous = months[baseline] ?? {};
-  const now = countsFor(current, vehicle)[code], then = countsFor(previous, vehicle)[code];
-  if (now == null || then == null || (vehicle === "all" && (incompleteTotal(current, code) || incompleteTotal(previous, code)))) {
-    return "同比：当月或去年同期数据不完整";
-  }
+  const now = registrationTotal(months, period, vehicle, code, ytd);
+  const then = registrationTotal(months, baseline, vehicle, code, ytd);
+  const label = `1–${Number(month)} 月累计：`;
+  if (now == null) return ytd ? label + "缺月，暂不计算" : "同比：当月或去年同期数据不完整";
+  const prefix = ytd ? `${label}${format(now)} 辆 · 去年同期` : baseline;
+  if (then == null) return ytd ? prefix + "数据不完整" : "同比：当月或去年同期数据不完整";
   const delta = now - then, sign = delta > 0 ? "+" : "";
   const rate = then > 0 ? `同比 ${sign}${(100 * delta / then).toFixed(1)}%` : "去年为零，不计算增幅";
-  return `${baseline}：${format(then)} 辆 · ${sign}${format(delta)} 辆 · ${rate}`;
+  return `${prefix}：${format(then)} 辆 · ${sign}${format(delta)} 辆 · ${rate}`;
 }
 
 function yearToDateMix(months: Dataset["months"], period: string, code: string): string {
-  const [year, end] = period.split("-");
-  let cars = 0, electric = 0;
-  for (let i = 1; i <= Number(end); i++) {
-    const month = months[`${year}-${String(i).padStart(2, "0")}`];
-    const total = month?.cars?.[code], bev = month?.bev?.[code];
-    if (total == null || bev == null) return "缺月，暂不计算";
-    cars += total;
-    electric += bev;
-  }
+  const cars = registrationTotal(months, period, "cars", code, true);
+  const electric = registrationTotal(months, period, "bev", code, true);
+  if (cars == null || electric == null) return "缺月，暂不计算";
   return cars > 0 ? `${(100 * electric / cars).toFixed(1)}%（${format(electric)} / ${format(cars)}）` : "—";
 }
 
@@ -236,7 +245,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           </section>}
           <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
           <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
-          {selected && period && <div className="swiss-legend">{compareLastYear(data.months, period, vehicle, selected)}</div>}
+          {selected && period && <div className="swiss-legend">
+            <span>{compareLastYear(data.months, period, vehicle, selected)}</span>
+            {!period.endsWith("-01") && <span>{compareLastYear(data.months, period, vehicle, selected, true)}</span>}
+          </div>}
           {vehicle === "bev" && selectedCount != null && selectedCars != null && selectedCars > 0 &&
             <div className="swiss-legend">
               <span>本州乘用车中 BEV 占 {(100 * selectedCount / selectedCars).toFixed(1)}%（{format(selectedCount)} / {format(selectedCars)}）</span>

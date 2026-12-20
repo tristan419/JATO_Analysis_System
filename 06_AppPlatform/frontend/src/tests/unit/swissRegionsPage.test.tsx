@@ -248,6 +248,36 @@ it("compares the selected canton with the same month last year only for complete
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("compares matched year-to-date windows by canton without counting BEV twice or filling gaps", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-04": { cars: { JU: 50 } },
+    "2026-02": { cars: { JU: 30, BE: 9 }, bev: { JU: 10 }, lcv: { JU: 0, BE: 1 } },
+    "2026-01": { cars: { JU: 10, BE: 1 }, bev: { JU: 0 }, lcv: { JU: 5 } },
+    "2025-12": { cars: { JU: 500 } },
+    "2025-02": { cars: { JU: 20, BE: 6 }, bev: { JU: 0 }, lcv: { JU: 8 } },
+    "2025-01": { cars: { JU: 12 }, bev: { JU: 0 }, lcv: { JU: 2 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  await screen.findByText("1–4 月累计：缺月，暂不计算");
+  const month = screen.getByLabelText("上牌月份");
+  fireEvent.change(month, { target: { value: "2026-02" } });
+  expect(screen.getByText("1–2 月累计：40 辆 · 去年同期：32 辆 · +8 辆 · 同比 +25.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText("1–2 月累计：10 辆 · 去年同期：0 辆 · +10 辆 · 去年为零，不计算增幅")).toBeTruthy();
+  fireEvent.click(screen.getByText("轻型商用车"));
+  expect(screen.getByText("1–2 月累计：5 辆 · 去年同期：10 辆 · -5 辆 · 同比 -50.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("全部车辆"));
+  expect(screen.getByText("1–2 月累计：45 辆 · 去年同期：42 辆 · +3 辆 · 同比 +7.1%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Bern · 10"));
+  expect(screen.getByText("1–2 月累计：缺月，暂不计算")).toBeTruthy();
+  fireEvent.click(screen.getByText("乘用车"));
+  expect(screen.getByText("1–2 月累计：10 辆 · 去年同期数据不完整")).toBeTruthy();
+  fireEvent.change(month, { target: { value: "2026-01" } });
+  expect(screen.queryByText(/月累计：/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("requires CH or administrator access on navigation and direct entry", () => {
   user.secondaryCountries = [];
   render(<SwissRegionsPage />);
