@@ -1,4 +1,4 @@
-import { Navigate } from "react-router-dom";
+import { Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import type { ReactNode } from "react";
 import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
@@ -6,6 +6,7 @@ import { isKnownAppRoute, isRouteAllowedForRole } from "../utils/pageNavigation"
 
 export function RequireRole({ children }: { children: ReactNode }) {
   const { user, token, profileLoaded } = useAuth();
+  const { pathname, search } = useLocation();
 
   if (!profileLoaded) {
     // Keep the same animated mark mounted across the static HTML → React handoff.
@@ -13,7 +14,7 @@ export function RequireRole({ children }: { children: ReactNode }) {
   }
 
   if (isCandidatePreviewOrigin(window.location) && !token) {
-    const redirect = `${window.location.pathname}${window.location.search}`;
+    const redirect = `${pathname}${search}`;
     return (
       <Navigate
         to={`/login?redirect=${encodeURIComponent(redirect)}`}
@@ -22,11 +23,8 @@ export function RequireRole({ children }: { children: ReactNode }) {
     );
   }
 
-  if (user?.role) {
-    const path = window.location.pathname;
-    if (isKnownAppRoute(path) && !isRouteAllowedForRole(path, user.role)) {
-      return <Navigate to="/dashboard" replace />;
-    }
+  if (user?.role && isKnownAppRoute(pathname) && !isRouteAllowedForRole(pathname, user.role)) {
+    return <Navigate to="/dashboard" replace />;
   }
 
   return <>{children}</>;

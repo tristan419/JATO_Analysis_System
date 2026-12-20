@@ -1,6 +1,7 @@
 import { startOpeningFilm } from "./utils/openingFilm";
 import { warmPage } from "./pageImports";
 import { isCandidatePreviewOrigin } from "./utils/candidateRuntime";
+import { isKnownAppRoute, isRouteAllowedForRole } from "./utils/pageNavigation";
 
 type RouteProbeWindow = Window & typeof globalThis & {
   __JATO_ROUTE_PROBE_IN_FLIGHT__?: boolean;
@@ -48,8 +49,14 @@ async function bootApp(): Promise<void> {
     startOpeningFilm();
     const params = new URLSearchParams(location.search);
     if (["token", "code", "state"].some(key => params.has(key))) return;
-    const needsLogin = isCandidatePreviewOrigin(location) && !localStorage.getItem("jato_auth_token");
-    warmPage(needsLogin ? "/login" : location.pathname);
+    const { pathname } = location;
+    if (!localStorage.getItem("jato_auth_token")) {
+      if (isCandidatePreviewOrigin(location)) return warmPage("/login");
+      if (!import.meta.env.VITE_AUTH_TOKEN && isKnownAppRoute(pathname) && !isRouteAllowedForRole(pathname, "viewer")) {
+        return warmPage("/dashboard");
+      }
+    }
+    warmPage(pathname);
   });
 
   const cssPromise = import("./index.css");
