@@ -36,11 +36,20 @@ export function startOpeningFilm(): void {
   video.setAttribute("aria-hidden", "true");
   const events = new AbortController();
   const options = { signal: events.signal };
-  // Neither the boot animation nor the login hero owns the workspace.
+  // The dashboard shell mounts before its first overview is available.
+  const dashboardEntry = location.pathname === "/" || location.pathname === "/dashboard";
   const page = new MutationObserver(() => {
-    if (root.querySelector(".app-root")) stop();
+    if (!root.querySelector(".app-root")) return;
+    if (dashboardEntry && root.querySelector('.dashboard-route-skeleton, .dashboard-layout[aria-busy="true"]')) {
+      shell.classList.add("is-opening-dashboard");
+      return;
+    }
+    stop();
   });
-  page.observe(root, { childList: true });
+  page.observe(root, dashboardEntry
+    ? { childList: true, subtree: true, attributeFilter: ["aria-busy"] }
+    : { childList: true });
+  if (dashboardEntry) root.addEventListener("focusin", stop, options);
   let timer = window.setTimeout(stop, 12000);
 
   function stop(): void {
@@ -55,7 +64,7 @@ export function startOpeningFilm(): void {
       video.remove();
     }
     frame?.classList.remove("is-playing");
-    shell?.classList.remove("is-intro");
+    shell?.classList.remove("is-intro", "is-opening-dashboard");
     if (sound) sound.hidden = true;
     if (skip) skip.hidden = true;
   }

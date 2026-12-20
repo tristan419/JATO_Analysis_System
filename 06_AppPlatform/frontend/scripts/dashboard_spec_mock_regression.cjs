@@ -430,6 +430,20 @@ async function main() {
     .locator('input');
 
   try {
+    // A delayed app bundle must not hold the first video request behind React.
+    const opening = await browser.newPage({ reducedMotion: 'no-preference' });
+    try {
+      await opening.route('**/*.js', route => route.abort());
+      const [film] = await Promise.all([
+        opening.waitForRequest(request => new URL(request.url()).pathname.endsWith('.mp4'), { timeout: 5000 }),
+        opening.goto(`${baseUrl}/login`, { waitUntil: 'domcontentloaded' }),
+      ]);
+      assert.ok(new URL(film.url()).pathname.startsWith('/intro/'));
+      assert.equal(await opening.locator('#root > *').count(), 0);
+    } finally {
+      await opening.close();
+    }
+
     const dashboardUrl = `${baseUrl}/?powertrain=BEV&make=BMW&model=iX1`;
     await page.goto(dashboardUrl, { waitUntil: 'networkidle' });
     if (process.env.JATO_REGRESSION_DEBUG === '1') {

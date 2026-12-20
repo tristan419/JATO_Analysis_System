@@ -1,4 +1,3 @@
-import { startOpeningFilm } from "./utils/openingFilm";
 import { warmPage } from "./pageImports";
 import { isCandidatePreviewOrigin } from "./utils/candidateRuntime";
 import { isKnownAppRoute, isRouteAllowedForRole } from "./utils/pageNavigation";
@@ -46,7 +45,6 @@ async function bootApp(): Promise<void> {
   const routeReady = waitForInitialRouteProbe();
   void routeReady.then(() => {
     if ((window as RouteProbeWindow).__JATO_ROUTE_REDIRECTING__) return;
-    startOpeningFilm();
     const params = new URLSearchParams(location.search);
     if (["token", "code", "state"].some(key => params.has(key))) return;
     const { pathname } = location;

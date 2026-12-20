@@ -103,6 +103,21 @@ describe("opening film", () => {
     expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
   });
 
+  it.each(["/", "/dashboard"])("keeps the clip only until initial overview or error on %s", async path => {
+    history.replaceState(null, "", path);
+    startOpeningFilm();
+    const root = document.getElementById("root")!;
+    root.innerHTML = '<div class="app-root"><div class="dashboard-route-skeleton"></div></div>';
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.querySelector(".is-opening-dashboard")).not.toBeNull();
+    root.innerHTML = '<div class="app-root"><div class="dashboard-layout" aria-busy="true"></div></div>';
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.querySelector("video")).not.toBeNull();
+    root.querySelector(".dashboard-layout")!.setAttribute("aria-busy", "false");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.querySelector(".is-opening-dashboard, video")).toBeNull();
+  });
+
   it("stops a pending clip immediately when the workspace opens", async () => {
     startOpeningFilm();
     const root = document.getElementById("root")!;
