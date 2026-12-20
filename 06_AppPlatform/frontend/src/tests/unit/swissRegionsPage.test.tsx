@@ -340,6 +340,41 @@ it("compares BEV shares in points using matched canton totals rather than averag
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("compares monthly and cumulative canton BEV mix with matched 26-canton totals on both views", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { cars: { ...zeros, JU: 30, ZH: 90 }, bev: { ...zeros, JU: 10, ZH: 10 } },
+    "2026-02": {
+      cars: { ...zeros, JU: 20, ZH: 60, FL: 100, unknown: 50 },
+      bev: { ...zeros, ZH: 30, FL: 100, unknown: 50 }, lcv: { JU: 400 },
+    },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("本州 BEV 需求"));
+  const month = "本月瑞士 26 州 37.5% · 本州低 37.5 个百分点";
+  expect(await screen.findByText(month)).toBeTruthy();
+  fireEvent.click(screen.getByText("查看 Jura 州上牌"));
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText(month)).toBeTruthy();
+  expect(screen.getByText("累计瑞士 26 州 25.0% · 本州低 5.0 个百分点")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.getByText("本月瑞士 26 州 16.7% · 本州高 16.7 个百分点")).toBeTruthy();
+  expect(screen.queryByText(/累计瑞士/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("withholds only the affected Swiss benchmark when a canton is missing in an earlier month", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { cars: { ...zeros, JU: 10 }, bev: { JU: 2 } },
+    "2026-02": { cars: { ...zeros, JU: 10 }, bev: { ...zeros } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("查看 Jura 州上牌"));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("本月瑞士 26 州 0.0% · 本州持平")).toBeTruthy();
+  expect(screen.getByText("累计瑞士 26 州数据不完整，暂不对比")).toBeTruthy();
+  expect(screen.getByText("年初至今：10.0%（2 / 20）")).toBeTruthy();
+});
+
 it("keeps zero passenger baselines unavailable and rounds only the final change in BEV share", async () => {
   request.mockResolvedValueOnce({ months: {
     "2026-01": { cars: { JU: 30, BE: 10, VD: 10000 }, bev: { JU: 10, BE: 2, VD: 1999 } },

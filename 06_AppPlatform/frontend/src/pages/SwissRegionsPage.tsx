@@ -73,6 +73,24 @@ function compareLastYear(months: Dataset["months"], period: string, vehicle: Veh
   return `${prefix}：${format(then)} 辆 · ${sign}${format(delta)} 辆 · ${rate}`;
 }
 
+function swissBevBenchmark(months: Dataset["months"], period: string, ytd: boolean, share: number): string {
+  const label = `${ytd ? "累计" : "本月"}瑞士 26 州`;
+  let cars = 0, electric = 0;
+  // Use only mapped cantons, never FL, unknown regions or an average of local shares.
+  for (const { properties: { code } } of geo.features) {
+    const total = registrationTotal(months, period, "cars", code, ytd);
+    const bev = registrationTotal(months, period, "bev", code, ytd);
+    if (total == null || bev == null) return `${label}数据不完整，暂不对比`;
+    cars += total;
+    electric += bev;
+  }
+  const national = 100 * electric / cars;
+  const gap = share - national;
+  const comparison = gap === 0 ? "持平"
+    : `${gap > 0 ? "高" : "低"} ${Math.abs(gap) < 0.05 ? "不足 0.1" : Math.abs(gap).toFixed(1)} 个百分点`;
+  return `${label} ${national.toFixed(1)}% · 本州${comparison}`;
+}
+
 function bevMix(months: Dataset["months"], period: string, code: string, ytd = false): ReactElement {
   const cars = registrationTotal(months, period, "cars", code, ytd);
   const electric = registrationTotal(months, period, "bev", code, ytd);
@@ -95,6 +113,7 @@ function bevMix(months: Dataset["months"], period: string, code: string, ytd = f
   }
   return <div>
     <span>{ytd ? "年初至今：" : "本州乘用车中 BEV 占 "}{share.toFixed(1)}%（{format(electric)} / {format(cars)}）</span>
+    <br /><span>{swissBevBenchmark(months, period, ytd, share)}</span>
     <br /><span>{scope}同比{change}</span>
   </div>;
 }
