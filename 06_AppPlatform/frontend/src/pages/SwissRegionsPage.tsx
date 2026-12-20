@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import inside from "point-in-polygon";
+import { Link } from "react-router-dom";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -173,10 +174,14 @@ function SwissUpdate({ onPublish }: { onPublish: (dataset: Dataset) => void }): 
 }
 
 export default function SwissRegionsPage(): ReactElement {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const admin = isAdminRole(user?.role);
   if (!admin && user?.primaryCountry !== "CH" && !user?.secondaryCountries.includes("CH")) {
-    return <p className="alert">此页面需要瑞士（CH）市场权限。</p>;
+    return <p className="alert">
+      Swiss market (CH) access required. 此页面需要瑞士（CH）市场权限。{" "}
+      {token ? "Please contact your administrator." :
+        <Link className="btn btn-primary" to="/login?redirect=%2Fmarket%2Fswiss-regions">Sign in to SwissDeck</Link>}
+    </p>;
   }
   return <SwissMap key={user?.username} admin={admin} />;
 }

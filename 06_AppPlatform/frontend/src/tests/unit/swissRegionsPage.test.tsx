@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
@@ -7,11 +8,12 @@ import { gridPoint, populationReach } from "../../pages/SwissPopulation";
 import population from "../../assets/swiss-population-2021.json";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
 
-const { user, request } = vi.hoisted(() => ({
+const { user, request, session } = vi.hoisted(() => ({
+  session: { signedIn: true },
   user: { username: "tester", role: "viewer", primaryCountry: "DE", secondaryCountries: ["CH"] },
   request: vi.fn(),
 }));
-vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user }) }));
+vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user, token: session.signedIn ? "test" : null }) }));
 vi.mock("../../api/core", () => ({ request }));
 vi.mock("maplibre-gl", () => ({
   Map: class { constructor() { throw new Error("WebGL unavailable"); } },
@@ -23,6 +25,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   request.mockReset();
+  session.signedIn = true;
   user.role = "viewer";
   user.secondaryCountries = ["CH"];
 });
@@ -527,9 +530,23 @@ it("compares matched year-to-date windows by canton without counting BEV twice o
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("offers anonymous visitors a sign-in link back to SwissDeck without fetching the report", () => {
+  session.signedIn = false;
+  user.secondaryCountries = [];
+  render(<MemoryRouter><SwissRegionsPage /></MemoryRouter>);
+  const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Sign in to SwissDeck" });
+  const target = new URL(link.href);
+  expect(target.pathname).toBe("/login");
+  expect(target.searchParams.get("redirect")).toBe("/market/swiss-regions");
+  expect(request).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("requires CH or administrator access on navigation and direct entry", () => {
   user.secondaryCountries = [];
   render(<SwissRegionsPage />);
+  expect(screen.queryByRole("link", { name: "Sign in to SwissDeck" })).toBeNull();
+  expect(screen.getByText(/contact your administrator/i)).toBeTruthy();
   expect(request).not.toHaveBeenCalled();
   expect(screen.queryByText("商家地图")).toBeNull();
   expect(JSON.stringify(filterMenuByRole(MEGA_MENU_ITEMS, "viewer", ["DE"]))).not.toContain("/market/swiss-regions");
