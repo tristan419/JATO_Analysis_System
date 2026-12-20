@@ -41,16 +41,22 @@ function incompleteTotal(month: Month, code: string): boolean {
   return month.cars?.[code] == null || month.lcv?.[code] == null;
 }
 
-function registrationTotal(months: Dataset["months"], period: string, vehicle: Vehicle, code: string, ytd: boolean): number | undefined {
+// No selected canton means all mapped cantons, never FL or unknown regions.
+const cantonCodes = geo.features.map(feature => feature.properties.code);
+
+function registrationTotal(months: Dataset["months"], period: string, vehicle: Vehicle, code: string | null, ytd: boolean): number | undefined {
+  const codes = code === null ? cantonCodes : [code];
   const [year, end] = period.split("-");
   const last = Number(end);
   let total = 0;
   for (let i = ytd ? 1 : last; i <= last; i++) {
     const month = months[`${year}-${String(i).padStart(2, "0")}`];
-    if (!month || (vehicle === "all" && incompleteTotal(month, code))) return undefined;
-    const count = countsFor(month, vehicle)[code];
-    if (count == null) return undefined;
-    total += count;
+    if (!month) return undefined;
+    const counts = countsFor(month, vehicle);
+    for (const canton of codes) {
+      if (counts[canton] == null || (vehicle === "all" && incompleteTotal(month, canton))) return undefined;
+      total += counts[canton];
+    }
   }
   return total;
 }
@@ -60,7 +66,7 @@ function lastYearPeriod(period: string): string {
   return `${Number(year) - 1}-${month}`;
 }
 
-function compareLastYear(months: Dataset["months"], period: string, vehicle: Vehicle, code: string, ytd = false): string {
+function compareLastYear(months: Dataset["months"], period: string, vehicle: Vehicle, code: string | null, ytd = false): string {
   const baseline = lastYearPeriod(period);
   const now = registrationTotal(months, period, vehicle, code, ytd);
   const then = registrationTotal(months, baseline, vehicle, code, ytd);
@@ -75,15 +81,9 @@ function compareLastYear(months: Dataset["months"], period: string, vehicle: Veh
 
 function swissBevBenchmark(months: Dataset["months"], period: string, ytd: boolean, share: number): string {
   const label = `${ytd ? "累计" : "本月"}瑞士 26 州`;
-  let cars = 0, electric = 0;
-  // Use only mapped cantons, never FL, unknown regions or an average of local shares.
-  for (const { properties: { code } } of geo.features) {
-    const total = registrationTotal(months, period, "cars", code, ytd);
-    const bev = registrationTotal(months, period, "bev", code, ytd);
-    if (total == null || bev == null) return `${label}数据不完整，暂不对比`;
-    cars += total;
-    electric += bev;
-  }
+  const cars = registrationTotal(months, period, "cars", null, ytd);
+  const electric = registrationTotal(months, period, "bev", null, ytd);
+  if (!cars || electric == null) return `${label}数据不完整，暂不对比`;
   const national = 100 * electric / cars;
   const gap = share - national;
   const comparison = gap === 0 ? "持平"
@@ -91,7 +91,7 @@ function swissBevBenchmark(months: Dataset["months"], period: string, ytd: boole
   return `${label} ${national.toFixed(1)}% · 本州${comparison}`;
 }
 
-function bevMix(months: Dataset["months"], period: string, code: string, ytd = false): ReactElement {
+function bevMix(months: Dataset["months"], period: string, code: string | null, ytd = false): ReactElement {
   const cars = registrationTotal(months, period, "cars", code, ytd);
   const electric = registrationTotal(months, period, "bev", code, ytd);
   const scope = ytd ? "累计" : "本月";
@@ -112,8 +112,8 @@ function bevMix(months: Dataset["months"], period: string, code: string, ytd = f
     change = ` ${delta > 0 ? "+" : ""}${delta.toFixed(1)} 个百分点 · 去年同期 ${prior.toFixed(1)}%`;
   }
   return <div>
-    <span>{ytd ? "年初至今：" : "本州乘用车中 BEV 占 "}{share.toFixed(1)}%（{format(electric)} / {format(cars)}）</span>
-    <br /><span>{swissBevBenchmark(months, period, ytd, share)}</span>
+    <span>{ytd ? "年初至今：" : code ? "本州乘用车中 BEV 占 " : "全国乘用车中 BEV 占 "}{share.toFixed(1)}%（{format(electric)} / {format(cars)}）</span>
+    {code && <><br /><span>{swissBevBenchmark(months, period, ytd, share)}</span></>}
     <br /><span>{scope}同比{change}</span>
   </div>;
 }
@@ -247,7 +247,9 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const pinned = new Set(dealers.flatMap(({ canton }) => canton ? [canton] : []));
   const unmatched = dealers.filter(dealer => !dealer.canton).length;
   const pinnedTotal = mapped.filter(item => pinned.has(item.code)).reduce((sum, item) => sum + item.count, 0);
-  const complete = !partial && mapped.length === ranking.length && !unmatched && !invalid;
+  const allCantons = !partial && mapped.length === ranking.length;
+  const complete = allCantons && !unmatched && !invalid;
+  const trendCanton = selected || null;
   const canCompare = complete && mappedTotal > 0;
   const offerYtd = Boolean(period && !period.endsWith("-01"));
   const cumulative = rankYtd && offerYtd;
@@ -360,15 +362,17 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             </section>}
             <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
             <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
-            {selected && period && <div className="swiss-legend">
-              <span>{compareLastYear(data.months, period, vehicle, selected)}</span>
-              {!period.endsWith("-01") && <span>{compareLastYear(data.months, period, vehicle, selected, true)}</span>}
+            {period && (selected || allCantons) && <div className="swiss-legend">
+              {!selected && <strong>瑞士 26 州 · 本月 {format(mappedTotal)} 辆</strong>}
+              <span>{compareLastYear(data.months, period, vehicle, trendCanton)}</span>
+              {offerYtd && <span>{compareLastYear(data.months, period, vehicle, trendCanton, true)}</span>}
+              {vehicle === "bev" && (!selected || selectedCount != null) && <>
+                {bevMix(data.months, period, trendCanton)}
+                {offerYtd && bevMix(data.months, period, trendCanton, true)}
+              </>}
             </div>}
-            {vehicle === "bev" && period && selected && selectedCount != null &&
-              <div className="swiss-legend">
-                {bevMix(data.months, period, selected)}
-                {!period.endsWith("-01") && bevMix(data.months, period, selected, true)}
-              </div>}
+            {!selected && !allCantons && mapped.length > 0 &&
+              <div className="swiss-legend">瑞士 26 州数据不完整，暂不计算全国趋势。</div>}
             {selected && canCompare && <div className="swiss-legend" role="status">
               {pinned.has(selected) ? "本州已有标点，再增设网点不会扩大州级统计范围。"
                 : pinned.size ? `若在本州设点，所在州${scope}上牌占比将达 ${(100 * (pinnedTotal + selectedCount) / mappedTotal).toFixed(1)}%（增加 ${(100 * selectedCount / mappedTotal).toFixed(1)} 个百分点）。不代表新增销量。`

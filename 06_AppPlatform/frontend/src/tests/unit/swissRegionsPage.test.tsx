@@ -343,6 +343,53 @@ it("compares BEV shares in points using matched canton totals rather than averag
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("uses only the 26 cantons for nationwide volumes, growth and weighted BEV mix before selecting a canton", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { cars: { ...zeros, JU: 100 }, bev: { ...zeros, JU: 10 } },
+    "2025-02": { cars: { ...zeros, ZH: 100 }, bev: { ...zeros, ZH: 20 } },
+    "2026-01": { cars: { ...zeros, JU: 30, ZH: 90 }, bev: { ...zeros, JU: 10, ZH: 10 } },
+    "2026-02": { cars: { ...zeros, JU: 20, ZH: 60, FL: 100, unknown: 50 },
+      bev: { ...zeros, ZH: 30, FL: 100, unknown: 50 }, lcv: { JU: 400 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("州级上牌"));
+  expect(await screen.findByText("2025-02：100 辆 · -20 辆 · 同比 -20.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText("2025-02：20 辆 · +10 辆 · 同比 +50.0%")).toBeTruthy();
+  expect(screen.getByText("1–2 月累计：50 辆 · 去年同期：30 辆 · +20 辆 · 同比 +66.7%")).toBeTruthy();
+  expect(screen.getByText("全国乘用车中 BEV 占 37.5%（30 / 80）")).toBeTruthy();
+  expect(screen.getByText("本月同比 +17.5 个百分点 · 去年同期 20.0%")).toBeTruthy();
+  expect(screen.getByText("年初至今：25.0%（50 / 200）")).toBeTruthy();
+  expect(screen.getByText("累计同比 +10.0 个百分点 · 去年同期 15.0%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Jura · 0"));
+  expect(screen.queryByText(/全国乘用车中/)).toBeNull();
+  expect(screen.getByText(/本州乘用车中 BEV 占 0.0%/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Jura · 0"));
+  expect(screen.getByText(/全国乘用车中/)).toBeTruthy();
+  fireEvent.click(screen.getByText("全部车辆"));
+  expect(screen.getByText("瑞士 26 州数据不完整，暂不计算全国趋势。")).toBeTruthy();
+  expect(screen.queryByText(/同比/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps zero nationwide baselines distinct from missing canton-months", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-02": { cars: zeros, bev: zeros },
+    "2026-01": { cars: zeros, bev: { JU: 0 } },
+    "2026-02": { cars: { ...zeros, JU: 12 }, bev: { ...zeros, JU: 3 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("州级上牌"));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("2025-02：0 辆 · +3 辆 · 去年为零，不计算增幅")).toBeTruthy();
+  expect(screen.getByText("本月同比：去年同期乘用车为零，不可比")).toBeTruthy();
+  expect(screen.getByText("1–2 月累计：缺月，暂不计算")).toBeTruthy();
+  expect(screen.queryByText(/累计同比/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.getByText("瑞士 26 州数据不完整，暂不计算全国趋势。")).toBeTruthy();
+  expect(screen.queryByText(/全国乘用车中/)).toBeNull();
+});
+
 it("compares monthly and cumulative canton BEV mix with matched 26-canton totals on both views", async () => {
   request.mockResolvedValueOnce({ months: {
     "2026-01": { cars: { ...zeros, JU: 30, ZH: 90 }, bev: { ...zeros, JU: 10, ZH: 10 } },
