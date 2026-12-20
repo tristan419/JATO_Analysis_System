@@ -377,8 +377,8 @@ async function main() {
       return json(route, {
         page: payload.page || 1,
         pageSize: payload.page_size || 100,
-        total: items.length,
-        items,
+        total: payload.page_size === 50 ? 100 : items.length,
+        items: payload.page_size === 50 ? Array(50).fill(items[0]) : items,
       });
     }
 
@@ -540,6 +540,22 @@ async function main() {
     await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
     assert.equal(counters.detail, afterSpecificationRefresh.detail + 1,
       'Changing the page size should request the new projection once');
+    const next = page.locator('.pagination button').last();
+    const previous = page.locator('.pagination button').first();
+    await page.route('**/v1/analysis/detail', route => route.fulfill({
+      status: 503, json: { detail: 'Page temporarily unavailable' },
+    }), { times: 1 });
+    const attempted = page.waitForRequest(request => request.url().endsWith('/analysis/detail'));
+    await next.evaluate(button => { button.click(); button.click(); });
+    assert.equal((await attempted).postDataJSON().page, 2, 'Rapid clicks must not skip page 2');
+    await page.getByText(/Page temporarily unavailable/).first().waitFor({ timeout: 5000 });
+    assert.equal(await previous.isDisabled(), true, 'Failed page 2 must leave pagination on page 1');
+    await next.click();
+    await page.locator('.pagination-status').filter({ hasText: '第 2 页' }).waitFor({ timeout: 5000 });
+    assert.equal(await next.isDisabled(), true, 'A full final page must not lead to an empty page');
+    await previous.click();
+    await page.locator('.pagination-status').filter({ hasText: '第 1 页' }).waitFor({ timeout: 5000 });
+    assert.equal(counters.detail, afterSpecificationRefresh.detail + 3, 'Retry and previous each fetch exactly once');
     await page.route('**/v1/analysis/detail', route => route.fulfill({
       status: 503, json: { detail: 'Interrupted detail response' },
     }), { times: 1 });
@@ -603,6 +619,7 @@ async function main() {
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',
         'specification_reuses_complete_detail_until_page_size_changes',
+        'specification_rapid_paging_retry_and_full_last_page',
         'specification_does_not_save_failed_detail_requests',
         'browser_back_query_preserved',
         'crud_redirect_to_data_management',

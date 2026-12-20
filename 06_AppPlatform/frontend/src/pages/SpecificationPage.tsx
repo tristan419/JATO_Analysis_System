@@ -114,6 +114,10 @@ export function SpecificationPage() {
   const detailDeckState = detailLoading || sharedLoading ? "SYNC" : "READY";
   const detailDeckRows = detail?.total ?? 0;
   const detailDeckPageLabel = `${detail?.page ?? detailPage} / ${Math.max(1, Math.ceil(detailDeckRows / detailPageSize))}`;
+  const sameProjection = result?.scope === scope && result.filterPayloadStr === filterPayloadStr &&
+    result.selectedCols === selectedCols && result.detailPageSize === detailPageSize &&
+    result.excludeZeroSales === excludeZeroSales;
+  const canPage = sameProjection && !detailLoading && !optionsSyncPending && detail?.page === detailPage;
 
   useEffect(() => {
     if (skipInitialDetailResetRef.current) {
@@ -132,13 +136,8 @@ export function SpecificationPage() {
     ) {
       return;
     }
-    if (
-      result?.scope === scope && result.filterPayloadStr === filterPayloadStr &&
-      result.selectedCols === selectedCols && result.detail.page === detailPage &&
-      result.detailPageSize === detailPageSize && result.excludeZeroSales === excludeZeroSales
-    ) {
+    if (sameProjection && result.detail.page === detailPage) {
       setDetailLoading(false);
-      setError("");
       return;
     }
 
@@ -165,11 +164,14 @@ export function SpecificationPage() {
           setCachedPageValue(SPECIFICATION_CACHE_KEY, completed, PAGE_CACHE_TTL_MS);
         }
       } catch (err) {
-        if (!cancelled) setError((err as Error).message);
+        if (!cancelled) {
+          if (sameProjection) setDetailPage(result.detail.page);
+          setError((err as Error).message);
+        }
       } finally {
         if (!cancelled) setDetailLoading(false);
       }
-    }, result ? 250 : 0);
+    }, result && !sameProjection ? 250 : 0);
 
     return () => {
       cancelled = true;
@@ -185,6 +187,7 @@ export function SpecificationPage() {
     optionsSyncPending,
     selectedCols,
     dashboardSearch,
+    sameProjection,
     result,
     scope,
   ]);
@@ -522,15 +525,15 @@ export function SpecificationPage() {
               <div className="btn-group">
                 <button
                   className="btn btn-sm btn-secondary"
-                  disabled={detailLoading || detailPage <= 1}
-                  onClick={() => setDetailPage((current) => Math.max(1, current - 1))}
+                  disabled={!canPage || detailPage <= 1}
+                  onClick={() => setDetailPage(detailPage - 1)}
                 >
                   上一页
                 </button>
                 <button
                   className="btn btn-sm btn-secondary"
-                  disabled={detailLoading || !detail || detail.items.length < detailPageSize}
-                  onClick={() => setDetailPage((current) => current + 1)}
+                  disabled={!canPage || detailPage * detailPageSize >= detailDeckRows}
+                  onClick={() => setDetailPage(detailPage + 1)}
                 >
                   下一页
                 </button>
