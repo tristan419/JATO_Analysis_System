@@ -11,10 +11,10 @@ import "./SwissRegionsPage.css";
 
 const SwissBusinessMap = lazy(() => import("./SwissBusinessMap"));
 
-const vehicles = [["cars", "乘用车"], ["lcv", "轻型商用车"], ["all", "全部车辆"]] as const;
+const vehicles = [["cars", "乘用车"], ["bev", "BEV 乘用车"], ["lcv", "轻型商用车"], ["all", "全部车辆"]] as const;
 type Vehicle = typeof vehicles[number][0];
 type Counts = Record<string, number>;
-type Month = Partial<Record<"cars" | "lcv", Counts>>;
+type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
 type Dataset = { months: Record<string, Month>; updatedAt?: string };
 type Preview = { id: string; filename: string; added: string[]; replaced: string[] };
 
@@ -147,6 +147,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const gap = complete && mapped.find(item => !pinned.has(item.code) && item.count > 0);
   const canCompare = complete && mappedTotal > 0;
   const selectedCount = counts[selected];
+  const selectedCars = current.cars?.[selected];
+  const scope = vehicle === "bev" ? " BEV 乘用车" : "";
 
   return <section className="crud-shell swiss-page">
     <header className="swiss-head">
@@ -181,11 +183,12 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             <div>未知地区<strong>{format(counts.unknown)}</strong></div>
           </div>
           {!period && <p role="status">尚未发布瑞士分州月报。请联系管理员导入数据。</p>}
+          {period && vehicle === "bev" && !current.bev && <p role="status">本月没有 BEV 乘用车记录。请使用含动力分类的分州月报，缺失不代表零辆。</p>}
           {partial && <p role="status">部分州缺少乘用车或轻型商用车记录，合计仅含已提供的数据。</p>}
           {dealers.length > 0 && <section className="swiss-detail" aria-label="本页网点与上牌">
             <strong>本页网点所在州 · {pinned.size}/26</strong>
             {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
-            {canCompare ? <p>所在州上牌 {format(pinnedTotal)} 辆，占瑞士 {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
+            {canCompare ? <p>所在州{scope}上牌 {format(pinnedTotal)} 辆，占瑞士{scope} {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
               : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
             {gap && <button className="btn btn-secondary" onClick={() => setSelected(gap.code)}>
               未标点州上牌最高：{names[gap.code]} · {format(gap.count)}
@@ -194,10 +197,12 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           </section>}
           <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
           <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
+          {vehicle === "bev" && selectedCount != null && selectedCars != null && selectedCars > 0 &&
+            <div className="swiss-legend">本州乘用车中 BEV 占 {(100 * selectedCount / selectedCars).toFixed(1)}%（{format(selectedCount)} / {format(selectedCars)}）</div>}
           {selected && canCompare && <div className="swiss-legend" role="status">
             {pinned.has(selected) ? "本州已有标点，再增设网点不会扩大州级统计范围。"
-              : pinned.size ? `若在本州设点，所在州上牌占比将达 ${(100 * (pinnedTotal + selectedCount) / mappedTotal).toFixed(1)}%（增加 ${(100 * selectedCount / mappedTotal).toFixed(1)} 个百分点）。不代表新增销量。`
-                : `本州占瑞士上牌的 ${(100 * selectedCount / mappedTotal).toFixed(1)}%，不代表门店销量。`}
+              : pinned.size ? `若在本州设点，所在州${scope}上牌占比将达 ${(100 * (pinnedTotal + selectedCount) / mappedTotal).toFixed(1)}%（增加 ${(100 * selectedCount / mappedTotal).toFixed(1)} 个百分点）。不代表新增销量。`
+                : `本州占瑞士${scope}上牌的 ${(100 * selectedCount / mappedTotal).toFixed(1)}%，不代表门店销量。`}
           </div>}
           <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}${pinned.has(code) ? " · 有标点" : ""}`}
             onClick={() => setSelected(selected === code ? "" : code)}>

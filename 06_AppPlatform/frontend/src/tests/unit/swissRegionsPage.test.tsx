@@ -96,6 +96,32 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("compares BEV registrations without adding them twice or treating missing records as zero", async () => {
+  const zeros = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
+  request.mockResolvedValueOnce({ months: {
+    "2026-11": {
+      cars: { ...zeros, JU: 20, ZH: 80 }, lcv: { ...zeros, JU: 5 },
+      bev: { ...zeros, JU: 5, ZH: 45, FL: 2, unknown: 3 },
+    },
+    "2026-10": { cars: { JU: 20 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText(/本州乘用车中 BEV 占 25.0%/)).toBeTruthy();
+  expect(screen.getByText(/本州占瑞士 BEV 乘用车上牌的 10.0%/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  expect(screen.getByText(/所在州 BEV 乘用车上牌 45 辆，占瑞士 BEV 乘用车 90.0%/)).toBeTruthy();
+  fireEvent.click(screen.getByText("全部车辆"));
+  expect(screen.getByLabelText("Jura · 25")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-10" } });
+  expect(screen.getByText(/本月没有 BEV/)).toBeTruthy();
+  expect(screen.getByLabelText("Jura · —")).toBeTruthy();
+  expect(screen.queryByText(/本州乘用车中 BEV/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("requires CH or administrator access on navigation and direct entry", () => {
   user.secondaryCountries = [];
   render(<SwissRegionsPage />);

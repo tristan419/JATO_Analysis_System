@@ -31,6 +31,27 @@ def test_months_do_not_include_annual_ytd_or_empty_periods():
     }
 
 
+def test_bev_uses_passenger_powertrain_not_electric_fuel_or_lcv():
+    months = swiss._aggregate(iter([
+        [*COLUMNS[:4], "Fuel type", "Powertrain type", "动总规整", "2026 Oct"],
+        ["Switzerland", "Jura", CARS, 6, "electric", "BEV", "BEV", None],
+        ["Switzerland", "Jura", CARS, 2, "electric", "BEV", " bev ", 0],
+        ["Switzerland", "Jura", CARS, 4, "electric", "BEV", "PHEV", 3],
+        ["Switzerland", "Jura", LCV, 9, "electric", "BEV", "BEV", 4],
+        ["Switzerland", "Berne", CARS, 3, "electric", "PHEV", "PHEV", 1],
+    ]))
+    assert months["2026-11"] == {"cars": {"JU": 12, "BE": 3}, "lcv": {"JU": 9}, "bev": {"JU": 8}}
+    assert months["2026-10"]["bev"] == {"JU": 0}
+
+
+def test_bev_accepts_raw_powertrain_only_when_present():
+    row = ["Switzerland", "Jura", CARS, 3]
+    raw = swiss._aggregate(iter([[*COLUMNS[:4], "Powertrain type"], [*row, "BEV"]]))
+    assert raw["2026-11"]["bev"] == {"JU": 3}
+    fuel_only = swiss._aggregate(iter([[*COLUMNS[:4], "Fuel type"], [*row, "electric"]]))
+    assert fuel_only["2026-11"] == {"cars": {"JU": 3}}
+
+
 @pytest.mark.parametrize("row", [
     ["France", "Zuerich", CARS, 1], ["Switzerland", "Total", CARS, 2],
     ["Switzerland", "Berne", "Total", 2], ["Switzerland", "Berne", CARS, -1],
