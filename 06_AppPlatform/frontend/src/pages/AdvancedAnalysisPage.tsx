@@ -1,9 +1,9 @@
-import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Data, Layout as PlotlyLayout } from "plotly.js";
 
-import { LazyPlotlyChart, type PlotlyChartProps } from "../components/LazyPlotlyChart";
+import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
 import { LoadingSurface } from "../components/LoadingSurface";
 import { SearchSelectFilter } from "../components/SearchSelectFilter";
@@ -64,7 +64,6 @@ const DEFAULT_AA_EXPORT: ExportSettings = {
   decimalPlaces: 0,
   seriesColors: {},
 };
-const ADVANCED_ANALYSIS_PLOTLY_DEFER_MS = 6_000;
 const COLORS = { growth: "#10b981", decline: "#ef4444", stable: "#94a3b8", market: "#3b82f6", share: "#10b981", mix: "#f59e0b", interaction: "#8b5cf6", winner: "#10b981", loser: "#ef4444" };
 const RESPONSIVE_TWO_COL: CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 16, marginBottom: 16 };
 const PROFILE_DIMENSIONS: Array<{ key: AdvancedAnalysisProfileDimension; label: string; showSuvShortcut?: boolean }> = [
@@ -119,9 +118,6 @@ function loadAdvancedAnalysisApi(): Promise<AdvancedAnalysisApiClient> {
 /* ── Helpers ── */
 
 function pt(text: string): Partial<PlotlyLayout>["title"] { return { text }; }
-function PlotlyChart(props: PlotlyChartProps) {
-  return <LazyPlotlyChart {...props} deferMs={ADVANCED_ANALYSIS_PLOTLY_DEFER_MS} />;
-}
 function stateColor(s: string): string { return s === "growth" ? COLORS.growth : s === "decline" ? COLORS.decline : COLORS.stable; }
 function getGraphDiv(): HTMLElement | null { return document.querySelector(".chart-card .js-plotly-plot") as HTMLElement | null; }
 function fmtNum(n: number): string { return n.toLocaleString(undefined, { maximumFractionDigits: 0 }); }
@@ -491,12 +487,19 @@ export function AdvancedAnalysisPage() {
       }
     }
   }, [analysisMode, country, period, timeMode, buildScope, compareMode, periodB, targetModel, profileSpecs]);
+  const transferStarted = useRef(false);
   useEffect(() => {
-    if (analysisMode !== "transfer") return;
+    if (analysisMode !== "transfer") {
+      transferStarted.current = false;
+      return;
+    }
     const controller = new AbortController();
+    // Start the first query on entry; only debounce subsequent filter edits.
     const timeoutId = window.setTimeout(() => {
+      if (!transferStarted.current) void preloadPlotlyChartRuntime().catch(() => undefined);
+      transferStarted.current = true;
       void fetchData(controller.signal);
-    }, 500);
+    }, transferStarted.current ? 500 : 0);
     return () => {
       window.clearTimeout(timeoutId);
       controller.abort();

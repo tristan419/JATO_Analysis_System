@@ -3,7 +3,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LazyPlotlyChart } from "../../components/LazyPlotlyChart";
+import { LazyPlotlyChart, preloadPlotlyChartRuntime } from "../../components/LazyPlotlyChart";
 
 vi.mock("../../components/PlotlyChart", () => ({
   PlotlyChart: () => <div data-testid="plotly-chart" />,
@@ -29,6 +29,16 @@ class MockIntersectionObserver implements IntersectionObserver {
   unobserve = vi.fn();
 }
 
+async function revealChart(target: Element): Promise<void> {
+  const rect = target.getBoundingClientRect();
+  await act(async () => {
+    observerCallback?.([{
+      target, isIntersecting: true, intersectionRatio: 1, time: performance.now(),
+      boundingClientRect: rect, intersectionRect: rect, rootBounds: null,
+    }], new MockIntersectionObserver(() => undefined));
+  });
+}
+
 describe("LazyPlotlyChart", () => {
   beforeEach(() => {
     observerCallback = null;
@@ -42,41 +52,38 @@ describe("LazyPlotlyChart", () => {
   });
 
   it("waits for viewport proximity before loading Plotly", async () => {
-    render(<LazyPlotlyChart data={[]} height={320} />);
+    const { container } = render(<LazyPlotlyChart data={[]} height={320} />);
 
     expect(screen.queryByTestId("plotly-chart")).toBeNull();
     expect(screen.queryByRole("status")).toBeNull();
     expect(document.querySelector(".chart-loading-grid")?.getAttribute("style")).toContain("height: 320px");
     expect(observerOptions?.rootMargin).toBe("160px 0px");
 
-    const target = document.querySelector("[style]") as Element;
-    await act(async () => {
-      observerCallback?.([
-        {
-          isIntersecting: true,
-          target,
-        } as IntersectionObserverEntry,
-      ], new MockIntersectionObserver(() => undefined));
-    });
+    await revealChart(container);
 
     expect(await screen.findByTestId("plotly-chart")).toBeTruthy();
     expect(document.querySelector(".chart-loading-grid")).toBeNull();
   });
 
+  it("paints a preloaded chart on visibility without a second loading interval", async () => {
+    await preloadPlotlyChartRuntime();
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<LazyPlotlyChart data={[]} height={320} />);
+      expect(screen.queryByTestId("plotly-chart")).toBeNull();
+      await revealChart(container);
+      expect(screen.getByTestId("plotly-chart")).toBeTruthy();
+      expect(screen.queryByRole("status")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("can defer Plotly loading after the chart reaches the viewport", async () => {
     vi.useFakeTimers();
     try {
-      render(<LazyPlotlyChart data={[]} height={320} deferMs={3500} />);
-
-      const target = document.querySelector("[style]") as Element;
-      await act(async () => {
-        observerCallback?.([
-          {
-            isIntersecting: true,
-            target,
-          } as IntersectionObserverEntry,
-        ], new MockIntersectionObserver(() => undefined));
-      });
+      const { container } = render(<LazyPlotlyChart data={[]} height={320} deferMs={3500} />);
+      await revealChart(container);
 
       expect(screen.queryByTestId("plotly-chart")).toBeNull();
 
