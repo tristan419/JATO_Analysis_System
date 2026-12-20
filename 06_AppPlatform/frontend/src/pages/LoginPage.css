@@ -8,14 +8,44 @@
   letter-spacing: 0;
 }
 .login-hero {
+  position: relative;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   padding: clamp(36px, 4.5vw, 100px);
   color: white;
+  background: #081414;
+}
+.login-hero::before {
+  content: ""; position: absolute; inset: 0;
   background:
     linear-gradient(180deg, #02101259, transparent 42%, #0210120d 56%, #020c0ef0),
     #081414 url("../assets/jaecoo-night.webp") 96% center / cover no-repeat;
+}
+.login-mark, .login-caption { position: relative; }
+@keyframes login-dolly {
+  from { transform: scale(1.015); }
+  to { transform: scale(1.075); }
+}
+@media (min-width: 791px) and (prefers-reduced-motion: no-preference) {
+  .login-hero::before { animation: login-dolly 16s ease-in-out alternate infinite; }
+  /* Keep the same playing element throughout the handoff, without covering the form. */
+  #root:has(> .login-page) + .bootstrap-loading.is-intro:has(.is-playing) {
+    display: grid; top: var(--candidate-banner-height, 0px); right: auto;
+    width: min(calc(100% * 5 / 9), 100% - 440px);
+    pointer-events: none; background: transparent;
+    animation: ojeur-reveal 280ms ease-out;
+  }
+  .login-page .login-mark, .login-page .login-caption { z-index: 1; }
+  #root:has(> .login-page) + .bootstrap-loading .opening-frame {
+    width: 100%; height: 100%; aspect-ratio: auto;
+    background: linear-gradient(180deg, #021012b0, transparent 35%, transparent 64%, #020c0eed);
+  }
+  #root:has(> .login-page) + .bootstrap-loading video {
+    object-fit: cover; mask-image: linear-gradient(transparent, black 28%, black 68%, transparent);
+  }
+  #root:has(> .login-page) + .bootstrap-loading button { pointer-events: auto; z-index: 2; }
 }
 .login-mark {
   width: clamp(150px, 13vw, 240px);

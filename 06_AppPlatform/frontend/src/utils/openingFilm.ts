@@ -36,12 +36,17 @@ export function startOpeningFilm(): void {
   video.setAttribute("aria-hidden", "true");
   const events = new AbortController();
   const options = { signal: events.signal };
-  let mediaUrl = "";
-  let timer = window.setTimeout(stop, 6000);
+  // Neither the boot animation nor the login hero owns the workspace.
+  const page = new MutationObserver(() => {
+    if (root.querySelector(".app-root")) stop();
+  });
+  page.observe(root, { childList: true });
+  let timer = window.setTimeout(stop, 12000);
 
   function stop(): void {
     if (events.signal.aborted) return;
     window.clearTimeout(timer);
+    page.disconnect();
     events.abort();
     if (video.isConnected) {
       video.pause();
@@ -49,12 +54,10 @@ export function startOpeningFilm(): void {
       video.load();
       video.remove();
     }
-    if (mediaUrl) URL.revokeObjectURL(mediaUrl);
     frame?.classList.remove("is-playing");
     shell?.classList.remove("is-intro");
     if (sound) sound.hidden = true;
     if (skip) skip.hidden = true;
-    if (root) root.inert = false;
   }
 
   const remember = (): void => {
@@ -62,10 +65,9 @@ export function startOpeningFilm(): void {
   };
   const dismiss = (): void => { remember(); stop(); };
   shell.classList.add("is-intro");
-  root.inert = true;
   skip.hidden = false;
   skip.addEventListener("click", dismiss, options);
-  window.addEventListener("keydown", event => { if (event.key === "Escape") dismiss(); }, options);
+  window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented) dismiss(); }, options);
   window.addEventListener("pagehide", stop, options);
   document.addEventListener("visibilitychange", stop, options);
   motion.addEventListener("change", stop, options);
@@ -73,7 +75,7 @@ export function startOpeningFilm(): void {
   video.addEventListener("ended", stop, options);
   video.addEventListener("playing", () => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(stop, 6000);
+    timer = window.setTimeout(stop, 8000);
     remember();
     frame.classList.add("is-playing");
     sound.hidden = false;
@@ -86,22 +88,14 @@ export function startOpeningFilm(): void {
     try { localStorage.setItem(soundKey, video.muted ? "off" : "on"); } catch { /* optional */ }
   }, options);
 
-  // One small, fully buffered clip avoids range-request stalls on long international routes.
+  // Native playback can start as soon as the browser has enough frames.
   const suffix = video.canPlayType('video/mp4; codecs="av01.0.08M.08, mp4a.40.2"') === "probably" ? ".1080.av1"
     : video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"') === "probably" ? ".1080.hevc" : "";
-  void fetch(`/intro/${film}${suffix}.mp4`, options).then(async response => {
-    if (!response.ok) return stop();
-    const blob = await response.blob();
-    if (events.signal.aborted) return;
-    mediaUrl = URL.createObjectURL(blob);
-    video.src = mediaUrl;
-    frame.append(video);
-    try {
-      await video.play();
-    } catch {
-      if (events.signal.aborted || video.muted) return stop();
-      video.muted = true;
-      await video.play();
-    }
+  video.src = `/intro/${film}${suffix}.mp4`;
+  frame.append(video);
+  void video.play().catch(async () => {
+    if (events.signal.aborted || video.muted) return stop();
+    video.muted = true;
+    await video.play();
   }).catch(stop);
 }

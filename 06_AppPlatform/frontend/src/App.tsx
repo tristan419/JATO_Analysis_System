@@ -1,6 +1,7 @@
 import { Suspense, lazy, Component, useEffect, useState, type ReactNode } from "react";
 import { Navigate, createBrowserRouter, RouterProvider, useLocation } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
+import { loadDashboard, loadLogin, loadSpec, pageImports } from "./pageImports";
 import { Layout } from "./components/Layout";
 import { RequireRole } from "./components/RequireRole";
 import { DashboardRouteSkeleton } from "./components/DashboardRouteSkeleton";
@@ -36,37 +37,10 @@ export function OAuthGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-const DataManagementPage = lazy(() => import("./pages/DataManagementPage").then(m => ({ default: m.DataManagementPage })));
-const DashboardPage = lazy(() => import("./pages/DashboardPage").then(m => ({ default: m.DashboardPage })));
-const EngineeringPage = lazy(() => import("./pages/EngineeringPage").then(m => ({ default: m.EngineeringPage })));
-const ReviewCasesPage = lazy(() => import("./pages/ReviewCasesPage").then(m => ({ default: m.ReviewCasesPage })));
-const LoginPage = lazy(() => import("./pages/LoginPage").then(m => ({ default: m.LoginPage })));
-const MsrpPage = lazy(() => import("./pages/MsrpPage").then(m => ({ default: m.MsrpPage })));
-const JatoMonthlyUpdatePage = lazy(() => import("./pages/JatoMonthlyUpdatePage").then(m => ({ default: m.JatoMonthlyUpdatePage })));
-const CocMatchPage = lazy(() => import("./pages/CocMatchPage").then(m => ({ default: m.CocMatchPage })));
-const PositioningPricingPage = lazy(() => import("./pages/PositioningPricingPage").then(m => ({ default: m.PositioningPricingPage })));
-const VersionComparisonPage = lazy(() => import("./pages/VersionComparisonPage").then(m => ({ default: m.VersionComparisonPage })));
-const CustomerInsightsPage = lazy(() => import("./pages/CustomerInsightsPage").then(m => ({ default: m.CustomerInsightsPage })));
-const CountryChatPageHost = lazy(() => import("./pages/CountryChatPageHost").then(m => ({ default: m.CountryChatPageHost })));
+const DashboardPage = lazy(loadDashboard);
+const SpecificationPage = lazy(loadSpec);
+const LoginPage = lazy(loadLogin);
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
-const SpecificationPage = lazy(() => import("./pages/SpecificationPage").then(m => ({ default: m.SpecificationPage })));
-const EngineeringConfigPage = lazy(() => import("./pages/EngineeringConfigPage").then(m => ({ default: m.EngineeringConfigPage })));
-const MarketOverviewPage = lazy(() => import("./pages/MarketOverviewPage").then(m => ({ default: m.MarketOverviewPage })));
-const SwissRegionsPage = lazy(() => import("./pages/SwissRegionsPage"));
-const MarketSegmentsPage = lazy(() => import("./pages/MarketSegmentsPage").then(m => ({ default: m.MarketSegmentsPage })));
-const MarketBrandRankingPage = lazy(() => import("./pages/MarketBrandRankingPage").then(m => ({ default: m.MarketBrandRankingPage })));
-const MarketModelRankingPage = lazy(() => import("./pages/MarketModelRankingPage").then(m => ({ default: m.MarketModelRankingPage })));
-const MarketPowertrainPage = lazy(() => import("./pages/MarketPowertrainPage").then(m => ({ default: m.MarketPowertrainPage })));
-const MsrpMonitorPage = lazy(() => import("./pages/MsrpMonitorPage").then(m => ({ default: m.MsrpMonitorPage })));
-const AdvancedAnalysisPage = lazy(() => import("./pages/AdvancedAnalysisPage").then(m => ({ default: m.AdvancedAnalysisPage })));
-const LeaseComparisonPage = lazy(() => import("./pages/LeaseComparisonPage").then(m => ({ default: m.LeaseComparisonPage })));
-const OrderGeniusPage = lazy(() => import("./pages/OrderGeniusPage").then(m => ({ default: m.OrderGeniusPage })));
-const MaterialAssetsPage = lazy(() => import("./pages/MaterialAssetsPage").then(m => ({ default: m.MaterialAssetsPage })));
-const OrderGeniusCbuPage = lazy(() => import("./pages/OrderGeniusCbuPage").then(m => ({ default: m.OrderGeniusCbuPage })));
-const OrderGeniusVehicleAllocationPage = lazy(() => import("./pages/OrderGeniusVehicleAllocationPage").then(m => ({ default: m.OrderGeniusVehicleAllocationPage })));
-const AccessControlPage = lazy(() => import("./pages/AccessControlPage").then(m => ({ default: m.AccessControlPage })));
-const ProfilePage = lazy(() => import("./pages/ProfilePage").then(m => ({ default: m.ProfilePage })));
-const RouteDiagnosticsPage = lazy(() => import("./pages/RouteDiagnosticsPage").then(m => ({ default: m.RouteDiagnosticsPage })));
 const SharedFilterScopeProvider = lazy(() =>
   import("./contexts/SharedFilterScopeContext").then(m => ({ default: m.SharedFilterScopeProvider })),
 );
@@ -265,24 +239,10 @@ const router = createBrowserRouter([
   { path: "/", element: (<AuthProvider><OAuthGate><RequireRole><Layout /></RequireRole></OAuthGate></AuthProvider>), children: [
     { index: true, element: withSharedFilterScope(withDashboardLoader(<DashboardPage />)) },
     { path: "dashboard", element: withSharedFilterScope(withDashboardLoader(<DashboardPage />)) },
-    { path: "market/overview", element: withPageLoader(<MarketOverviewPage />) },
-    { path: "market/swiss-regions", element: withPageLoader(<SwissRegionsPage />) },
-    { path: "market/segments", element: withPageLoader(<MarketSegmentsPage />) },
-    { path: "market/ranking/brand", element: withPageLoader(<MarketBrandRankingPage />) },
-    { path: "market/ranking/model", element: withPageLoader(<MarketModelRankingPage />) },
-    { path: "market/powertrain", element: withPageLoader(<MarketPowertrainPage />) },
-    { path: "market/msrp-monitor", element: withPageLoader(<MsrpMonitorPage />) },
-    { path: "market/transfer", element: withPageLoader(<AdvancedAnalysisPage />) },
-    { path: "market/advanced-analysis", element: withPageLoader(<AdvancedAnalysisPage />) },
-    { path: "product/current-msrp", element: withPageLoader(<MsrpPage />) },
-    { path: "product/order-genius", element: withPageLoader(<OrderGeniusPage />) },
-    { path: "product/order-genius/material-assets", element: withPageLoader(<MaterialAssetsPage />) },
-    { path: "product/order-genius/cbu", element: withPageLoader(<OrderGeniusCbuPage />) },
-    { path: "product/order-genius/vehicle-allocation", element: withPageLoader(<OrderGeniusVehicleAllocationPage />) },
-    { path: "product/lease-comparison", element: withPageLoader(<LeaseComparisonPage />) },
-    { path: "product/pricing", element: withPageLoader(<PositioningPricingPage />) },
-    { path: "product/compare", element: withPageLoader(<VersionComparisonPage />) },
-    { path: "product/customer-insight", element: withPageLoader(<CustomerInsightsPage />) },
+    ...Object.entries(pageImports).map(([path, load]) => {
+      const Page = lazy(load);
+      return { path, element: withPageLoader(<Page />) };
+    }),
     { path: "data/spec-detail", element: withSharedFilterScope(withDashboardLoader(
       <SpecificationPage />,
       <DashboardRouteSkeleton
@@ -297,17 +257,6 @@ const router = createBrowserRouter([
       heroKicker="01 / Specification Scope"
       title="Specification Page"
     />) },
-    { path: "data/overview", element: withPageLoader(<DataManagementPage />) },
-    { path: "data/config-import", element: withPageLoader(<EngineeringPage />) },
-    { path: "data/matching-review", element: withPageLoader(<ReviewCasesPage />) },
-    { path: "data/jato-monthly-update", element: withPageLoader(<JatoMonthlyUpdatePage />) },
-    { path: "data/order-genius", element: withPageLoader(<OrderGeniusPage />) },
-    { path: "admin/access-control", element: withPageLoader(<AccessControlPage />) },
-    { path: "account/profile", element: withPageLoader(<ProfilePage />) },
-    { path: "route-diagnostics", element: withPageLoader(<RouteDiagnosticsPage />) },
-    { path: "product/coc-match", element: withPageLoader(<CocMatchPage />) },
-    { path: "copilot", element: withPageLoader(<CountryChatPageHost />) },
-    { path: "engineering-config", element: withPageLoader(<EngineeringConfigPage />) },
     { path: "market-scan", element: <RedirectPreserveSearch to="/market/overview" /> },
     { path: "msrp", element: <RedirectPreserveSearch to="/product/current-msrp" /> },
     { path: "msrp/monthly-update", element: <RedirectPreserveSearch to="/data/jato-monthly-update" /> },
@@ -329,7 +278,6 @@ const router = createBrowserRouter([
       heroKicker="01 / Specification Scope"
       title="Specification Page"
     />) },
-    { path: "data-management", element: withPageLoader(<DataManagementPage />) },
     { path: "engineering", element: <RedirectPreserveSearch to="/data/config-import" /> },
     { path: "review", element: <RedirectPreserveSearch to="/data/matching-review" /> },
     { path: "crud", element: <RedirectPreserveSearch to="/data-management" /> },
