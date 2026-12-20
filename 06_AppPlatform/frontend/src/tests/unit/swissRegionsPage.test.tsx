@@ -813,8 +813,9 @@ it("locates the nearest public 150 kW connector without adding sockets, using si
   expect(screen.getByLabelText("商家详情").textContent).toContain("单接口最高标注：150 kW");
   fireEvent.click(screen.getByText("Charger 6"));
   expect(screen.getByLabelText("商家详情").textContent).toContain("单接口最高标注：未知");
-  expect(fetch).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByText("充电站"));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("刷新结果"));
   await screen.findByText(/定位最近公开站（≥150 kW）/);
   expect(screen.getAllByRole("button", { name: /定位最近/ })).toHaveLength(1);
 });
@@ -848,6 +849,33 @@ it("loads chargers on demand, sorts by distance and keeps private pins separate"
   expect(request).not.toHaveBeenCalled();
 });
 
+it("retries only the failed lookup stage and keeps the original centre despite unsent input", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockRejectedValueOnce(new Error("geocoder offline"))
+    .mockResolvedValueOnce(Response.json({ results: [{ attrs: { lat: 46.95, lon: 7.44 } }] }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ elements: [{
+      type: "node", id: 7, lat: 46.95, lon: 7.44, tags: { shop: "car", name: "Garage", brand: "Toyota", "addr:full": "Rue 1" },
+    }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  const input = screen.getByLabelText("城市、邮编或地址");
+  fireEvent.change(input, { target: { value: "Bern" } });
+  fireEvent.click(screen.getByText("搜索地点"));
+  fireEvent.click(await screen.findByText("重试定位"));
+  expect(fetch.mock.calls[2][0]).toBe(fetch.mock.calls[1][0]);
+  await screen.findByText("重试商家查询");
+  fireEvent.change(input, { target: { value: "Zürich" } });
+  fireEvent.click(screen.getByText("重试商家查询"));
+  fireEvent.change(await screen.findByLabelText("商家类型与销售品牌"), { target: { value: "brand:toyota" } });
+  fireEvent.click(screen.getByText("汽车商家"));
+  expect(screen.getByDisplayValue("Toyota (1)")).toBeTruthy();
+  expect(screen.getByText("直线距离起点：搜索「Bern」")).toBeTruthy();
+  expect(fetch.mock.calls[4][0]).toBe(fetch.mock.calls[3][0]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
 it("distinguishes a failed charging lookup from an empty result and ignores stale station responses", async () => {
   let finish!: (response: Response) => void;
   const late = new Promise<Response>(resolve => { finish = resolve; });
@@ -862,10 +890,12 @@ it("distinguishes a failed charging lookup from an empty result and ignores stal
   fireEvent.click(stations);
   await screen.findByText(/在线查询暂不可用/);
   expect(screen.queryByText(/充电站记录 \(0\)/)).toBeNull();
-  fireEvent.click(stations);
+  fireEvent.click(screen.getByText("重试充电站查询"));
   await screen.findByText(/充电站记录 \(0\)/);
   expect(screen.getByText(/不代表没有充电设施/)).toBeTruthy();
+  fireEvent.click(screen.getByText("刷新结果"));
   fireEvent.click(stations);
+  expect(fetch).toHaveBeenCalledTimes(4);
   fireEvent.click(screen.getByText("汽车商家"));
   await screen.findByText(/暂无公开汽车商家记录/);
   await act(async () => {

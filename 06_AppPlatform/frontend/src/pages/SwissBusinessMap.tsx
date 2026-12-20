@@ -69,7 +69,7 @@ type ShopGroup = { key: string; label: string; places: Business[] };
 const unbranded = "未标注品牌";
 type SearchOrigin = Point & { name?: string };
 type ShopView = {
-  shop: Business; origin: SearchOrigin; shops: Business[]; shopFilter: string; message: string; trial: boolean;
+  shop: Business; origin: SearchOrigin; shops: Business[]; shopFilter: string; trial: boolean;
   camera?: { center: [number, number]; zoom: number };
 };
 
@@ -115,7 +115,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [cantonPin, setCantonPin] = useState<MapPlace | null>(null);
   const selected = showCantons && cantonPin ? cantonPin : streetPlace;
   const [trial, setTrial] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<string | { retry: string | SearchOrigin }>("");
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
   const local = !charging && distanceM(origin, develier.lat, develier.lon) <= nearbyRadiusM;
@@ -306,7 +306,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   function checkCharging(shop: Business): void {
     const view = map.current;
     if (shops) setShopView({
-      shop, origin, shops, shopFilter, message, trial,
+      shop, origin, shops, shopFilter, trial,
       camera: view ? { center: view.getCenter().toArray(), zoom: view.getZoom() } : undefined,
     });
     void find(shop, true);
@@ -322,7 +322,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     setShops(shopView.shops);
     setShopFilter(shopView.shopFilter);
     setSelected(shopView.shop);
-    setMessage(shopView.message);
+    setMessage("");
     setTrial(shopView.trial);
     if (shopView.camera) map.current?.jumpTo(shopView.camera);
     setShopView(null);
@@ -333,16 +333,18 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     const controller = new AbortController();
     search.current = controller;
     const timer = window.setTimeout(() => controller.abort(), 18000);
+    let retry = target;
     setBusy(true);
     setMessage("");
     try {
       const point = typeof target === "string" ? await locate(target, controller.signal) : target;
       if (search.current !== controller) return;
-      if (!point) { setMessage("没有找到该地点，请尝试城市、邮编或完整地址。"); return; }
+      if (!point) { setMessage("没有找到该地点，仍显示原位置。请尝试城市、邮编或完整地址。"); return; }
       if (charging && point !== origin) setShopView(null);
       setCharging(stations);
       setTrial(false);
-      setOrigin(typeof target === "string" ? { ...point, name: `搜索「${target}」` } : point);
+      retry = typeof target === "string" ? { ...point, name: `搜索「${target}」` } : point;
+      setOrigin(retry);
       setShopFilter("");
       setShops(null);
       setSelected(!stations && point === develier ? develier : null);
@@ -350,10 +352,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       const results = await nearby(point, controller.signal, stations);
       if (search.current !== controller) return;
       setShops(results);
-      if (!results.length) setMessage(stations ? "该区域暂无充电站记录，不代表没有充电设施。" : "该区域暂无公开汽车商家记录。");
-      else if (results.length === 100) setMessage("结果已达 100 条显示上限，可能不完整。");
     } catch {
-      if (search.current === controller) setMessage("在线查询暂不可用，请重试。仍可查看已知网点。");
+      if (search.current === controller) setMessage({ retry });
     } finally {
       window.clearTimeout(timer);
       if (search.current === controller) setBusy(false);
@@ -398,8 +398,9 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           <button>搜索地点</button>
         </form>
         <div className="swiss-switch" role="group" aria-label="搜索类别">
-          <button aria-pressed={!charging} onClick={returnToShop}>{shopView ? "返回原门店" : "汽车商家"}</button>
-          <button aria-pressed={charging} onClick={() => void find(origin, true)}>充电站</button>
+          <button aria-pressed={!charging} disabled={!charging} onClick={returnToShop}>{shopView ? "返回原门店" : "汽车商家"}</button>
+          <button aria-pressed={charging} disabled={charging} onClick={() => void find(origin, true)}>充电站</button>
+          {!busy && shops && !message && <button onClick={() => void find(origin)}>刷新结果</button>}
         </div>
         {groups.length > 0 && <div className="swiss-controls">
           <select aria-label="商家类型与销售品牌" value={shopFilter} onChange={e => {
@@ -429,7 +430,14 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
         </div>
         {charging && shops && shops.length > 0 && <ChargingSummary stations={shops} choose={choose} />}
         {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
-        {message && <span role="status">{message}</span>}
+        {typeof message !== "string" ? <div className="swiss-legend" role="status">
+          <span>{typeof message.retry === "string" ? `定位「${message.retry}」失败，仍显示原位置。` : "在线查询暂不可用，仍可查看已知网点。"}</span>
+          <button type="button" onClick={() => void find(message.retry)}>
+            {typeof message.retry === "string" ? "重试定位" : charging ? "重试充电站查询" : "重试商家查询"}
+          </button>
+        </div> : message ? <span role="status">{message}</span>
+          : !busy && shops?.length === 0 ? <span role="status">{charging ? "该区域暂无充电站记录，不代表没有充电设施。" : "该区域暂无公开汽车商家记录。"}</span>
+          : !busy && shops?.length === 100 && <span role="status">结果已达 100 条显示上限，可能不完整。</span>}
         <div className="swiss-hits" key={salesByGap ? "gap:" + shopFilter : shopFilter}>
           {!salesByGap && dealerRows}
           <h2>周边 3 km · {charging ? "充电站记录" : filtered?.label ?? "公开商家"}{shops && ` (${nearbyPlaces.length})`}</h2>
