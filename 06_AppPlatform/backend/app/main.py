@@ -3,7 +3,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
+from starlette.types import Receive, Scope, Send
 
 from app.api.cache_headers import response_has_cache_control
 from app.api.routes.assistant import router as assistant_router
@@ -62,7 +65,28 @@ async def lifespan(_app: FastAPI):
             yield
 
 
+class PageDataGZip(GZipMiddleware):
+    # Only bulk JSON reads. Leave authentication, exports and MCP streams alone.
+    paths = frozenset({
+        f"{API_PREFIX}/analysis/overview",
+        f"{API_PREFIX}/market-scan/deck",
+        f"{API_PREFIX}/market-scan/positioning-pricing-deck",
+        f"{API_PREFIX}/market-scan/version-comparison-deck",
+        f"{API_PREFIX}/order-genius/matrix/batch",
+    })
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in self.paths:
+            # Starlette checks for a substring, which also matches gzip;q=0.
+            encodings = Headers(scope=scope).get("accept-encoding", "")
+            if any(token.strip() == "gzip" for token in encodings.split(",")):
+                await super().__call__(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(title=APP_NAME, version=APP_VERSION, lifespan=lifespan)
+app.add_middleware(PageDataGZip, minimum_size=4096, compresslevel=5)
 if _mcp_server is not None:
     mcp_asgi = _mcp_server.streamable_http_app()
     for location in sorted(_mcp_paths):

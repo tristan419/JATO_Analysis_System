@@ -1,6 +1,7 @@
 export type Point = { lat: number; lon: number };
 export type Business = Point & {
   name: string; address: string; phone?: string; website?: string; source?: string;
+  brand?: string; service?: string;
 };
 
 // Public municipal listing, not a claim of O&J affiliation. Coordinates: swisstopo address 101169333.
@@ -29,6 +30,7 @@ export async function nearby(point: Point, signal: AbortSignal): Promise<Busines
     const city = [t["addr:postcode"], t["addr:city"]].filter(Boolean).join(" ");
     const website = t.website || t["contact:website"];
     return [{ lat, lon, name: t.name, address: t["addr:full"] || [street, city].filter(Boolean).join(", "),
+      brand: t.brand, service: t.shop === "car" ? "汽车销售" : t.shop === "car_repair" ? "汽车维修" : undefined,
       phone: t.phone || t["contact:phone"], website: /^https?:\/\//i.test(website) ? website : undefined,
       source: `https://www.openstreetmap.org/${shop.type}/${shop.id}` }];
   });

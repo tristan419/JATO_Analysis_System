@@ -212,16 +212,6 @@ export function asMetaRecordArray(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter(isPlainRecord) : [];
 }
 
-export function getLoadingMetricValue(target: number, tick: number, fallback: number): number {
-  const base = target > 0 ? target : fallback;
-  const phase = (tick % 18) / 18;
-  return Math.round(base * (0.3 + phase * 0.95));
-}
-
-export function formatMetricValue(value: number): string {
-  return Math.max(0, Math.round(value)).toLocaleString();
-}
-
 export function isDashboardBootstrapping(
   filtersReady: boolean,
   loading: boolean,

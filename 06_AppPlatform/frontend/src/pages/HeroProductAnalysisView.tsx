@@ -13,6 +13,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../api/client";
 import { DeckExportDrawer, DeckFloatingDrawer } from "../components/deckControls";
 import { DeckSubpageNav } from "../components/DeckSubpageNav";
+import { PageLoadingShell } from "../components/PageFeedback";
 import { DEFAULT_EXPORT, ExportPanel, type ExportSettings } from "../components/ExportPanel";
 import { RankingTrendPopover } from "../components/RankingTrendDrawer";
 import { SlideLayoutEditor } from "../components/SlideLayoutEditor";
@@ -1605,15 +1606,11 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
           </section>
         ) : null}
 
-        {!deck ? (
-          <HeroProductDeckFallback
-            loading={loading}
-            error={error}
-            onRetry={refreshDeck}
-          />
+        {!deck && error ? (
+          <HeroProductDeckFallback error={error} onRetry={refreshDeck} />
         ) : (
           <div className="market-scan-content" aria-busy={loading}>
-            <div className="market-scan-slide-shell-actions">
+            <div className="market-scan-slide-shell-actions" style={deck ? undefined : { visibility: "hidden" }}>
               <div className="market-scan-slide-shell-meta">
                 <span className={`market-scan-toolbar-chip slide-edit-shell-chip${slideEditMode ? " is-active" : ""}`}>
                   {slideEditMode ? "Edit Mode" : "Preview"}
@@ -1624,6 +1621,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                 {slideEditMode ? "返回 Preview" : "一键 Edit"}
               </button>
             </div>
+            {!deck ? <PageLoadingShell preview={slidePreview} label="Loading Hero Product…" /> : (
             <div ref={slidePreview.shellRef} className="market-scan-slide-shell">
               <div className="market-scan-slide-scale-box" style={slidePreview.scaleBoxStyle}>
                 <div
@@ -1669,6 +1667,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                 </div>
               </div>
             </div>
+            )}
           </div>
         )}
         <DeckExportDrawer
@@ -1718,27 +1717,19 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
   );
 }
 
-function HeroProductDeckFallback({ loading, error, onRetry }: { loading: boolean; error: string; onRetry: () => void }) {
+function HeroProductDeckFallback({ error, onRetry }: { error: string; onRetry: () => void }) {
   return (
     <div className="market-scan-content hero-product-fallback">
       <div className="market-scan-slide-shell">
-        <section className={`hero-product-fallback-frame${error ? " is-error" : ""}`}>
+        <section className="hero-product-fallback-frame is-error">
           <div className="hero-product-fallback-copy">
-            <span>{loading ? "Loading" : error ? "Request failed" : "Waiting"}</span>
-            <h2>{loading ? "正在生成 Hero Product deck" : error ? "Hero Product 数据没有加载成功" : "等待 Hero Product 数据"}</h2>
-            <p>
-              {loading
-                ? "正在从 JATO 销量数据和价格源合成六页分析。"
-                : error
-                  ? "请确认当前前端代理连接的是包含 Hero Product API 的后端服务。"
-                  : "页面结构已就绪，数据返回后会自动渲染 16:9 分析页。"}
-            </p>
-            {error ? <code>{error}</code> : null}
-            {error ? (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
-                Retry
-              </button>
-            ) : null}
+            <span>Request failed</span>
+            <h2>Hero Product 数据没有加载成功</h2>
+            <p>请确认当前前端代理连接的是包含 Hero Product API 的后端服务。</p>
+            <code>{error}</code>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
+              Retry
+            </button>
           </div>
           <div className="hero-product-fallback-grid" aria-hidden="true">
             {Array.from({ length: 6 }).map((_, index) => (

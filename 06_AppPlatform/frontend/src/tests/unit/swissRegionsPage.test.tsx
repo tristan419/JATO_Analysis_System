@@ -30,6 +30,7 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
     "2026-11": { cars: { ZH: 7, FL: 3, unknown: 1 }, lcv: { ZH: 2, BE: 1 } },
   } });
   const { container } = render(<SwissRegionsPage />);
+  expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("州级上牌"));
   await screen.findByText("11");
   expect(screen.queryByText(/瑞士分州月更/)).toBeNull();
@@ -51,6 +52,8 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
   fireEvent.click(screen.getByText("商家地图"));
   expect(screen.getByText("店 A")).toBeTruthy();
   expect(screen.getByText(/1 行格式无效/)).toBeTruthy();
+  fireEvent.click(screen.getByText("州级上牌"));
+  expect(screen.getByLabelText("Bern · 0")).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(1);
 });
 
@@ -67,14 +70,18 @@ it("opens businesses by default and keeps addresses usable without WebGL or mont
   request.mockRejectedValueOnce(new Error("No report"));
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
     type: "way", id: 12, center: { lat: 47.36, lon: 7.31 },
-    tags: { name: "Garage A", "addr:street": "Rue du Test", "addr:housenumber": "2", website: "javascript:bad" },
+    tags: { name: "Garage A", shop: "car_repair", brand: "Škoda", "addr:street": "Rue du Test", "addr:housenumber": "2", website: "javascript:bad" },
   }] }));
   vi.stubGlobal("fetch", fetch);
   render(<SwissRegionsPage />);
   expect(screen.getByText("商家地图").getAttribute("aria-pressed")).toBe("true");
   await screen.findByText("Garage A");
-  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.36,7.31,Rue 3, Develier" } });
+  expect(screen.getByText("汽车维修 · Škoda")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.36,7.31,Rue 3, Develier\nFar,47.4,8.5" } });
+  expect(screen.getByText("本页网点 · 不限距离 (2)")).toBeTruthy();
+  expect(screen.getByText("周边 3 km · 公开商家 (2)")).toBeTruthy();
   fireEvent.click(screen.getByText("Garage A"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("公开标注品牌：Škoda");
   expect(screen.getByLabelText("商家详情").textContent).toContain("Rue du Test 2");
   expect(screen.queryByText(/官网/)).toBeNull();
   expect(screen.getByText(/导航 ↗/).getAttribute("href")).toContain("destination=47.360000%2C%207.310000");
@@ -111,7 +118,7 @@ it("handles lookup failure without claiming the business is an authorized dealer
   expect(screen.getByLabelText("商家详情").textContent).toContain("Route de Delémont 63");
   expect(screen.getByText(/公开商家不代表/)).toBeTruthy();
   fireEvent.click(screen.getByText("州级上牌"));
-  expect(screen.getByText(/尚未发布瑞士分州月报/)).toBeTruthy();
+  expect(await screen.findByText(/尚未发布瑞士分州月报/)).toBeTruthy();
 });
 
 it("publishes a separate Swiss preview only on explicit admin confirmation", async () => {

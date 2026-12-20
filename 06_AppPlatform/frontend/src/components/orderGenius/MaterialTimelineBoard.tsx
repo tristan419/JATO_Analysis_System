@@ -1,3 +1,4 @@
+import { LoadingSurface } from "../LoadingSurface";
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { api } from "../../api/client";
 import type { MaterialAssetRequest, MaterialIdentity } from "../../types/materialAssets";
@@ -151,7 +152,7 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
   const pan = (direction: number): void => { const offset = Math.min(Math.max(direction * months.length, minimum - from), maximum - to); setWindow(from + offset, to + offset); };
   return <section className={`mw-board${expanded ? "" : " is-collapsed"}`} aria-label={t("Notice Board", "物料公告")}>
     <header className="mw-toolbar"><button type="button" className="mw-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "▾" : "▸"} {t("Notice Board", "物料公告")}</button>
-      <span className="mw-muted" role="status">{!ready ? t("Loading…", "读取中…") : load.error ? t("Read failed", "读取失败") : `${rows.length} ${t("materials", "基准物料")}`}</span>
+      {!ready ? <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} /> : <span className="mw-muted" role="status">{load.error ? t("Read failed", "读取失败") : `${rows.length} ${t("materials", "基准物料")}`}</span>}
       <span className="mw-spacer" />
       <button type="button" aria-label={t("Reload", "重读")} onClick={() => setRevision(v => v + 1)}>↻</button>
       <button type="button" onClick={() => setLanguage(language === "en" ? "zh" : "en")}>{language === "en" ? "中文" : "EN"}</button>

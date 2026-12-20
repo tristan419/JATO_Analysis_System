@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useState, type ReactElement } from "react";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { LoadingSurface } from "../components/LoadingSurface";
+import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
 import "./SwissRegionsPage.css";
@@ -98,12 +100,14 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [registrations, setRegistrations] = useState(false);
 
   useEffect(() => {
+    if (!registrations || data) return;
+    setError("");
     const controller = new AbortController();
     request<Dataset>("/market-scan/swiss-regions", { signal: controller.signal }).then(setData).catch(reason => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "无法读取月报");
     });
     return () => controller.abort();
-  }, []);
+  }, [registrations, data]);
 
   const periods = Object.keys(data?.months ?? {}).sort().reverse();
   const period = month || periods[0];
@@ -132,9 +136,9 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         <button aria-pressed={registrations} onClick={() => setRegistrations(true)}>州级上牌</button>
       </div>
     </header>
-    <Suspense fallback={<p role="status">加载在线地图…</p>}>
+    <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
       <SwissBusinessMap dealers={dealers} layer={registrations ? { counts, selected, select: setSelected } : null}>
-        {error ? <p role="alert">{error}</p> : !data ? <p role="status">读取瑞士月报…</p> : <>
+        {error ? <p role="alert">{error}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
           <div className="swiss-controls">
             <select aria-label="上牌月份" value={period ?? ""} disabled={!period} onChange={e => setMonth(e.target.value)}>
               {!period && <option value="">暂无月份</option>}

@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preload" href="/intro/signature.webp" as="image" />
     <title>JATO App Platform</title>
     <style>
       html,
@@ -13,78 +14,83 @@
         margin: 0;
       }
 
+      @keyframes ojeur-reveal { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes ojeur-travel { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+      .ojeur-beam { height: 2px; overflow: hidden; pointer-events: none; }
+      .ojeur-beam::before {
+        content: ""; display: block; width: 40%; height: 100%;
+        background: linear-gradient(90deg, transparent, #00dc98, #287eff, transparent);
+        animation: ojeur-travel 1.25s ease-in-out infinite;
+      }
       .bootstrap-loading {
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        background: #0b1119;
-        color: #e5edf7;
-        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        display: none; position: fixed; inset: 0; overflow: hidden;
+        grid-template-columns: minmax(0, 1fr); place-items: center; background: #020806; color: #c8d5da;
+        font: 500 13px/20px "Helvetica Neue", Helvetica, Arial, sans-serif;
       }
-
-      .bootstrap-loading__panel {
-        width: min(360px, calc(100vw - 48px));
-        border: 1px solid rgba(148, 163, 184, 0.28);
-        background: #101722;
-        padding: 24px;
+      .bootstrap-loading.is-opening-dashboard,
+      #root:empty + .bootstrap-loading,
+      #root:has(> .workspace-access-pending) + .bootstrap-loading,
+      #root:has(> .loading-route) + .bootstrap-loading { display: grid; z-index: 10000; }
+      #root:empty + .bootstrap-loading .access-label,
+      #root:not(:empty) + .bootstrap-loading .boot-label { display: none; }
+      .opening-frame {
+        position: relative; width: min(100vw, 177.78dvh); aspect-ratio: 16 / 9;
+        animation: ojeur-reveal 140ms ease-out;
       }
-
-      .bootstrap-loading__kicker {
-        margin: 0 0 12px;
-        color: #60a5fa;
-        font-size: 12px;
-        font-weight: 800;
-        letter-spacing: 0.12em;
+      .opening-brand {
+        position: absolute; left: 50%; top: 50%; width: min(100%, 980px); aspect-ratio: 16 / 9;
+        transform: translate(-50%, -50%); background: center / contain no-repeat url("/intro/signature.webp");
       }
-
-      .bootstrap-loading__title {
-        margin: 0;
-        font-size: 24px;
-        font-weight: 700;
-        letter-spacing: 0;
+      /* The two light trails converge on the E, even before the artwork has arrived. */
+      .opening-brand::before, .opening-brand::after {
+        content: ""; position: absolute; width: 9.1%; height: 3.5%; left: 45.7%; top: 35.6%;
+        background: #00e493; box-shadow: 0 0 24px #00e49380;
+        animation: ojeur-ignition 2.1s cubic-bezier(.22,.74,.22,1) infinite;
       }
-
-      .bootstrap-loading__detail {
-        margin: 8px 0 18px;
-        color: #94a3b8;
-        font-size: 14px;
+      .opening-brand::after {
+        background: #1679ff; box-shadow: 0 0 24px #1679ff88; left: 43.8%; top: 46.6%;
+        --travel: 340%;
       }
-
-      .bootstrap-loading__bar {
-        height: 3px;
-        overflow: hidden;
-        background: #1e293b;
+      @keyframes ojeur-ignition {
+        0% { opacity: 0; transform: translateX(var(--travel, -340%)) skewX(-31deg) scale(2.6,.08); }
+        12% { opacity: .92; }
+        36% { opacity: 1; transform: translateX(0) skewX(-31deg); }
+        64%, 100% { opacity: 0; transform: translateX(0) skewX(-31deg); }
       }
-
-      .bootstrap-loading__bar::before {
-        content: "";
-        display: block;
-        width: 42%;
-        height: 100%;
-        background: #2563eb;
-        animation: bootstrap-loading-bar 1.2s ease-in-out infinite;
+      @media (orientation: portrait) { .opening-frame { width: 145vw; } }
+      .opening-frame video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+      .opening-frame.is-playing video { opacity: 1; }
+      .opening-frame.is-playing :is(.opening-status,.opening-brand) { visibility: hidden; }
+      .opening-frame.is-playing .opening-brand::before, .opening-frame.is-playing .opening-brand::after { animation: none; }
+      .opening-status { position: absolute; top: calc(50% + min(29%, 160px)); width: 100%; text-align: center; }
+      .opening-status .ojeur-beam { margin: 0 auto 10px; width: min(32vw, 250px); background: #162623; }
+      .opening-sound, .opening-skip {
+        position: absolute; right: 20px; bottom: max(20px, env(safe-area-inset-bottom));
+        border: 1px solid #ffffff59; background: #050b11be; color: white; cursor: pointer;
+        border-radius: 22px; font: inherit; padding: 9px 16px;
       }
-
-      @keyframes bootstrap-loading-bar {
-        0% {
-          transform: translateX(-110%);
-        }
-        100% {
-          transform: translateX(260%);
-        }
+      .opening-skip { right: auto; left: 20px; cursor: pointer; }
+      .opening-sound { cursor: pointer; }
+      .bootstrap-loading.is-intro .access-label { display: none; }
+      .bootstrap-loading.is-intro .boot-label { display: inline; }
+      @media (prefers-reduced-motion: reduce) {
+        .opening-frame, .ojeur-beam::before { animation: none; }
+        .opening-brand::before, .opening-brand::after { display: none; }
       }
     </style>
   </head>
   <body>
-    <div id="root">
-      <div class="bootstrap-loading" role="status" aria-live="polite">
-        <div class="bootstrap-loading__panel">
-          <p class="bootstrap-loading__kicker">JATO ANALYSIS SYSTEM</p>
-          <p class="bootstrap-loading__title">Loading workspace</p>
-          <p class="bootstrap-loading__detail">Preparing the nearest access route.</p>
-          <div class="bootstrap-loading__bar"></div>
+    <div id="root"></div>
+    <div class="bootstrap-loading" role="status" aria-live="polite">
+      <div class="opening-frame" aria-label="OJEUR">
+        <div class="opening-brand" aria-hidden="true"></div>
+        <div class="opening-status">
+          <div class="ojeur-beam" aria-hidden="true"></div>
+          <span class="boot-label">Opening workspace…</span><span class="access-label">Checking access…</span>
         </div>
       </div>
+      <button type="button" class="opening-skip" hidden>Skip intro</button>
+      <button type="button" class="opening-sound" hidden>Sound off</button>
     </div>
     <script>
       (function () {
@@ -152,6 +158,7 @@
           var url = new URL(window.location.href);
           url.hostname = nextHost;
           setTransferParams(url, payload);
+          window.__JATO_ROUTE_REDIRECTING__ = true;
           window.location.replace(url.toString());
           return true;
         }

@@ -17,6 +17,7 @@ function BusinessCard({ place }: { place: Business }): ReactElement {
   return <section className="swiss-detail" aria-label="商家详情">
     <small>{place.source ? "公开商家" : "本页添加的网点"}</small>
     <h2>{place.name}</h2>
+    {place.brand && <p>公开标注品牌：{place.brand}</p>}
     <p>{place.address || "暂无公开地址 · " + coords}</p>
     {street && <p>附近街道：{street} <small>· swisstopo</small></p>}
     {place.phone && <a href={"tel:" + place.phone.replace(/[^0-9+]/g, "")}>{place.phone}</a>}
@@ -47,8 +48,9 @@ export default function SwissBusinessMap({ dealers, layer, children }: {
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
   const local = Math.hypot((origin.lat - develier.lat) * 111, (origin.lon - develier.lon) * 76) <= 3;
-  const places = [...dealers, ...(local ? [develier] : []), ...shops];
-  const active = places.find(p => p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
+  const nearbyPlaces = local ? [develier, ...shops] : shops;
+  const places = [...dealers, ...nearbyPlaces];
+  const active = places.find(p => p.source === selected?.source && p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
 
   useEffect(() => {
     if (!canvas.current) return;
@@ -115,6 +117,14 @@ export default function SwissBusinessMap({ dealers, layer, children }: {
   function choose(place: Business): void {
     setSelected(place);
     map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 15.5) });
+  }
+
+  function placeButton(place: Business, index: number): ReactElement {
+    return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
+      <strong>{place.name}</strong>
+      {(place.service || place.brand) && <span>{[place.service, place.brand].filter(Boolean).join(" · ")}</span>}
+      <span>{place.address || "暂无公开地址"}</span>
+    </button>;
   }
 
   useEffect(() => {
@@ -191,15 +201,13 @@ export default function SwissBusinessMap({ dealers, layer, children }: {
           <button>搜索地点</button>
         </form>
         {active && <BusinessCard key={active.source ?? "local"} place={active} />}
-        <h2>周边 3 km · 汽车销售与维修 ({shops.length + Number(local)})</h2>
         {busy && <span role="status">查找附近商家…</span>}
         {message && <span role="status">{message}</span>}
         <div className="swiss-hits">
-          {places.map((place, i) => <button key={place.source ?? i} aria-pressed={place === active}
-            onClick={() => choose(place)}>
-            <strong>{place.name}</strong>
-            <span>{!place.source && "本页网点 · "}{place.address || "暂无公开地址"}</span>
-          </button>)}
+          {dealers.length > 0 && <h2>本页网点 · 不限距离 ({dealers.length})</h2>}
+          {dealers.map(placeButton)}
+          <h2>周边 3 km · 公开商家 ({nearbyPlaces.length})</h2>
+          {nearbyPlaces.map(placeButton)}
         </div>
         <div className="swiss-legend">
           <span>蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&amp;J 授权门店。</span>

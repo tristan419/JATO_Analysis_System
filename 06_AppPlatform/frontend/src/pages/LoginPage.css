@@ -1,0 +1,112 @@
+.login-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(440px, 1fr);
+  min-height: calc(100vh - var(--candidate-banner-height, 0px));
+  min-height: calc(100svh - var(--candidate-banner-height, 0px));
+  background: #fff;
+  color: #101b1d;
+  letter-spacing: 0;
+}
+.login-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(36px, 4.5vw, 100px);
+  color: white;
+  background: #081414;
+}
+.login-hero::before {
+  content: ""; position: absolute; inset: 0;
+  background:
+    linear-gradient(180deg, #02101259, transparent 42%, #0210120d 56%, #020c0ef0),
+    #081414 url("../assets/jaecoo-night.webp") 96% center / cover no-repeat;
+}
+.login-mark, .login-caption { position: relative; }
+@keyframes login-dolly {
+  from { transform: scale(1.015); }
+  to { transform: scale(1.075); }
+}
+@media (min-width: 791px) and (prefers-reduced-motion: no-preference) {
+  .login-hero::before { animation: login-dolly 16s ease-in-out alternate infinite; }
+  /* Keep the same playing element throughout the handoff, without covering the form. */
+  #root:has(> .login-page) + .bootstrap-loading.is-intro:has(.is-playing) {
+    display: grid; top: var(--candidate-banner-height, 0px); right: auto;
+    width: min(calc(100% * 5 / 9), 100% - 440px);
+    pointer-events: none; background: transparent;
+    animation: ojeur-reveal 280ms ease-out;
+  }
+  .login-page .login-mark, .login-page .login-caption { z-index: 1; }
+  #root:has(> .login-page) + .bootstrap-loading .opening-frame {
+    width: 100%; height: 100%; aspect-ratio: auto;
+    background: linear-gradient(180deg, #021012b0, transparent 35%, transparent 64%, #020c0eed);
+  }
+  #root:has(> .login-page) + .bootstrap-loading video {
+    object-fit: cover; mask-image: linear-gradient(transparent, black 28%, black 68%, transparent);
+  }
+  #root:has(> .login-page) + .bootstrap-loading button { pointer-events: auto; z-index: 2; }
+}
+.login-mark {
+  width: clamp(150px, 13vw, 240px);
+  aspect-ratio: 3.4 / 1;
+  background: center 47% / 180% auto no-repeat url("/intro/signature.webp");
+  filter: contrast(1.09);
+  mix-blend-mode: screen;
+}
+.login-caption { font-size: clamp(30px, 3.7vw, 82px); letter-spacing: -.045em; line-height: 1.08; }
+.login-caption span {
+  display: flex; align-items: center; gap: 12px; margin-bottom: 16px;
+  font-size: 11px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase;
+}
+.login-caption span::before {
+  content: ""; width: 38px; height: 3px;
+  background: linear-gradient(105deg, #09e097 46%, transparent 47% 53%, #398cff 54%);
+}
+.login-panel { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 48px; }
+.login-panel form { width: min(100%, 370px); min-width: 0; }
+.login-panel h1 { font-size: 40px; font-weight: 600; line-height: 1.15; letter-spacing: -.045em; }
+.login-panel p { margin: 10px 0 34px; color: #576568; font-size: 16px; }
+.login-panel [role="alert"] { margin: -12px 0 20px; color: #a83026; overflow-wrap: anywhere; }
+.login-panel label { display: block; margin: 20px 0 7px; font-weight: 600; }
+.login-panel input, .login-panel button, .login-panel .login-viewer {
+  width: 100%; height: 50px; border: 1px solid #c4cdce; border-radius: 8px;
+  background: #fff; color: inherit; font: inherit; font-size: 16px;
+}
+.login-panel input { padding: 0 14px; }
+.login-panel input:focus { border-color: #087865; outline: 3px solid #0aab841f; }
+.login-panel button, .login-panel .login-viewer {
+  display: flex; justify-content: center; align-items: center; gap: 12px;
+  font-weight: 600; cursor: pointer; font-size: 15px; text-decoration: none;
+}
+.login-panel :is(button, .login-viewer):focus-visible { outline: 3px solid #2278df; outline-offset: 3px; }
+.login-panel :is(button, .login-viewer):hover { background: #f2f6f6; }
+.login-password { position: relative; }
+.login-password input { padding-right: 56px; }
+.login-password button {
+  position: absolute; right: 4px; top: 4px; width: 42px; height: 42px;
+  border: 0; background: transparent; color: #536465;
+}
+.login-panel button[type="submit"] { margin-top: 28px; border: 0; background: #0b2325; color: white; }
+.login-panel button[type="submit"]:hover { background: #123d3d; }
+.login-panel button:disabled { opacity: .65; cursor: progress; }
+.login-divider { display: flex; align-items: center; gap: 15px; margin: 22px 0; color: #657172; }
+.login-divider::before, .login-divider::after { content: ""; height: 1px; flex: 1; background: #dfe5e5; }
+
+.login-google + .login-viewer { margin-top: 12px; }
+
+@media (max-width: 790px) {
+  .login-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: clamp(100px, 23svh, 215px) 1fr; }
+  .login-hero { justify-content: center; padding: 0 7vw; background-position: 72% 48%; }
+  .login-caption { display: none; }
+  .login-mark { width: clamp(120px, 33vw, 170px); }
+  .login-panel { align-items: start; padding: 36px 7vw max(32px, env(safe-area-inset-bottom)); }
+  .login-panel h1 { font-size: 34px; }
+  .login-panel p { margin-bottom: 24px; }
+}
+@media (max-width: 790px) and (max-height: 730px) {
+  .login-page { grid-template-rows: 90px 1fr; }
+  .login-panel { padding-block: 22px; }
+  .login-panel p, .login-divider { margin-block: 12px; }
+  .login-panel label { margin-top: 14px; }
+}

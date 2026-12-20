@@ -1,5 +1,10 @@
+import { warmPage } from "./pageImports";
+import { isCandidatePreviewOrigin } from "./utils/candidateRuntime";
+import { isKnownAppRoute, isRouteAllowedForRole } from "./utils/pageNavigation";
+
 type RouteProbeWindow = Window & typeof globalThis & {
   __JATO_ROUTE_PROBE_IN_FLIGHT__?: boolean;
+  __JATO_ROUTE_REDIRECTING__?: boolean;
 };
 
 const PROBE_INFLIGHT_KEY = "jato_route_probe_inflight_v1";
@@ -37,6 +42,21 @@ async function waitForInitialRouteProbe(): Promise<void> {
 }
 
 async function bootApp(): Promise<void> {
+  const routeReady = waitForInitialRouteProbe();
+  void routeReady.then(() => {
+    if ((window as RouteProbeWindow).__JATO_ROUTE_REDIRECTING__) return;
+    const params = new URLSearchParams(location.search);
+    if (["token", "code", "state"].some(key => params.has(key))) return;
+    const { pathname } = location;
+    if (!localStorage.getItem("jato_auth_token")) {
+      if (isCandidatePreviewOrigin(location)) return warmPage("/login");
+      if (!import.meta.env.VITE_AUTH_TOKEN && isKnownAppRoute(pathname) && !isRouteAllowedForRole(pathname, "viewer")) {
+        return warmPage("/dashboard");
+      }
+    }
+    warmPage(pathname);
+  });
+
   const cssPromise = import("./index.css");
   const appModulesPromise = Promise.all([
     import("react"),
@@ -46,7 +66,7 @@ async function bootApp(): Promise<void> {
   const [, [{ default: React }, ReactDOM, { default: App }]] = await Promise.all([
     cssPromise,
     appModulesPromise,
-    waitForInitialRouteProbe(),
+    routeReady,
   ]);
   const root = document.getElementById("root");
   if (!root) return;

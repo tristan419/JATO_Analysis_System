@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { api } from "../api/client";
+import { LoadingSurface } from "./LoadingSurface";
 import type {
   HermesProgressFeature,
   HermesProgressPhase,
@@ -132,7 +133,7 @@ export function HermesProgressSwimlane() {
   }, []);
 
   if (loading) {
-    return <div className="card crud-card" style={{ padding: 16, color: "#64748b", fontSize: 12 }}>Loading progress swimlanes...</div>;
+    return <LoadingSurface mode="inline" label="Loading progress swimlanes…" />;
   }
   if (error) {
     return <div className="card crud-card" style={{ padding: 16, color: "#dc2626", fontSize: 12 }}>{error}</div>;

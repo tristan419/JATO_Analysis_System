@@ -69,6 +69,7 @@ interface AuthContextValue {
 export interface AuthRefreshOptions {
   preserveSession?: boolean;
   requireSession?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface UserProfileUpdate {
@@ -228,6 +229,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       res = await fetchAuthEndpoint(options.requireSession ? "/auth/me?requireSession=true" : "/auth/me", {
         cache: options.requireSession ? "no-store" : undefined,
+        signal: options.signal,
         headers: {
           "X-Auth-Token": currentToken,
           "X-User-Name": username,
@@ -240,7 +242,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (storedToken !== localStorage.getItem(STORAGE_TOKEN)) return false;
     if (!res.ok) {
       const authenticationRejected = res.status === 401 || res.status === 403;
-      if (candidateOrigin && authenticationRejected && !preserveSession) {
+      if ((candidateOrigin || options.requireSession) && authenticationRejected && !preserveSession) {
         clearStoredAuth();
         setToken(null);
         setUser(null);
@@ -300,6 +302,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [applyUser]);
 
   useEffect(() => {
+    // LoginPage performs its own immediate, strict session check.
+    if (window.location.pathname === "/login") return;
     const candidateOrigin = isCandidatePreviewOrigin(window.location);
     const currentToken = candidateOrigin
       ? (localStorage.getItem(STORAGE_TOKEN) || "").trim()

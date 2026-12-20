@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import type { FixedCanvasPreviewState } from "../utils/useFixedCanvasPreview";
 import { LoadingSurface } from "./LoadingSurface";
 
 export type PageBannerTone = "error" | "warning" | "info" | "success";
@@ -16,6 +17,7 @@ interface PageLoadingShellProps {
   label: string;
   detail?: string;
   kicker?: string;
+  preview?: FixedCanvasPreviewState;
 }
 
 interface PageBannerStackProps {
@@ -26,7 +28,16 @@ function hasBannerMessage(item: PageBannerItem) {
   return item.message !== null && item.message !== undefined && item.message !== false;
 }
 
-export function PageLoadingShell({ label, detail, kicker }: PageLoadingShellProps) {
+export function PageLoadingShell({ label, detail, kicker, preview }: PageLoadingShellProps) {
+  if (preview) {
+    return (
+      <div className="market-scan-slide-shell" ref={preview.shellRef}>
+        <div className="market-scan-slide-scale-box deck-loading-canvas" style={preview.scaleBoxStyle}>
+          <LoadingSurface mode="refresh" label={label} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="page-loading-shell">
       <LoadingSurface mode="overlay" label={label} detail={detail} kicker={kicker} />

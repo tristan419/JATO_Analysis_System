@@ -574,6 +574,7 @@ export function CustomerInsightsPage({
 
         {loading && !deck ? (
           <PageLoadingShell
+            preview={slidePreview}
             kicker="VOC"
             label={mode === "benchmark" ? benchmarkCopy.loadingLabel : "正在整理 live forum VOC"}
             detail={

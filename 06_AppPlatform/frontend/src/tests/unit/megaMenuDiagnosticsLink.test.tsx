@@ -5,9 +5,11 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MegaMenu } from "../../components/MegaMenu";
+import { warmPage } from "../../pageImports";
 import { MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
 
 const logoutMock = vi.fn();
+vi.mock("../../pageImports", () => ({ warmPage: vi.fn() }));
 
 vi.mock("../../contexts/AuthContext", () => ({
   useAuth: () => ({
@@ -46,7 +48,28 @@ describe("MegaMenu route diagnostics entry", () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  it("warms just the intended page, not links passed over or a closed menu", () => {
+    vi.useFakeTimers();
+    render(<MemoryRouter initialEntries={["/dashboard"]}><MegaMenu /></MemoryRouter>);
+    const trigger = screen.getByRole("button", { name: /Market Scan/i });
+    fireEvent.click(trigger);
+    const link = screen.getByRole("menuitem", { name: /Hero Product/i });
+    fireEvent.mouseEnter(link);
+    vi.advanceTimersByTime(80);
+    fireEvent.mouseLeave(link);
+    vi.advanceTimersByTime(200);
+    expect(warmPage).not.toHaveBeenCalled();
+    fireEvent.focus(link);
+    vi.advanceTimersByTime(150);
+    expect(warmPage).toHaveBeenCalledWith("/market/advanced-analysis");
+    fireEvent.mouseEnter(link);
+    fireEvent.click(trigger);
+    vi.advanceTimersByTime(200);
+    expect(warmPage).toHaveBeenCalledTimes(1);
   });
 
   it("exposes diagnostics from the profile popover and mobile drawer", () => {

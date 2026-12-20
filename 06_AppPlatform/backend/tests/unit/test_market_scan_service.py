@@ -524,9 +524,10 @@ def test_query_market_scan_deck_clamps_ranking_limit_to_top10(monkeypatch: pytes
     assert observed["body_types"] == 0
 
 
-def test_query_ranking_trend_returns_iso_months_and_market_share_denominator(
+@pytest.fixture
+def ranking_frame(
     monkeypatch: pytest.MonkeyPatch,
-) -> None:
+) -> pd.DataFrame:
     class FakeTable:
         def __init__(self, frame: pd.DataFrame) -> None:
             self._frame = frame
@@ -550,10 +551,10 @@ def test_query_ranking_trend_returns_iso_months_and_market_share_denominator(
         trim=None,
         length="Length",
         msrp="MSRP",
-        origin=None,
+        origin="Origin",
         segment="Segment",
         powertrain="Powertrain",
-        body_type=None,
+        body_type="Body",
         drive_type=None,
         registration_type=None,
         month_columns=("2025 Apr", "2025 Feb", "2025 Jan", "2025 Dec"),
@@ -594,7 +595,12 @@ def test_query_ranking_trend_returns_iso_months_and_market_share_denominator(
     monkeypatch.setattr(market_scan_service.repo, "current_dataset_token", lambda: "test-token")
     monkeypatch.setattr(market_scan_service.repo, "_open_dataset", lambda: FakeDataset(frame))
     monkeypatch.setattr(market_scan_service.repo, "_build_filter_expression", lambda filters: None)
+    return frame
 
+
+def test_query_ranking_trend_returns_iso_months_and_market_share_denominator(
+    ranking_frame: pd.DataFrame,
+) -> None:
     result = market_scan_service.query_ranking_trend(
         country="Spain",
         brand="KIA",
@@ -607,6 +613,33 @@ def test_query_ranking_trend_returns_iso_months_and_market_share_denominator(
     assert [item["sales"] for item in result["trend"]] == [10, 20, 30, 40]
     assert [item["marketShare"] for item in result["trend"]] == pytest.approx([0.1, 0.2, 0.3, 0.4])
     assert result["summary"]["marketShare"] == pytest.approx(0.4)
+
+
+def test_model_ranking_preserves_panel_scope_and_market_denominator(ranking_frame: pd.DataFrame) -> None:
+    ranking_frame["Origin"] = ["中系2", "中系"]
+    ranking_frame["Body"] = "SUV"
+    # Same model across fuels, segments and body types, including a non-Chinese row.
+    for overrides in (
+        {"Powertrain": "PHEV"}, {"Segment": "SUV A"}, {"Origin": "欧系"},
+        {"Segment": "Car A", "Body": "sedan"}, {"Segment": "SUV B"},
+    ):
+        ranking_frame.loc[len(ranking_frame)] = {**ranking_frame.iloc[0].to_dict(), **overrides}
+
+    def query(**filters: str) -> dict:
+        return market_scan_service.query_ranking_trend(
+            country="Spain", model="KIA EV3", target_period="2025-02",
+            fuel_types=["BEV,PHEV"], **filters,
+        )
+
+    panel = query(segment="SUV A0, SUV A", origin="中系", panel_fuel="BEV")
+    assert [item["sales"] for item in panel["trend"]] == [20, 40]
+    assert panel["summary"]["marketShare"] == pytest.approx(40 / 140)
+    assert query(segment="SUV A0")["summary"]["currentMonthSales"] == 60
+    assert query(segment=market_scan_service.ALL_SUV_DRILLDOWN_KEY)["summary"]["currentMonthSales"] == 100
+    assert query(body_type="sedan")["summary"]["currentMonthSales"] == 20
+    assert query(body_type="sedan, SUV")["summary"]["currentMonthSales"] == 120
+    ranking_frame.loc[0, "2025 Feb"] = 0
+    assert query(segment="SUV A0", origin="中系", panel_fuel="BEV")["summary"]["currentMonthSales"] == 0
 
 
 def test_clear_market_scan_local_cache_removes_cached_decks() -> None:

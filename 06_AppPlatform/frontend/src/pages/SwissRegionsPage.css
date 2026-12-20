@@ -13,9 +13,12 @@
 .swiss-switch button[aria-pressed=true], .swiss-nearby {
   color: #175ec2; background: white; font-weight: 600; box-shadow: 0 1px 5px #12355b26;
 }
+.swiss-page > .page-loading-shell, .swiss-live {
+  height: clamp(540px, calc(100dvh - 185px), 1200px); min-height: 0;
+}
 .swiss-live {
   display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: 100%;
-  height: clamp(540px, calc(100dvh - 185px), 1200px); background: white;
+  background: white;
   overflow: hidden; border-radius: 16px; box-shadow: 0 2px 14px #1537551a;
 }
 .swiss-streets { grid-column: 2; position: relative; background: #edf1f4; }
