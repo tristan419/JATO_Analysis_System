@@ -26,6 +26,7 @@
         grid-template-columns: minmax(0, 1fr); place-items: center; background: #020806; color: #c8d5da;
         font: 500 13px/20px "Helvetica Neue", Helvetica, Arial, sans-serif;
       }
+      .bootstrap-loading.is-intro { display: grid; z-index: 10000; }
       #root:empty + .bootstrap-loading,
       #root:has(> .workspace-access-pending) + .bootstrap-loading { display: grid; }
       #root:empty + .bootstrap-loading .access-label,
@@ -41,11 +42,15 @@
       .opening-frame.is-playing .opening-status { visibility: hidden; }
       .opening-status { position: absolute; top: 79%; width: 100%; text-align: center; }
       .opening-status .ojeur-beam { margin: 0 auto 10px; width: min(32vw, 250px); background: #162623; }
-      .opening-sound {
+      .opening-sound, .opening-skip {
         position: absolute; right: 20px; bottom: max(20px, env(safe-area-inset-bottom));
         border: 1px solid #ffffff59; background: #050b11be; color: white; cursor: pointer;
         border-radius: 22px; font: inherit; padding: 9px 16px;
       }
+      .opening-skip { right: auto; left: 20px; cursor: pointer; }
+      .opening-sound { cursor: pointer; }
+      .bootstrap-loading.is-intro .access-label { display: none; }
+      .bootstrap-loading.is-intro .boot-label { display: inline; }
       @media (prefers-reduced-motion: reduce) {
         .opening-frame, .ojeur-beam::before { animation: none; }
       }
@@ -60,6 +65,7 @@
           <span class="boot-label">Opening workspace…</span><span class="access-label">Checking access…</span>
         </div>
       </div>
+      <button type="button" class="opening-skip" hidden>Skip intro</button>
       <button type="button" class="opening-sound" hidden>Sound off</button>
     </div>
     <script>
@@ -128,6 +134,7 @@
           var url = new URL(window.location.href);
           url.hostname = nextHost;
           setTransferParams(url, payload);
+          window.__JATO_ROUTE_REDIRECTING__ = true;
           window.location.replace(url.toString());
           return true;
         }
