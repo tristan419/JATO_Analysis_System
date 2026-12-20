@@ -7,6 +7,9 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { api } from "../../api/client";
 import { DataManagementPage } from "../../pages/DataManagementPage";
 
+const user = vi.hoisted(() => ({ role: "editor" }));
+vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user }) }));
+
 vi.mock("../../api/client", () => ({
   api: {
     getDataManagementOverview: vi.fn(),
@@ -175,11 +178,39 @@ async function expectHermesSubtabActive(label: string) {
 describe("DataManagementPage Hermes navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    user.role = "editor";
     setupApiMocks();
   });
 
   afterEach(() => {
     cleanup();
+  });
+
+  it.each(["viewer", "order_filler"])("skips protected requests on legacy links for %s without blocking Hermes", async role => {
+    user.role = role;
+    renderDataManagementRoute("/data-management");
+    expect(screen.getByText(/Editor access is required/)).toBeTruthy();
+    expect(screen.queryByText("正在读取数据总览")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "刷新概览" }));
+    fireEvent.click(screen.getByRole("button", { name: "Overview" }));
+    expect(api.hermesOverview).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "VOC" }));
+    expect(screen.queryByText("Refresh VOC Overview")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hermes" }));
+    await screen.findByTestId("history-map");
+    expect(api.hermesOverview).toHaveBeenCalledTimes(1);
+    expect(api.getDataManagementOverview).not.toHaveBeenCalled();
+    expect(api.getVocManagementOverview).not.toHaveBeenCalled();
+  });
+
+  it.each(["editor", "admin", "developer"])("lets %s read VOC but limits syncing to administrators", async role => {
+    user.role = role;
+    renderDataManagementRoute("/data-management?view=voc");
+    const sync = await screen.findByRole("button", { name: "Sync VOC to PostgreSQL" });
+    expect(sync.hasAttribute("disabled")).toBe(role === "editor");
+    fireEvent.click(screen.getByRole("button", { name: "Refresh VOC Overview" }));
+    expect(api.getVocManagementOverview).toHaveBeenCalledTimes(1);
+    expect(api.getDataManagementOverview).toHaveBeenCalledTimes(1);
   });
 
   it("loads just the summary on Overview and does not wait for it before mounting history", async () => {

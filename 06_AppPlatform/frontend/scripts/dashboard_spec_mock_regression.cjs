@@ -256,6 +256,11 @@ async function launchBrowser() {
 async function main() {
   const browser = await launchBrowser();
   const page = await browser.newPage();
+  // The CRUD redirect assertions below require an editor, not an anonymous visitor.
+  await page.addInitScript(() => {
+    localStorage.setItem('jato_auth_token', 'mock-editor');
+    localStorage.setItem('jato_user_role', 'editor');
+  });
 
   page.on('console', (message) => {
     const text = message.text();
@@ -300,6 +305,10 @@ async function main() {
           'Access-Control-Allow-Headers': 'Content-Type,X-Auth-Token,X-User-Role,X-User-Name',
         },
       });
+    }
+
+    if (path.endsWith('/auth/me')) {
+      return json(route, { username: 'regression', role: 'editor', profileComplete: true });
     }
 
     if (path.endsWith('/metadata/columns')) {

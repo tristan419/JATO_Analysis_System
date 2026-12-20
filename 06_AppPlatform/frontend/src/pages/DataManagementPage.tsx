@@ -14,6 +14,8 @@ import { MsrpDryrunDashboard } from "../components/MsrpDryrunDashboard";
 import { MsrpFinanceObservationsPanel } from "../components/MsrpFinanceObservationsPanel";
 import { MsrpPriceSalesEffectivenessPanel } from "../components/MsrpPriceSalesEffectivenessPanel";
 import { MsrpReconciliationPanel } from "../components/MsrpReconciliationPanel";
+import { useAuth } from "../contexts/AuthContext";
+import { isAdminRole } from "../utils/pageNavigation";
 import type {
   DataManagementAirflowStatus,
   DataManagementDomain,
@@ -458,7 +460,11 @@ function renderDomainRecentItems(
 export function DataManagementPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [overview, setOverview] = useState<DataManagementOverviewResponse | null>(null);
+  const { user } = useAuth();
+  const admin = isAdminRole(user?.role);
+  const canReadOverview = admin || user?.role === "editor";
+  const [overviewData, setOverview] = useState<DataManagementOverviewResponse | null>(null);
+  const overview = canReadOverview ? overviewData : null;
   const [vocOverview, setVocOverview] = useState<DataManagementVocOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [vocOverviewLoading, setVocOverviewLoading] = useState(true);
@@ -692,12 +698,12 @@ export function DataManagementPage() {
   }, [location.search]);
 
   useEffect(() => {
-    void loadOverview();
-  }, []);
+    if (canReadOverview) void loadOverview();
+  }, [canReadOverview]);
 
   useEffect(() => {
-    if (subpage === "admin" && !vocOverview) void loadVocOverview();
-  }, [subpage, vocOverview]);
+    if (canReadOverview && subpage === "admin" && !vocOverview) void loadVocOverview();
+  }, [canReadOverview, subpage, vocOverview]);
 
   useEffect(() => {
     if (subpage === "admin" && overview?.database.connected) {
@@ -706,7 +712,7 @@ export function DataManagementPage() {
   }, [subpage, crudTab, overview?.database.connected]);
 
   // Fill the shared metrics without blocking the selected panel.
-  const showHermesSummary = subpage === "hermes" || subpage === "overview";
+  const showHermesSummary = subpage === "hermes" || (canReadOverview && subpage === "overview");
   useEffect(() => {
     if (!showHermesSummary) return;
     if (!hermesOverview) void api.hermesOverview().then(setHermesOverview).catch(() => {});
@@ -1102,7 +1108,7 @@ export function DataManagementPage() {
             </p>
             <div className="dashboard-hero-actions crud-hero-actions">
               <Link to="/msrp">返回 MSRP</Link>
-              <button type="button" onClick={() => void loadOverview({ silent: true })} disabled={refreshing}>
+              <button type="button" onClick={() => void loadOverview({ silent: true })} disabled={!canReadOverview || refreshing}>
                 {refreshing ? "刷新中…" : "刷新概览"}
               </button>
             </div>
@@ -1130,6 +1136,9 @@ export function DataManagementPage() {
 
       <PageBannerStack
         items={[
+          ...(!canReadOverview && ["overview", "admin", "voc"].includes(subpage) ? [{
+            id: "overview-access", tone: "info" as const, message: "Editor access is required for data and VOC overviews.",
+          }] : []),
           ...(error ? [{ id: "data-management-error", tone: "error" as const, title: "Data Ops 加载失败", message: error }] : []),
         ]}
       />
@@ -1145,13 +1154,13 @@ export function DataManagementPage() {
         <button type="button" className={`admin-tab${subpage === "material-master" ? " is-active" : ""}`} onClick={() => setSubpage("material-master")}>Material Master</button>
       </div>
 
-      {subpage === "voc" ? (
+      {subpage === "voc" && canReadOverview ? (
         <div className="card crud-card">
           <div className="admin-card-header"><div><h2>VOC Operations</h2></div></div>
           <div style={{ padding: 16 }}>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <button type="button" className="btn btn-sm btn-primary"
-                disabled={vocSyncBusy}
+                disabled={!admin || vocSyncBusy}
                 onClick={() => {
                   setVocSyncBusy(true); setVocSyncError(""); setVocSyncNotice("");
                   api.syncVocRawToStore().then((res) => {
@@ -2249,7 +2258,7 @@ export function DataManagementPage() {
           </>
       ) : null}
 
-      {subpage !== "hermes" && loading && !overview ? (
+      {canReadOverview && subpage !== "hermes" && loading && !overview ? (
         <PageLoadingShell
           label="正在读取数据总览"
           detail="拉取文件清单、数据库表摘要与活跃度数据"
@@ -2409,7 +2418,7 @@ export function DataManagementPage() {
                         type="button"
                         className="btn btn-sm btn-primary"
                         onClick={() => void handleVocSync()}
-                        disabled={!overview.database.connected || vocSyncBusy}
+                        disabled={!admin || !overview.database.connected || vocSyncBusy}
                       >
                         {vocSyncBusy ? "同步中…" : "同步 VOC 到 PostgreSQL"}
                       </button>
@@ -2533,7 +2542,7 @@ export function DataManagementPage() {
                   type="button"
                   className="btn btn-sm btn-primary"
                   onClick={() => void handleVocSync()}
-                  disabled={!overview.database.connected || vocSyncBusy}
+                  disabled={!admin || !overview.database.connected || vocSyncBusy}
                 >
                   {vocSyncBusy ? "同步中…" : "同步 VOC 到 PostgreSQL"}
                 </button>
