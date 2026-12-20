@@ -32,11 +32,16 @@ export function selectMarketScanViews(
   cache: MarketScanViewCache | null,
   key: string,
   now: number,
+  recent?: MarketScanViews,
 ): MarketScanViewCache {
   if (cache?.active.key === key) return cache;
-  const prior = cache?.previous;
+  const prior = cache ? cache.previous : recent;
+  const reuse = prior?.key === key && now >= prior.startedAt && now - prior.startedAt < 60_000;
+  if (!cache && reuse && prior.views.overview) {
+    return { active: { ...prior, views: { overview: prior.views.overview } } };
+  }
   return {
-    active: prior?.key === key && now - prior.startedAt < 60_000
+    active: cache && reuse
       ? prior
       : { key, startedAt: now, views: {} },
     previous: cache?.active,

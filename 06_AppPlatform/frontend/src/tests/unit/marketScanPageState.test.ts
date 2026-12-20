@@ -317,6 +317,20 @@ function makeDeck(): MarketScanDeckResponse {
 }
 
 describe("Market Scan comparison reuse", () => {
+  it("restores only the same recent overview on remount, without reviving other tabs or refreshing its age", () => {
+    const initial = selectMarketScanViews(null, "CH", 0);
+    const overview = makeDeck();
+    initial.active.views.overview = overview;
+    initial.active.views.suvA = makeDeck();
+    const back = selectMarketScanViews(null, "CH", 10_000, initial.active);
+    expect(back.active.views.overview).toBe(overview);
+    expect(back.active.views.suvA).toBeUndefined();
+    expect(back.active.startedAt).toBe(0);
+    expect(selectMarketScanViews(null, "NL", 10_000, initial.active).active.views.overview).toBeUndefined();
+    expect(selectMarketScanViews(null, "CH", 60_000, back.active).active.views.overview).toBeUndefined();
+    expect(selectMarketScanViews(null, "CH", 10_000).active.views.overview).toBeUndefined();
+  });
+
   it("restores only loaded views for a recent return, without extending their lifetime", () => {
     const ch = selectMarketScanViews(null, "CH", 0);
     const overview = makeDeck();

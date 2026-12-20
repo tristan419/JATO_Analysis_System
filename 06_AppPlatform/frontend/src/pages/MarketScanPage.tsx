@@ -2494,13 +2494,17 @@ function searchDrilldownOptions(options: { value: string; label: string }[], que
   return options.filter((s) => optionMatchesCompactSearch(s, query));
 }
 
+// Keep one response, not the mounted charts. A new auth context cannot read the old session's entry.
+const recentOverview = new WeakMap<ReturnType<typeof useAuth>, MarketScanViewCache["active"]>();
+
 export function MarketScanPage({
   initialActivePage = "overview",
 }: {
   initialActivePage?: MarketScanPageKey;
 } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user } = useAuth();
+  const auth = useAuth();
+  const { user } = auth;
   const marketScanLabelModeOptions = useMemo(
     () => buildExportLabelModeOptions({ showValue: true, showSeries: false }),
     [],
@@ -2715,8 +2719,10 @@ export function MarketScanPage({
     );
     lastRequestedPageRef.current = activePage;
 
-    deckCache.current = selectMarketScanViews(deckCache.current, activeRequestKey, Date.now());
-    const { views } = deckCache.current.active;
+    if (reloadToken) recentOverview.delete(auth);
+    deckCache.current = selectMarketScanViews(deckCache.current, activeRequestKey, Date.now(), recentOverview.get(auth));
+    const { active } = deckCache.current;
+    const { views } = active;
     const cachedView = views[activePage];
     setRequestError(null);
     if (cachedView) {
@@ -2747,6 +2753,9 @@ export function MarketScanPage({
       .then((response) => {
         if (signal.aborted) return;
         views[activePage] = response;
+        if (activePage === "overview" && !reloadToken) {
+          recentOverview.set(auth, { ...active, views: { overview: response } });
+        }
         setDeck(response);
       })
       .catch((reason: Error) => {
@@ -2761,7 +2770,8 @@ export function MarketScanPage({
       });
 
     return () => controller.abort();
-  }, [activePage, activeRequestKey, currentCountry, selectedBodyTypes, selectedDrilldownSegments, selectedFuelTypes, selectedPeriod, selectedTimeRange]);
+    // Auth identity isolates the return cache; only the scope fields in activeRequestKey affect the query.
+  }, [activePage, activeRequestKey, currentCountry, reloadToken, selectedBodyTypes, selectedDrilldownSegments, selectedFuelTypes, selectedPeriod, selectedTimeRange]);
 
   useEffect(() => {
     if (!deck) {
