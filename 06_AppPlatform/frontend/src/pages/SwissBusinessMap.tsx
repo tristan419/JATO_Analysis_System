@@ -13,11 +13,12 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
     return () => controller.abort();
   }, [place]);
   const coords = `${place.lat.toFixed(6)}, ${place.lon.toFixed(6)}`;
-  const search = encodeURIComponent(place.address ? `${place.name}, ${place.address}, Switzerland` : coords);
+  const search = encodeURIComponent(place.address && !place.charging ? `${place.name}, ${place.address}, Switzerland` : coords);
   return <section className="swiss-detail" aria-label="商家详情">
-    <small>{place.source ? "公开商家" : "本页添加的网点"}</small>
+    <small>{place.charging ? "充电站 · OpenStreetMap" : place.source ? "公开商家" : "本页添加的网点"}</small>
     <h2>{place.name}</h2>
     {place.brand && <p>公开标注品牌：{place.brand}</p>}
+    {place.charging && <p>使用条件：{place.access || "未标注，请现场确认"}</p>}
     <p>{place.address || "暂无公开地址 · " + coords}</p>
     {street && <p>附近街道：{street} <small>· swisstopo</small></p>}
     {place.phone && <a href={"tel:" + place.phone.replace(/[^0-9+]/g, "")}>{place.phone}</a>}
@@ -44,13 +45,14 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
   const [mapError, setMapError] = useState(false);
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<Point>(develier);
-  const [shops, setShops] = useState<Business[]>([]);
+  const [charging, setCharging] = useState(false);
+  const [shops, setShops] = useState<Business[] | null>(null);
   const [selected, setSelected] = useState<Business | null>(develier);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
-  const local = Math.hypot((origin.lat - develier.lat) * 111, (origin.lon - develier.lon) * 76) <= 3;
-  const nearbyPlaces = local ? [develier, ...shops] : shops;
+  const local = !charging && Math.hypot((origin.lat - develier.lat) * 111, (origin.lon - develier.lon) * 76) <= 3;
+  const nearbyPlaces = local ? [develier, ...(shops ?? [])] : shops ?? [];
   const places = [...dealers, ...nearbyPlaces];
   const active = places.find(p => p.source === selected?.source && p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
 
@@ -124,6 +126,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
   function placeButton(place: Business, index: number): ReactElement {
     return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
       <strong>{place.name}</strong>
+      {place.charging && place.distanceM != null && <span>距查询中心约 {Math.round(place.distanceM)} 米</span>}
       {(place.service || place.brand) && <span>{[place.service, place.brand].filter(Boolean).join(" · ")}</span>}
       <span>{place.address || "暂无公开地址"}</span>
     </button>;
@@ -152,7 +155,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
   }, [dealers, shops, active, local, showCantons]);
 
-  async function find(target: string | Point): Promise<void> {
+  async function find(target: string | Point, stations = charging): Promise<void> {
     search.current?.abort();
     const controller = new AbortController();
     search.current = controller;
@@ -161,15 +164,18 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
     setMessage("");
     try {
       const point = typeof target === "string" ? await locate(target, controller.signal) : target;
+      if (search.current !== controller) return;
       if (!point) { setMessage("没有找到该地点，请尝试城市、邮编或完整地址。"); return; }
+      setCharging(stations);
       setOrigin(point);
-      setShops([]);
-      setSelected(point === develier ? develier : null);
-      if (typeof target === "string") map.current?.jumpTo({ center: [point.lon, point.lat], zoom: 13.7 });
-      const results = await nearby(point, controller.signal);
+      setShops(null);
+      setSelected(!stations && point === develier ? develier : null);
+      if (typeof target === "string" || stations !== charging) map.current?.jumpTo({ center: [point.lon, point.lat], zoom: stations ? 12 : 13.7 });
+      const results = await nearby(point, controller.signal, stations);
+      if (search.current !== controller) return;
       setShops(results);
-      if (!results.length) setMessage("该区域暂无公开汽车商家记录。");
-      else if (results.length === 100) setMessage("仅显示前 100 家公开商家。");
+      if (!results.length) setMessage(stations ? "该区域暂无充电站记录，不代表没有充电设施。" : "该区域暂无公开汽车商家记录。");
+      else if (results.length === 100) setMessage("结果已达 100 条显示上限，可能不完整。");
     } catch {
       if (search.current === controller) setMessage("在线查询暂不可用，请重试。仍可查看已知网点。");
     } finally {
@@ -202,17 +208,21 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
             placeholder="城市、邮编或街道地址" maxLength={150} required />
           <button>搜索地点</button>
         </form>
+        <div className="swiss-switch" role="group" aria-label="搜索类别">
+          <button aria-pressed={!charging} onClick={() => void find(origin, false)}>汽车商家</button>
+          <button aria-pressed={charging} onClick={() => void find(origin, true)}>充电站</button>
+        </div>
         {active && <BusinessCard key={active.source ?? "local"} place={active}>{cantonLink(active)}</BusinessCard>}
-        {busy && <span role="status">查找附近商家…</span>}
+        {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
         {message && <span role="status">{message}</span>}
         <div className="swiss-hits">
           {dealers.length > 0 && <h2>本页网点 · 不限距离 ({dealers.length})</h2>}
           {dealers.map(placeButton)}
-          <h2>周边 3 km · 公开商家 ({nearbyPlaces.length})</h2>
+          <h2>周边 3 km · {charging ? "充电站记录" : "公开商家"}{shops && ` (${nearbyPlaces.length})`}</h2>
           {nearbyPlaces.map(placeButton)}
         </div>
         <div className="swiss-legend">
-          <span>蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&amp;J 授权门店。</span>
+          <span>{charging ? "蓝色为充电站记录，按直线距离排序。非实时，仅供参考，记录数不代表充电枪数。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
         </div>
       </>}

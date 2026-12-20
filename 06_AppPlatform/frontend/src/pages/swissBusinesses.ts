@@ -1,7 +1,7 @@
 export type Point = { lat: number; lon: number };
 export type Business = Point & {
   name: string; address: string; phone?: string; website?: string; source?: string;
-  brand?: string; service?: string;
+  brand?: string; service?: string; charging?: boolean; distanceM?: number; access?: string;
 };
 
 // Public municipal listing, not a claim of O&J affiliation. Coordinates: swisstopo address 101169333.
@@ -16,24 +16,34 @@ type Shop = {
   lat?: number; lon?: number; center?: Point;
 };
 
-export async function nearby(point: Point, signal: AbortSignal): Promise<Business[]> {
-  const query = `[out:json][timeout:12];nwr(around:3000,${point.lat.toFixed(4)},${point.lon.toFixed(4)})["shop"~"^(car|car_repair)$"]["name"];out center 100;`;
+function distanceM({ lat, lon }: Point, y: number, x: number): number {
+  return Math.hypot(y - lat, (x - lon) * Math.cos(lat * Math.PI / 180)) * 111320;
+}
+
+export async function nearby(point: Point, signal: AbortSignal, charging = false): Promise<Business[]> {
+  const filter = charging ? '["amenity"="charging_station"]["access"!~"^(private|no)$"]' : '["shop"~"^(car|car_repair)$"]["name"]';
+  const query = `[out:json][timeout:12];nwr(around:3000,${point.lat.toFixed(4)},${point.lon.toFixed(4)})${filter};out center 100;`;
   const res = await fetch("https://overpass.osm.ch/api/interpreter?" + new URLSearchParams({ data: query }), { signal });
   if (!res.ok) throw new Error("OSM");
   const data: { elements: Shop[]; remark?: string } = await res.json();
   if (data.remark) throw new Error("OSM");
-  return data.elements.flatMap(shop => {
+  const places = data.elements.flatMap(shop => {
     const { lat, lon } = shop.center ?? shop;
     const t = shop.tags;
-    if (!t?.name || lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+    if (!t || lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+    if (charging && (t.amenity !== "charging_station" || t.access === "private" || t.access === "no")) return [];
+    const name = t.name || (charging && (t.operator || t.brand || "未命名充电站"));
+    if (!name) return [];
     const street = [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ");
     const city = [t["addr:postcode"], t["addr:city"]].filter(Boolean).join(" ");
     const website = t.website || t["contact:website"];
-    return [{ lat, lon, name: t.name, address: t["addr:full"] || [street, city].filter(Boolean).join(", "),
-      brand: t.brand, service: t.shop === "car" ? "汽车销售" : t.shop === "car_repair" ? "汽车维修" : undefined,
+    return [{ lat, lon, name, address: t["addr:full"] || [street, city].filter(Boolean).join(", "),
+      charging, distanceM: distanceM(point, lat, lon), access: t.access,
+      brand: t.brand, service: charging ? "充电站" : t.shop === "car" ? "汽车销售" : t.shop === "car_repair" ? "汽车维修" : undefined,
       phone: t.phone || t["contact:phone"], website: /^https?:\/\//i.test(website) ? website : undefined,
       source: `https://www.openstreetmap.org/${shop.type}/${shop.id}` }];
   });
+  return charging ? places.sort((a, b) => a.distanceM - b.distanceM) : places;
 }
 
 export async function locate(text: string, signal: AbortSignal): Promise<Point | undefined> {
@@ -62,7 +72,7 @@ export async function nearbyStreet({ lat, lon }: Point, signal: AbortSignal): Pr
   let street = "";
   for (const { geometry, properties } of data.results) {
     const [x, y] = geometry.coordinates;
-    const metres = Math.hypot(y - lat, (x - lon) * Math.cos(lat * Math.PI / 180)) * 111320;
+    const metres = distanceM({ lat, lon }, y, x);
     if (metres < nearest && properties.stn_label) {
       nearest = metres;
       street = [properties.stn_label, properties.zip_label].filter(Boolean).join(", ");

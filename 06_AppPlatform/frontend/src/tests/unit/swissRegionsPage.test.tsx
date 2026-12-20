@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
@@ -206,6 +206,63 @@ it("opens businesses by default and keeps addresses usable without WebGL or mont
   expect(screen.getByLabelText("商家详情").textContent).toContain("Rue 3, Develier");
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls[0][0]).not.toContain("Local");
+});
+
+it("loads chargers on demand, sorts by distance and keeps private pins separate", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockResolvedValueOnce(Response.json({ elements: [
+      { type: "way", id: 1, center: { lat: 47.38, lon: 7.31 }, tags: { amenity: "charging_station", brand: "Far" } },
+      { type: "node", id: 2, lat: 47.361, lon: 7.307, tags: { amenity: "charging_station", operator: "Near", "addr:full": "Rue 1" } },
+      { type: "node", id: 3, lat: 47.361, lon: 7.307, tags: { amenity: "charging_station", name: "Private", access: "private" } },
+    ] })).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.4,8.5,Private address" } });
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("周边 3 km · 充电站记录 (2)");
+  const query = new URL(fetch.mock.calls[1][0]).searchParams.get("data");
+  expect(query).toContain('["amenity"="charging_station"]');
+  expect(query).not.toMatch(/Local|Private|47\.4000/);
+  expect(screen.getByText("Near").compareDocumentPosition(screen.getByText("Far")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByText("Private")).toBeNull();
+  expect(screen.getByText("Local")).toBeTruthy();
+  fireEvent.click(screen.getByText("Near"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("未标注，请现场确认");
+  expect(screen.getByText("来源 ↗").getAttribute("href")).toMatch(/node\/2$/);
+  fireEvent.click(screen.getByText("汽车商家"));
+  await screen.findByText(/暂无公开汽车商家记录/);
+  expect(screen.queryByText("Near")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("distinguishes a failed charging lookup from an empty result and ignores stale station responses", async () => {
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>(resolve => { finish = resolve; });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockReturnValueOnce(late).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  const stations = screen.getByRole("button", { name: "充电站" });
+  fireEvent.click(stations);
+  await screen.findByText(/在线查询暂不可用/);
+  expect(screen.queryByText(/充电站记录 \(0\)/)).toBeNull();
+  fireEvent.click(stations);
+  await screen.findByText(/充电站记录 \(0\)/);
+  expect(screen.getByText(/不代表没有充电设施/)).toBeTruthy();
+  fireEvent.click(stations);
+  fireEvent.click(screen.getByText("汽车商家"));
+  await screen.findByText(/暂无公开汽车商家记录/);
+  await act(async () => {
+    finish(Response.json({ elements: [{ type: "node", id: 1, lat: 47.36, lon: 7.31,
+      tags: { name: "Late", amenity: "charging_station" } }] }));
+    await late;
+  });
+  expect(screen.getByText("周边 3 km · 公开商家 (1)")).toBeTruthy();
 });
 
 it("uses only a nearby street for public shops with no address and never looks up local pins", async () => {
