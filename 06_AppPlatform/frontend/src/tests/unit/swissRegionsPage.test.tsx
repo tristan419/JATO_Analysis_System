@@ -57,10 +57,11 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+const zeros = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
+
 it("counts a canton once for local pins, excludes public shops and non-Swiss totals, and highlights a gap", async () => {
-  const cars = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
   request.mockResolvedValueOnce({ months: {
-    "2026-11": { cars: { ...cars, JU: 30, BE: 20, ZH: 50, FL: 3, unknown: 7 } },
+    "2026-11": { cars: { ...zeros, JU: 30, BE: 20, ZH: 50, FL: 3, unknown: 7 } },
     "2026-10": { cars: { ZH: 12 } },
   } });
   render(<SwissRegionsPage />);
@@ -75,7 +76,8 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   fireEvent.change(input, { target: { value: pins } });
   expect(screen.getByText("本页网点所在州 · 2/26")).toBeTruthy();
   expect(screen.getByText("所在州上牌 70 辆，占瑞士 70.0%")).toBeTruthy();
-  fireEvent.click(screen.getByText("未标点州上牌最高：Jura · 30"));
+  fireEvent.click(screen.getByText(/未标点州上牌前 1 名/));
+  fireEvent.click(screen.getByText("1. Jura · 30 辆 · 30.0%"));
   expect(screen.getByLabelText("Jura · 30").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText(/占比将达 100.0%（增加 30.0 个百分点）/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Zürich · 50 · 有标点"));
@@ -85,19 +87,38 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   fireEvent.change(input, { target: { value: pins + "\nOutside,47.14,9.52" } });
   expect(screen.queryByText(/占比将达/)).toBeNull();
   expect(screen.getByText(/1 行无法唯一匹配/)).toBeTruthy();
-  expect(screen.queryByText(/未标点州上牌最高/)).toBeNull();
+  expect(screen.queryByText(/未标点州上牌前/)).toBeNull();
   fireEvent.change(input, { target: { value: pins } });
   fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-10" } });
   expect(screen.getByText(/暂不计算占比/)).toBeTruthy();
   expect(screen.queryByText(/占比将达/)).toBeNull();
-  expect(screen.queryByText(/未标点州上牌最高/)).toBeNull();
+  expect(screen.queryByText(/未标点州上牌前/)).toBeNull();
   fireEvent.click(screen.getByText("商家地图"));
   expect(screen.getByLabelText("商家详情").textContent).toContain("Route de Delémont 63");
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("ranks up to three unpinned cantons by the current segment, excluding FL and unknown", async () => {
+  request.mockResolvedValueOnce({ months: { "2026-11": {
+    cars: { ...zeros, ZH: 100, BE: 60, JU: 50, VD: 40, AG: 30 },
+    bev: { ...zeros, ZH: 50, BE: 5, JU: 10, VD: 15, AG: 20, FL: 40, unknown: 10 },
+  } } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  await screen.findByLabelText("Zürich · 100");
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  fireEvent.click(screen.getByText(/未标点州上牌前 3 名/));
+  expect(screen.getByText("1. Bern · 60 辆 · 21.4%")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText("1. Aargau · 20 辆 · 20.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("2. Vaud · 15 辆 · 15.0%"));
+  expect(screen.getByLabelText("Vaud · 15").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("3. Jura · 10 辆 · 10.0%")).toBeTruthy();
+  expect(screen.queryByText(/4\. Bern/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("compares BEV registrations without adding them twice or treating missing records as zero", async () => {
-  const zeros = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
   request.mockResolvedValueOnce({ months: {
     "2026-11": {
       cars: { ...zeros, JU: 20, ZH: 80 }, lcv: { ...zeros, JU: 5 },

@@ -157,8 +157,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const unmatched = dealers.filter(dealer => !dealer.canton).length;
   const pinnedTotal = mapped.filter(item => pinned.has(item.code)).reduce((sum, item) => sum + item.count, 0);
   const complete = !partial && mapped.length === ranking.length && !unmatched && !invalid;
-  const gap = complete && mapped.find(item => !pinned.has(item.code) && item.count > 0);
   const canCompare = complete && mappedTotal > 0;
+  const gaps = canCompare && pinned.size
+    ? mapped.filter(item => !pinned.has(item.code) && item.count > 0).slice(0, 3)
+    : [];
   const selectedCount = counts[selected];
   const selectedCars = current.cars?.[selected];
   const scope = vehicle === "bev" ? " BEV 乘用车" : "";
@@ -203,9 +205,15 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
             {canCompare ? <p>所在州{scope}上牌 {format(pinnedTotal)} 辆，占瑞士{scope} {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
               : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
-            {gap && <button className="btn btn-secondary" onClick={() => setSelected(gap.code)}>
-              未标点州上牌最高：{names[gap.code]} · {format(gap.count)}
-            </button>}
+            {gaps.length > 0 && <details className="swiss-tools">
+              <summary>未标点州上牌前 {gaps.length} 名 · 占瑞士{scope}上牌比例</summary>
+              <div>{gaps.map(({ code, count }, index) => (
+                <button type="button" key={code} aria-pressed={selected === code}
+                  onClick={() => setSelected(code)}>
+                  {index + 1}. {names[code]} · {format(count)} 辆 · {(100 * count / mappedTotal).toFixed(1)}%
+                </button>
+              ))}</div>
+            </details>}
             <div className="swiss-legend">按州界估算，仅含手动标点，不代表人口或商圈覆盖率。</div>
           </section>}
           <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
