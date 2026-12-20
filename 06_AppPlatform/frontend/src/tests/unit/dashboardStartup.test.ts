@@ -22,10 +22,9 @@ describe("Dashboard startup path", () => {
   });
 
   it("keeps shared filter scope out of the App startup chunk so the dashboard skeleton can paint first", () => {
-    expect(appSource).toContain("const SharedFilterScopeProvider = lazy(() =>");
-    expect(appSource).toContain('import("./contexts/SharedFilterScopeContext")');
+    expect(appSource).toContain('() => import("./contexts/SharedFilterScopeContext")');
     expect(appSource).not.toContain('import { SharedFilterScopeProvider } from "./contexts/SharedFilterScopeContext";');
-    expect(appSource).toContain("fallback ?? <DashboardRouteSkeleton />");
+    expect(appSource).toContain("fallback = <DashboardRouteSkeleton />");
   });
 
   it("keeps the small loading fallback out of the dashboard-core chunk", () => {

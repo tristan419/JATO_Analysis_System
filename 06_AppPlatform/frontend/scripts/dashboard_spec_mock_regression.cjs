@@ -256,6 +256,11 @@ async function launchBrowser() {
 async function main() {
   const browser = await launchBrowser();
   const page = await browser.newPage();
+  // The CRUD redirect assertions below require an editor, not an anonymous visitor.
+  await page.addInitScript(() => {
+    localStorage.setItem('jato_auth_token', 'mock-editor');
+    localStorage.setItem('jato_user_role', 'editor');
+  });
 
   page.on('console', (message) => {
     const text = message.text();
@@ -300,6 +305,10 @@ async function main() {
           'Access-Control-Allow-Headers': 'Content-Type,X-Auth-Token,X-User-Role,X-User-Name',
         },
       });
+    }
+
+    if (path.endsWith('/auth/me')) {
+      return json(route, { username: 'regression', role: 'editor', profileComplete: true });
     }
 
     if (path.endsWith('/metadata/columns')) {
@@ -487,8 +496,22 @@ async function main() {
     assert.ok(bootSnapshot.options > 0, 'Initial dashboard load should request filter options');
     assert.ok(bootSnapshot.overview <= 1, 'Initial dashboard load should not repeat deferred overview');
 
-    await page.getByRole('link', { name: '打开 Specification Page' }).click();
-    await page.waitForURL('**/specification?powertrain=BEV&make=BMW&model=iX1');
+    // A slow destination must show its own placeholder, never the previous page.
+    let releaseSpec;
+    const specGate = new Promise(resolve => { releaseSpec = resolve; });
+    await page.route('**/SpecificationPage-*.js', async route => {
+      await specGate;
+      await route.continue();
+    }, { times: 1 });
+    try {
+      await page.getByRole('link', { name: '打开 Specification Page' }).click();
+      await page.waitForURL('**/specification?powertrain=BEV&make=BMW&model=iX1');
+      await page.locator('.dashboard-route-skeleton').getByText('Specification detail loading').waitFor();
+      assert.equal(await page.getByRole('heading', { name: 'Dashboard Control View' }).count(), 0);
+      assert.equal(counters.detail, bootSnapshot.detail);
+    } finally {
+      releaseSpec();
+    }
     await page.getByRole('heading', { name: 'Specification / Detail Explorer' }).waitFor();
     assert.equal(await powertrainCheckbox().isChecked(), true, 'Specification should reuse selected powertrain');
     await waitForCondition(() => counters.detail >= 1, 'specification detail request');
@@ -556,6 +579,7 @@ async function main() {
       counters,
       checks: [
         'dashboard_chart_download_overlaps_filter_boot',
+        'slow_route_replaces_previous_page_without_fetching_detail_early',
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',
         'browser_back_query_preserved',

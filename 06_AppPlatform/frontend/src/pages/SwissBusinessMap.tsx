@@ -4,7 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import { develier, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
 
-function BusinessCard({ place }: { place: Business }): ReactElement {
+function BusinessCard({ place, children }: { place: Business; children: ReactElement | null }): ReactElement {
   const [street, setStreet] = useState("");
   useEffect(() => {
     if (place.address || !place.source) return;
@@ -26,14 +26,16 @@ function BusinessCard({ place }: { place: Business }): ReactElement {
       <a href={"https://www.google.com/maps/search/?api=1&query=" + search} target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
       <a href={"https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(coords)} target="_blank" rel="noopener noreferrer">导航 ↗</a>
       {place.source && <a href={place.source} target="_blank" rel="noopener noreferrer">来源 ↗</a>}
+      {children}
     </div>
   </section>;
 }
 
 type CantonLayer = { counts: Record<string, number>; selected: string; select: (code: string) => void };
 
-export default function SwissBusinessMap({ dealers, layer, children }: {
+export default function SwissBusinessMap({ dealers, layer, cantonLink, children }: {
   dealers: Business[]; layer: CantonLayer | null; children: ReactElement;
+  cantonLink: (point: Point) => ReactElement | null;
 }): ReactElement {
   const showCantons = layer !== null;
   const [ready, setReady] = useState(false);
@@ -200,7 +202,7 @@ export default function SwissBusinessMap({ dealers, layer, children }: {
             placeholder="城市、邮编或街道地址" maxLength={150} required />
           <button>搜索地点</button>
         </form>
-        {active && <BusinessCard key={active.source ?? "local"} place={active} />}
+        {active && <BusinessCard key={active.source ?? "local"} place={active}>{cantonLink(active)}</BusinessCard>}
         {busy && <span role="status">查找附近商家…</span>}
         {message && <span role="status">{message}</span>}
         <div className="swiss-hits">
