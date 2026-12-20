@@ -192,6 +192,33 @@ it("ranks up to three unpinned cantons by the current segment, excluding FL and 
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("ranks unpinned BEV demand over complete months without changing the monthly layer", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { bev: { ...zeros, ZH: 20, VD: 80, FL: 100 } },
+    "2026-02": { bev: { ...zeros, ZH: 30, BE: 60, VD: 10, unknown: 100 } },
+    "2026-04": { bev: { ...zeros, ZH: 30, BE: 60 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const period = await screen.findByLabelText("上牌月份");
+  fireEvent.change(period, { target: { value: "2026-02" } });
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  fireEvent.click(screen.getByText(/未标点州上牌前 2 名/));
+  expect(screen.getByText("1. Bern · 60 辆 · 60.0%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.click(screen.getByText("1. Vaud · 90 辆 · 45.0%"));
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText(/1–2 月累计 · 未标点州/)).toBeTruthy();
+  fireEvent.change(period, { target: { value: "2026-04" } });
+  expect(screen.getByText(/26 州数据不完整，暂不排名/)).toBeTruthy();
+  expect(screen.queryByText(/1\. Bern/)).toBeNull();
+  fireEvent.change(period, { target: { value: "2026-01" } });
+  expect(screen.queryByLabelText("按年初至今累计排名")).toBeNull();
+  expect(screen.getByText("1. Vaud · 80 辆 · 80.0%")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("compares BEV registrations without adding them twice or treating missing records as zero", async () => {
   request.mockResolvedValueOnce({ months: {
     "2026-11": {

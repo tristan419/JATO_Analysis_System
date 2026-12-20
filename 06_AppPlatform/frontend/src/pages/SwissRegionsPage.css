@@ -82,6 +82,7 @@
 .swiss-ranking b { color: var(--c-primary); }
 .swiss-tools summary { cursor: pointer; font-weight: 600; }
 .swiss-tools label { display: grid; gap: 8px; margin: 12px 0; }
+.swiss-tools .swiss-gap-period { display: flex; align-items: center; cursor: pointer; }
 .swiss-tools textarea { width: 100%; padding: 10px; resize: vertical; }
 .swiss-tools [role="alert"] { color: var(--c-danger); }
 @media (max-width: 760px) {

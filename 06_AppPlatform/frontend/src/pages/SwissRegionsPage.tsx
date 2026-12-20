@@ -144,6 +144,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [error, setError] = useState<string>("");
   const [month, setMonth] = useState<string>("");
   const [vehicle, setVehicle] = useState<Vehicle>("cars");
+  const [rankYtd, setRankYtd] = useState(false);
   const [selected, setSelected] = useState<string>("");
   const [locations, setLocations] = useState<string>("");
   const [registrations, setRegistrations] = useState(false);
@@ -184,8 +185,18 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const pinnedTotal = mapped.filter(item => pinned.has(item.code)).reduce((sum, item) => sum + item.count, 0);
   const complete = !partial && mapped.length === ranking.length && !unmatched && !invalid;
   const canCompare = complete && mappedTotal > 0;
-  const gaps = canCompare && pinned.size
-    ? mapped.filter(item => !pinned.has(item.code) && item.count > 0).slice(0, 3)
+  const offerYtd = Boolean(period && !period.endsWith("-01"));
+  const cumulative = rankYtd && offerYtd;
+  const showRanking = complete && pinned.size > 0 && pinned.size < ranking.length;
+  const gapRows = cumulative && data && showRanking
+    ? mapped.flatMap(({ code }) => {
+        const count = registrationTotal(data.months, period, vehicle, code, true);
+        return count == null ? [] : [{ code, count }];
+      }).sort((a, b) => b.count - a.count)
+    : mapped;
+  const gapTotal = gapRows.reduce((sum, item) => sum + item.count, 0);
+  const gaps = showRanking && gapRows.length === ranking.length
+    ? gapRows.filter(item => !pinned.has(item.code) && item.count > 0).slice(0, 3)
     : [];
   const selectedCount = counts[selected];
   const selectedCars = current.cars?.[selected];
@@ -232,12 +243,19 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
             {canCompare ? <p>所在州{scope}上牌 {format(pinnedTotal)} 辆，占瑞士{scope} {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
               : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
-            {gaps.length > 0 && <details className="swiss-tools">
-              <summary>未标点州上牌前 {gaps.length} 名 · 占瑞士{scope}上牌比例</summary>
+            {showRanking && (offerYtd || gaps.length > 0) && <details className="swiss-tools">
+              <summary>{cumulative ? `1–${Number(period.slice(-2))} 月累计` : "当月"} · 未标点州上牌{gaps.length ? `前 ${gaps.length} 名` : "排名"} · 占瑞士{scope}上牌比例</summary>
+              {offerYtd && <label className="swiss-gap-period">
+                <input type="checkbox" checked={rankYtd} onChange={e => setRankYtd(e.target.checked)} />
+                按年初至今累计排名
+              </label>}
+              {cumulative && <small>仅排名按累计统计，地图及州占比仍为当月。</small>}
+              {!gaps.length && <p role="status">{gapRows.length !== ranking.length
+                ? "26 州数据不完整，暂不排名。" : "未标点州本期无上牌。"}</p>}
               <div>{gaps.map(({ code, count }, index) => (
                 <button type="button" key={code} aria-pressed={selected === code}
                   onClick={() => setSelected(code)}>
-                  {index + 1}. {names[code]} · {format(count)} 辆 · {(100 * count / mappedTotal).toFixed(1)}%
+                  {index + 1}. {names[code]} · {format(count)} 辆 · {(100 * count / gapTotal).toFixed(1)}%
                 </button>
               ))}</div>
             </details>}
