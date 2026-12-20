@@ -7,61 +7,82 @@ describe("opening film", () => {
     vi.useFakeTimers();
     vi.stubGlobal("matchMedia", () => Object.assign(new EventTarget(), { matches: false }));
     vi.stubGlobal("performance", { getEntriesByType: () => [] });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("movie")));
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = vi.fn(() => "blob:clip");
+      static revokeObjectURL = vi.fn();
+    });
     vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
     vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
     vi.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => {});
     localStorage.clear();
     sessionStorage.clear();
-    document.body.innerHTML = '<div id="root"></div><div class="opening-frame"></div><button class="opening-sound" hidden></button>';
+    document.body.innerHTML = '<div id="root"></div><div class="bootstrap-loading"><div class="opening-frame"></div><button class="opening-sound" hidden></button><button class="opening-skip" hidden></button></div>';
   });
 
   afterEach(() => {
     window.dispatchEvent(new Event("pagehide"));
+    history.replaceState(null, "", "/");
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     vi.useRealTimers();
   });
 
-  it("does not download a clip for a fast mount or reduced motion", () => {
-    const root = document.getElementById("root")!;
+  it("skips reduced motion and OAuth callbacks", () => {
+    history.replaceState(null, "", "/?code=sample");
     startOpeningFilm();
-    root.append(document.createElement("main"));
-    vi.advanceTimersByTime(250);
-    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
-    root.replaceChildren();
-    sessionStorage.clear();
+    history.replaceState(null, "", "/");
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     startOpeningFilm();
-    vi.advanceTimersByTime(250);
-    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("keeps one clip across authentication and releases it when the page is ready", async () => {
+  it("plays through route transfer and fast app mount, then releases the clip once", async () => {
+    history.replaceState(null, "", "/?jatoRouteTarget=intl");
     localStorage.setItem("ojeur:intro:last", "apex");
     vi.spyOn(Math, "random").mockReturnValue(0);
     startOpeningFilm();
-    vi.advanceTimersByTime(199);
-    expect(document.querySelector("video")).toBeNull();
     const root = document.getElementById("root")!;
-    root.innerHTML = '<div class="workspace-access-pending"></div>';
-    await Promise.resolve();
-    vi.advanceTimersByTime(1);
+    root.innerHTML = "<main></main>";
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetch).toHaveBeenCalledWith("/intro/afterhours.mp4", expect.anything());
     const video = document.querySelector("video")!;
-    expect(video.src).not.toContain("apex");
     expect(video.muted).toBe(true);
+    expect(root.inert).toBe(true);
+    expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
     video.dispatchEvent(new Event("playing"));
-    document.querySelector("button")!.click();
+    document.querySelector<HTMLButtonElement>(".opening-sound")!.click();
     expect(video.muted).toBe(false);
     expect(localStorage.getItem("ojeur:intro:sound")).toBe("on");
-    root.replaceChildren(document.createElement("main"));
-    await Promise.resolve();
-    expect(video.pause).toHaveBeenCalled();
-    expect(video.hasAttribute("src")).toBe(false);
+    vi.advanceTimersByTime(4500);
+    expect(video.isConnected).toBe(true);
+    video.dispatchEvent(new Event("ended"));
+    expect(root.inert).toBe(false);
     expect(video.isConnected).toBe(false);
-    root.replaceChildren();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:clip");
     startOpeningFilm();
-    vi.advanceTimersByTime(250);
-    expect(video.play).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows skipping even before any bytes arrive", async () => {
+    startOpeningFilm();
+    document.querySelector<HTMLButtonElement>(".opening-skip")!.click();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.getElementById("root")!.inert).toBe(false);
+    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("ojeur:intro:seen")).toBe("1");
+  });
+
+  it("does not lock the site or mark the film seen on slow delivery or failure", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("offline"));
+    startOpeningFilm();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(document.getElementById("root")!.inert).toBe(false);
+    vi.mocked(fetch).mockReturnValueOnce(new Promise(() => {}));
+    startOpeningFilm();
+    vi.advanceTimersByTime(6000);
+    expect(document.getElementById("root")!.inert).toBe(false);
+    expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
   });
 
   it("retries muted if sound is blocked and stops on page exit", async () => {

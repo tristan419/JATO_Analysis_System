@@ -73,7 +73,7 @@ describe("route bootstrap script", () => {
     expect(mainEntry).toContain('const cssPromise = import("./index.css");');
     expect(mainEntry).toContain("const appModulesPromise = Promise.all([");
     expect(mainEntry).not.toContain("await waitForInitialRouteProbe();");
-    expect(mainEntry).toMatch(/await Promise\.all\(\[\s*cssPromise,\s*appModulesPromise,\s*waitForInitialRouteProbe\(\),\s*\]\);[\s\S]*ReactDOM\.createRoot/);
+    expect(mainEntry).toMatch(/await Promise\.all\(\[\s*cssPromise,\s*appModulesPromise,\s*routeReady,\s*\]\);[\s\S]*ReactDOM\.createRoot/);
   });
 
   it("renders a static bootstrap placeholder before React starts", () => {
