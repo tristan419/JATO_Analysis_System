@@ -74,10 +74,11 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            // Keep route selection independent of React, without a round trip per helper.
-            if (id.includes("vite/preload-helper") || id.endsWith("/src/pageImports.ts")
+            // Keep the small route loader in the entry, leaving a connection for the opening film.
+            if (id.endsWith("/index.html") || id.endsWith("/src/main.tsx")
+              || id.includes("vite/preload-helper") || id.endsWith("/src/pageImports.ts")
               || id.endsWith("/src/utils/pageNavigation.ts") || id.endsWith("/src/utils/candidateRuntime.ts")) {
-              return "vite-runtime";
+              return "index";
             }
             // Rollup follows static shell dependencies; route components remain dynamic.
             if (id.endsWith("/src/App.tsx") || id.endsWith("/src/components/LoadingSurface.tsx")) {
