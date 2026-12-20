@@ -2,6 +2,7 @@
 
 import { fireEvent, render } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { SlideFitSummary } from "../../components/SlideFitSummary";
@@ -9,7 +10,13 @@ import { SlideLayoutEditor } from "../../components/SlideLayoutEditor";
 import { DEFAULT_SLIDE_LAYOUT } from "../../utils/slideLayout";
 import { DEFAULT_EXPORT } from "../../components/ExportPanelHelpers";
 import { DrilldownSection } from "../../pages/MarketScanPage";
+import { MarketModelRankingPage } from "../../pages/MarketModelRankingPage";
+import { MarketBrandRankingPage } from "../../pages/MarketBrandRankingPage";
+import { RankingTrendPopover } from "../../components/RankingTrendDrawer";
+import { api } from "../../api/client";
 import type { MarketScanDrilldownPage } from "../../types";
+
+vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: null }) }));
 
 vi.mock("../../components/LazyPlotlyChart", () => ({
   LazyPlotlyChart: ({ data, onClick }: {
@@ -18,8 +25,65 @@ vi.mock("../../components/LazyPlotlyChart", () => ({
   }) => (
     <div onClick={() => onClick?.({ points: [{ y: "Range model" }] })}>{JSON.stringify(data)}</div>
   ),
-  preloadPlotlyChartRuntime: () => undefined,
+  preloadPlotlyChartRuntime: async () => undefined,
 }));
+
+it.each([MarketBrandRankingPage, MarketModelRankingPage])("starts %s with a segment, not the ranking dimension", Page => {
+  const request = vi.spyOn(api, "marketScanDeck").mockImplementation(() => new Promise(() => {}));
+  try {
+    for (const [path, segment] of [["/", "SUV A0"], ["/?drilldownSegments=SUV%20B", "SUV B"]]) {
+      request.mockClear();
+      const view = render(<MemoryRouter initialEntries={[path]}><Page /></MemoryRouter>);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0][0]).toMatchObject({ view: "drilldown", drilldown_segments: [segment] });
+      view.unmount();
+    }
+  } finally {
+    request.mockRestore();
+  }
+});
+
+it("overlays and clears same-ranking lines without querying again", async () => {
+  const request = vi.spyOn(api, "rankingTrend").mockResolvedValue({
+    entityType: "model", brand: "", model: "Elroq",
+    context: { country: "CH", sourceTable: "monthly_model_ranking", filtersApplied: true },
+    summary: { currentMonthSales: 340, ytdSales: 761, marketShare: 0.052, rankChange: 0 },
+    trend: [],
+    comparison: {
+      months: ["2026-02", "2026-03"],
+      series: [
+        { name: "Elroq", sales: [100, 340] }, { name: "Enyaq", sales: [0, 289] },
+        { name: "iX3", sales: [null, 180] },
+      ],
+    },
+  });
+  const view = render(<RankingTrendPopover open model="Elroq" country="CH" panelFuel="BEV"
+    sourceTable="monthly_model_ranking" peers={["Elroq", "Enyaq", "iX3"]} onClose={vi.fn()} />);
+  try {
+    const chart = () => view.container.querySelector(".ranking-popover-chart")?.textContent;
+    fireEvent.click(await view.findByRole("button", { name: /Enyaq/ }));
+    fireEvent.click(view.getByRole("button", { name: /iX3/ }));
+    expect(chart()).toContain('"y":[0,289]');
+    expect(chart()).toContain('"y":[null,180]');
+    const rows = () => [...view.container.querySelectorAll(".ranking-pace tbody tr")].map(row =>
+      [...row.querySelectorAll("td")].map(cell => cell.textContent));
+    expect(rows()).toEqual([
+      ["2026-02", "2 / 2", "220"],
+      ["2026-03", "1 / 2", "289"],
+      ["2026-03", "1 / 1", "180"],
+    ]);
+    fireEvent.click(view.getByRole("button", { name: /Enyaq/ }));
+    expect(chart()).not.toContain("Enyaq");
+    fireEvent.click(view.getByText("清除对比"));
+    expect(rows()).toHaveLength(1);
+    expect(chart()).toContain("Elroq");
+    expect(chart()).not.toContain("iX3");
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    view.unmount();
+    request.mockRestore();
+  }
+});
 
 describe("DrilldownSection active window", () => {
   const page: MarketScanDrilldownPage = {
@@ -87,7 +151,8 @@ describe("DrilldownSection active window", () => {
     fireEvent.keyDown(china, { key: "Enter" });
     fireEvent.keyDown(regular, { key: " " });
     expect(onModelClick.mock.calls).toEqual([
-      ["Range model"], ["Range model", "BEV"], ["Range model", "BEV", "中系"], ["Range model", "BEV"],
+      ["Range model", ["Range model"]], ["Range model", ["Range model"], "BEV"],
+      ["Range model", ["Range model"], "BEV", "中系"], ["Range model", ["Range model"], "BEV"],
     ]);
     unmount();
   });

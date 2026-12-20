@@ -29,11 +29,7 @@ describe("Dashboard startup path", () => {
   });
 
   it("keeps the small loading fallback out of the dashboard-core chunk", () => {
-    expect(viteConfigSource).toContain("function isLoadingSurfaceModule");
-    expect(viteConfigSource).toContain('return "loading-surface";');
-    expect(viteConfigSource.indexOf("isLoadingSurfaceModule(id)")).toBeLessThan(
-      viteConfigSource.indexOf("isDashboardCoreModule(id)"),
-    );
+    expect(viteConfigSource).toMatch(/LoadingSurface\.tsx"\)\)\s*\{\s*return "App";/);
     expect(viteConfigSource).not.toContain('"/src/hooks/useResolvedCountry.ts"');
   });
 

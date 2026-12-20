@@ -1593,7 +1593,7 @@ function BrandModelRankingGroup({
 }: {
   group: MarketScanRankingGroup;
   compact?: boolean;
-  onBrandClick?: (brand: string, sourceTable: string) => void;
+  onBrandClick?: (brand: string, sourceTable: string, peers: string[]) => void;
 }) {
   if (group.items.length === 0) {
     return <div className="market-scan-empty">暂无排行数据。</div>;
@@ -1616,6 +1616,7 @@ function BrandModelRankingGroup({
           .join(" | ");
 
         const label = rankingItemLabel(item);
+        const openBrand = () => onBrandClick?.(label, group.title.includes("YTD") ? "ytd_brand_ranking" : "monthly_brand_ranking", group.items.map(rankingItemLabel));
         return (
           <article
             key={`${label}-${item.rank}`}
@@ -1623,8 +1624,8 @@ function BrandModelRankingGroup({
             title={`View ${label} trend →`}
             role="button"
             tabIndex={0}
-            onClick={() => onBrandClick?.(label, group.title.includes("YTD") ? "ytd_brand_ranking" : "monthly_brand_ranking")}
-            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onBrandClick?.(label, group.title.includes("YTD") ? "ytd_brand_ranking" : "monthly_brand_ranking"); } }}
+            onClick={openBrand}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBrand(); } }}
           >
             <div className="market-scan-ranking-row-rank">{String(item.rank).padStart(2, "0")}</div>
             <div className="market-scan-ranking-row-info">
@@ -1803,7 +1804,7 @@ function OverviewSection({
   showDataLabels: boolean;
   exportSettings: ExportSettings;
   compact?: boolean;
-  onBrandClick?: (brand: string, sourceTable: string) => void;
+  onBrandClick?: (brand: string, sourceTable: string, peers: string[]) => void;
 }) {
   if (!page?.trend?.items?.length) return null;
   const insight = buildOverviewInsight(page);
@@ -2206,7 +2207,7 @@ function FuelPanel({
   onModelClick,
 }: {
   panel: MarketScanFuelPanel;
-  onModelClick?: (model: string) => void;
+  onModelClick?: (model: string, peers: string[]) => void;
   salesMode: MarketScanSalesMode;
   customRangeActive?: boolean;
   compact?: boolean;
@@ -2226,7 +2227,7 @@ function FuelPanel({
         group={{ title: activeTitle, currentLabel: activeTitle, items: activeRanking }}
         compact={dense || compact}
         fuelType={panel.fuelType}
-        onModelClick={onModelClick}
+        onModelClick={onModelClick && ((model) => onModelClick(model, activeRanking.map(rankingItemLabel)))}
       />
     </Panel>
   );
@@ -2246,7 +2247,7 @@ export function DrilldownSection({
   onModelClick,
 }: {
   page: MarketScanDrilldownPage;
-  onModelClick?: (model: string, panelFuel?: string, origin?: string) => void;
+  onModelClick?: (model: string, peers: string[], panelFuel?: string, origin?: string) => void;
   fuelOrder: string[];
   salesMode: MarketScanSalesMode;
   customRangeActive?: boolean;
@@ -2298,7 +2299,7 @@ export function DrilldownSection({
               <PlotlyChart
                 onClick={({ points }) => {
                   const model = points[0]?.y;
-                  if (typeof model === "string") onModelClick?.(model);
+                  if (typeof model === "string") onModelClick?.(model, activeTotalRanking.items.map(rankingItemLabel));
                 }}
                 data={applyMarketScanExportToTraces(
                   buildTotalRankingChartData(activeTotalRanking.items, showDataLabels),
@@ -2362,7 +2363,7 @@ export function DrilldownSection({
           <FuelPanel
             key={`${page.segment}-${panel.fuelType}`}
             panel={panel}
-            onModelClick={onModelClick && ((model) => onModelClick(model, panel.fuelType))}
+            onModelClick={onModelClick && ((model, peers) => onModelClick(model, peers, panel.fuelType))}
             salesMode={salesMode}
             customRangeActive={customRangeActive}
             compact={compact}
@@ -2378,7 +2379,7 @@ export function DrilldownSection({
             <FuelPanel
               key={`${page.segment}-${og.origin}-${panel.fuelType}`}
               panel={panel}
-              onModelClick={onModelClick && ((model) => onModelClick(model, panel.fuelType, og.originLabel))}
+              onModelClick={onModelClick && ((model, peers) => onModelClick(model, peers, panel.fuelType, og.originLabel))}
               salesMode={salesMode}
               customRangeActive={customRangeActive}
               compact={compact}
@@ -2398,10 +2399,8 @@ function searchDrilldownOptions(options: { value: string; label: string }[], que
 
 export function MarketScanPage({
   initialActivePage,
-  initialDrilldownSegment,
 }: {
   initialActivePage?: MarketScanPageKey;
-  initialDrilldownSegment?: string;
 } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
@@ -2445,7 +2444,7 @@ export function MarketScanPage({
       localStorage.setItem("ms_color_overrides", JSON.stringify(exportSettings.seriesColors));
     }
   }, [exportSettings.seriesColors]);
-  const [trendDrawer, setTrendDrawer] = useState<RankingTrendTarget | null>(null);
+  const [trendDrawer, setTrendDrawer] = useState<(RankingTrendTarget & { brandPeers?: string[] }) | null>(null);
   const [slideEditMode, setSlideEditMode] = useState(false);
   const [slideLayouts, setSlideLayouts] = useState<Record<MarketScanPageKey, SlideLayoutSettings>>(
     () => readStoredSlideLayouts(
@@ -2496,7 +2495,6 @@ export function MarketScanPage({
     () => {
       const fromUrl = searchParams.get("drilldownSegments");
       if (fromUrl) return fromUrl.split(",").filter(Boolean);
-      if (initialDrilldownSegment) return [initialDrilldownSegment];
       return ["SUV A0"];
     },
   );
@@ -2519,13 +2517,12 @@ export function MarketScanPage({
   const [reloadToken, setReloadToken] = useState(0);
   const [renderedTabs, setRenderedTabs] = useState<MarketScanPageKey[]>(() => [activePage || "overview"]);
 
-  // Keep renderedTabs in sync with activePage (covers initial mount + tab clicks)
+  // Mount only two canvases, but keep one response per tab for the current filters.
   useEffect(() => {
-    setRenderedTabs(prev => { const next = prev.filter(k => k !== activePage); next.push(activePage); return next.slice(-2); });
+    setRenderedTabs((prev) => prev.at(-1) === activePage ? prev : [...prev.slice(-1), activePage]);
   }, [activePage]);
   const deckCache = useRef<Partial<Record<MarketScanPageKey, MarketScanDeckResponse>>>({});
-  const deckCacheKey = useRef<Partial<Record<MarketScanPageKey, string>>>({});
-  const requestRef = useRef(0);
+  const deckCacheKey = useRef("");
   const lastRequestedPageRef = useRef<MarketScanPageKey>(activePage);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const drilldownPickerRef = useRef<HTMLDivElement | null>(null);
@@ -2579,10 +2576,8 @@ export function MarketScanPage({
 
   // Defer Plotly preload to idle time — avoids blocking first-screen JS parse
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      preloadPlotlyChartRuntime().catch(() => undefined);
-    }, 2000);
-    return () => window.clearTimeout(id);
+    // Overlap the first deck request with loading its chart runtime.
+    void preloadPlotlyChartRuntime().catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -2624,8 +2619,6 @@ export function MarketScanPage({
   }, [drilldownPickerOpen, bodyTypePickerOpen]);
 
   useEffect(() => {
-    let active = true;
-    const requestId = ++requestRef.current;
     const nextLoadingPresentation = resolveMarketScanLoadingPresentation(
       lastRequestedPageRef.current,
       activePage,
@@ -2633,18 +2626,23 @@ export function MarketScanPage({
     lastRequestedPageRef.current = activePage;
 
     // Fast path: use per-view cache if params haven't changed
+    if (deckCacheKey.current !== activeRequestKey) {
+      deckCache.current = {};
+      deckCacheKey.current = activeRequestKey;
+    }
     const cachedView = deckCache.current[activePage];
-    const cachedKey = deckCacheKey.current[activePage];
-    if (cachedView && cachedKey === activeRequestKey) {
+    setRequestError(null);
+    if (cachedView) {
       setDeck(cachedView);
       setLoading(false);
       setLoadingPresentation(null);
-      return () => { active = false; };
+      return;
     }
 
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
     setLoadingPresentation(nextLoadingPresentation);
-    setRequestError(null);
 
     api.marketScanDeck({
       country: currentCountry,
@@ -2658,36 +2656,24 @@ export function MarketScanPage({
       drilldown_segments: selectedDrilldownSegments.length > 0 ? selectedDrilldownSegments : undefined,
       body_types: selectedBodyTypes.length > 0 ? selectedBodyTypes : undefined,
       view: activePage,
-    })
+    }, signal)
       .then((response) => {
-        if (!active || requestId !== requestRef.current) {
-          return;
-        }
+        if (signal.aborted) return;
         deckCache.current[activePage] = response;
-        deckCacheKey.current[activePage] = activeRequestKey;
-        const keys = Object.keys(deckCache.current) as MarketScanPageKey[];
-        if (keys.length > 2) { const oldest = keys.find(k => k !== activePage); if (oldest) { delete deckCache.current[oldest]; delete deckCacheKey.current[oldest]; } }
         setDeck(response);
       })
       .catch((reason: Error) => {
-        if (!active || requestId !== requestRef.current) {
-          return;
-        }
-        if (reason.name === "AbortError") {
-          return;
-        }
+        if (signal.aborted || reason.name === "AbortError") return;
         setRequestError({ requestKey: activeRequestKey, message: reason.message });
       })
       .finally(() => {
-        if (active && requestId === requestRef.current) {
+        if (!signal.aborted) {
           setLoading(false);
           setLoadingPresentation(null);
         }
       });
 
-    return () => {
-      active = false;
-    };
+    return () => controller.abort();
   }, [activePage, activeRequestKey, currentCountry, selectedBodyTypes, selectedDrilldownSegments, selectedFuelTypes, selectedPeriod, selectedTimeRange]);
 
   useEffect(() => {
@@ -2751,11 +2737,11 @@ export function MarketScanPage({
   const showDataLabels = exportSettings.dataLabelMode !== "off";
   const labelDigits = Math.max(0, Math.min(4, exportSettings.decimalPlaces ?? 1));
   const heroMetrics = deck ? buildHeroMetrics(deck, activePage, salesMode, customRangeActive) : [];
-  usePageTransition(activePage, ".market-scan-slide-content");
+  usePageTransition(activePage, ".market-scan-slide-content", 140);
   const narrative = deck ? pageNarrative(deck, activePage) : "按国家、月份与动力组合切换市场扫描页。";
   const activeTab = TAB_ITEMS.find((item) => item.key === activePage) ?? TAB_ITEMS[0];
   const refreshingActiveView = deck !== null
-    && deckCacheKey.current[activePage] !== activeRequestKey
+    && (deckCacheKey.current !== activeRequestKey || !deckCache.current[activePage])
     && requestError?.requestKey !== activeRequestKey;
   const previewWidth = normalizeMarketScanExportDimension(exportSettings.exportWidth, 1920, 400);
   const previewHeight = normalizeMarketScanExportDimension(exportSettings.exportHeight, 1080, 300);
@@ -2830,7 +2816,8 @@ export function MarketScanPage({
     }
   }
 
-  function renderTabContent(pageKey: MarketScanPageKey, compact = false) {
+  // Opening or editing a trend must not rebuild Plotly data for the two canvases.
+  const tabContents = useMemo(() => renderedTabs.map((pageKey) => {
     const d = deckCache.current[pageKey] ?? deck;
     if (!d) return null;
     const viewLoaded = (() => {
@@ -2855,8 +2842,9 @@ export function MarketScanPage({
           timeRange={resolvedTimeRange}
           showDataLabels={showDataLabels}
           exportSettings={exportSettings}
-          compact={compact}
-          onBrandClick={(brand, sourceTable) => setTrendDrawer({
+          compact
+          onBrandClick={(brand, sourceTable, brandPeers) => setTrendDrawer({
+            brandPeers, targetPeriod: d.metadata.resolvedPeriod,
             brand, sourceTable, country: d.metadata.selectedCountry, fuelTypes: d.metadata.selectedFuelTypes,
           })}
         />
@@ -2871,7 +2859,7 @@ export function MarketScanPage({
           timeRange={resolvedTimeRange}
           showDataLabels={showDataLabels}
           exportSettings={exportSettings}
-          compact={compact}
+          compact
         />
       );
     }
@@ -2885,7 +2873,7 @@ export function MarketScanPage({
           showDataLabels={showDataLabels}
           labelDigits={labelDigits}
           exportSettings={exportSettings}
-          compact={compact}
+          compact
         />
       );
     }
@@ -2899,11 +2887,10 @@ export function MarketScanPage({
         customRangeLabel={customRangeLabel}
         showDataLabels={showDataLabels}
         exportSettings={exportSettings}
-        compact={compact}
+        compact
         rankingLimit={rankingLimit}
-        onRankingLimitChange={compact ? undefined : setRankingLimit}
-        onModelClick={(model, panelFuel, origin) => setTrendDrawer({
-          model, panelFuel, origin,
+        onModelClick={(model, peers, panelFuel, origin) => setTrendDrawer({
+          model, peers, panelFuel, origin,
           sourceTable: "monthly_model_ranking",
           country: d.metadata.selectedCountry,
           targetPeriod: d.metadata.resolvedPeriod,
@@ -2912,7 +2899,8 @@ export function MarketScanPage({
         })}
       />
     );
-  }
+  }), [renderedTabs, deck, salesMode, customRangeActive, resolvedTimeRange, customRangeLabel,
+    showDataLabels, labelDigits, exportSettings, rankingLimit]);
 
   async function handleExportSlide() {
     if (!slideRef.current || !deck) {
@@ -3358,9 +3346,9 @@ export function MarketScanPage({
                   ) : null}
                   <div className="market-scan-slide-content">
                     <div className="market-scan-slide-tab-cache">
-                      {renderedTabs.map((key) => (
+                      {renderedTabs.map((key, index) => (
                         <div key={key} className={`market-scan-slide-tab-cache-item${key === activePage ? " is-active" : ""}`}>
-                          {renderTabContent(key, true)}
+                          {tabContents[index]}
                         </div>
                       ))}
                     </div>
@@ -3440,13 +3428,15 @@ export function MarketScanPage({
     </div>
     {trendDrawer && (
       <RankingTrendPopover
+        key={JSON.stringify([trendDrawer.brand, trendDrawer.model])}
         {...trendDrawer}
+        peers={trendDrawer.model ? trendDrawer.peers : trendDrawer.brandPeers}
         open
         onClose={() => setTrendDrawer(null)}
         onBack={trendDrawer.brand && trendDrawer.model
           ? () => setTrendDrawer({ ...trendDrawer, model: undefined })
           : undefined}
-        onModelClick={(model) => setTrendDrawer({ ...trendDrawer, model })}
+        onModelClick={(model, peers) => setTrendDrawer({ ...trendDrawer, model, peers })}
       />
     )}
     </>
