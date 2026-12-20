@@ -67,9 +67,11 @@ it("previews a public location only on demand and never adds it to the dealer li
   expect(screen.getByText("本页网点 · 瑞士人口覆盖估算")).toBeTruthy();
   fireEvent.click(screen.getByText("Local"));
   expect(screen.queryByText("在此试算人口覆盖")).toBeNull();
+  expect(screen.queryByText("查本店附近充电站")).toBeNull();
   fireEvent.click(screen.getByText("充电站"));
   fireEvent.click(await screen.findByText("Test charger"));
   expect(screen.queryByText("在此试算人口覆盖")).toBeNull();
+  expect(screen.queryByText("查本店附近充电站")).toBeNull();
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -310,6 +312,29 @@ it("filters sales by mapped brands without counting workshops, repeated tags or 
   fireEvent.click(screen.getByText("充电站"));
   await screen.findByText(/不代表没有充电设施/);
   expect(screen.queryByLabelText("商家类型与销售品牌")).toBeNull();
+});
+
+it("uses the selected public shop as the charging origin until a new location is searched", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { type: "node", id: 1, lat: 47.36, lon: 7.33, tags: { name: "Garage B", shop: "car", "addr:full": "Rue 2" } },
+  ] })).mockResolvedValueOnce(Response.json({ elements: [
+    { type: "node", id: 2, lat: 47.361, lon: 7.33, tags: { name: "Station B", amenity: "charging_station", "addr:full": "Rue 3" } },
+  ] })).mockResolvedValueOnce(Response.json({ results: [{ attrs: { lat: 46.95, lon: 7.44 } }] }))
+    .mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("Garage B"));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("查本店附近充电站"));
+  fireEvent.click(await screen.findByText("Station B"));
+  expect(new URL(fetch.mock.calls[1][0]).searchParams.get("data")).toContain("around:3000,47.3600,7.3300");
+  expect(screen.getByText("直线距离起点：Garage B")).toBeTruthy();
+  expect(screen.getByText("距查询中心约 111 米")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("城市、邮编或地址"), { target: { value: "Bern" } });
+  fireEvent.click(screen.getByText("搜索地点"));
+  await screen.findByText(/不代表没有充电设施/);
+  expect(screen.queryByText("直线距离起点：Garage B")).toBeNull();
+  expect(new URL(fetch.mock.calls[3][0]).searchParams.get("data")).toContain("around:3000,46.9500,7.4400");
 });
 
 it("loads chargers on demand, sorts by distance and keeps private pins separate", async () => {

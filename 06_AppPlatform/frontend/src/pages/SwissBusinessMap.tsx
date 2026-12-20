@@ -36,6 +36,7 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
 type CantonLayer = { counts: Record<string, number>; selected: string; select: (code: string) => void };
 
 type ShopGroup = { key: string; label: string; places: Business[] };
+type SearchOrigin = Point & { name?: string };
 
 function groupShops(shops: Business[]): ShopGroup[] {
   const sales = shops.filter(place => place.service === "汽车销售");
@@ -67,7 +68,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const map = useRef<StreetMap | null>(null);
   const [mapError, setMapError] = useState(false);
   const [query, setQuery] = useState("");
-  const [origin, setOrigin] = useState<Point>(develier);
+  const [origin, setOrigin] = useState<SearchOrigin>(develier);
   const [charging, setCharging] = useState(false);
   const [shops, setShops] = useState<Business[] | null>(null);
   const [shopFilter, setShopFilter] = useState("");
@@ -83,8 +84,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const places = [...dealers, ...nearbyPlaces];
   const active = places.find(p => p.source === selected?.source && p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
   const cantonAction = !layer && active ? cantonLink(active) : null;
-  const candidate = validPins && cantonAction && active?.source && !active.charging ? active : null;
-  const trialSite = trial ? candidate : null;
+  const publicShop = cantonAction && active?.source && !active.charging ? active : null;
+  const trialSite = trial && validPins ? publicShop : null;
 
   useEffect(() => {
     if (!canvas.current) return;
@@ -186,7 +187,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
   }, [dealers, shops, active, local, showCantons, shopFilter]);
 
-  async function find(target: string | Point, stations = charging): Promise<void> {
+  async function find(target: string | SearchOrigin, stations = charging): Promise<void> {
     search.current?.abort();
     const controller = new AbortController();
     search.current = controller;
@@ -263,11 +264,13 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
         {active && <BusinessCard key={active.source ?? "local"} place={active}>
           <>
             {cantonAction}
-            {candidate && <button type="button" aria-pressed={trial} onClick={() => setTrial(!trial)}>
+            {publicShop && <button type="button" onClick={() => void find(publicShop, true)}>查本店附近充电站</button>}
+            {publicShop && validPins && <button type="button" aria-pressed={trial} onClick={() => setTrial(!trial)}>
               {trial ? "退出试算" : "在此试算人口覆盖"}
             </button>}
           </>
         </BusinessCard>}
+        {charging && origin.name && <div className="swiss-legend">直线距离起点：{origin.name}</div>}
         {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
         {message && <span role="status">{message}</span>}
         <div className="swiss-hits">
