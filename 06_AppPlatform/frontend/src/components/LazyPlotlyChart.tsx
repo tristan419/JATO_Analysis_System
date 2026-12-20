@@ -1,11 +1,12 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { LoadingSurface } from "./LoadingSurface";
 import type { PlotlyChartProps } from "./PlotlyChart";
 
-let plotlyChartModulePromise: Promise<typeof import("./PlotlyChart")> | null = null;
+type ChartModule = typeof import("./PlotlyChart");
+let plotlyChartModulePromise: Promise<ChartModule> | null = null;
 
-function loadPlotlyChartModule() {
+function loadPlotlyChartModule(): Promise<ChartModule> {
   if (!plotlyChartModulePromise) {
     plotlyChartModulePromise = import("./PlotlyChart").catch((error) => {
       plotlyChartModulePromise = null;
@@ -15,11 +16,7 @@ function loadPlotlyChartModule() {
   return plotlyChartModulePromise;
 }
 
-const PlotlyChart = lazy(() =>
-  loadPlotlyChartModule().then((module) => ({ default: module.PlotlyChart }))
-);
-
-export function preloadPlotlyChartRuntime() {
+export function preloadPlotlyChartRuntime(): Promise<void> {
   return loadPlotlyChartModule().then(() => undefined);
 }
 
@@ -54,15 +51,15 @@ function resolvePlaceholderHeight(props: PlotlyChartProps): number {
   return 450;
 }
 
-export function LazyPlotlyChart({ deferMs, ...props }: LazyPlotlyChartProps) {
+export function LazyPlotlyChart({ deferMs, ...props }: LazyPlotlyChartProps): ReactElement {
   const normalizedDeferMs = normalizeDeferMs(deferMs);
   const [isEligibleToLoad, setIsEligibleToLoad] = useState(false);
-  const [shouldLoad, setShouldLoad] = useState(false);
+  const [chart, setChart] = useState<ChartModule | Error | null>(null);
   const placeholderRef = useRef<HTMLDivElement | null>(null);
   const height = resolvePlaceholderHeight(props);
 
   useEffect(() => {
-    if (shouldLoad || isEligibleToLoad) return undefined;
+    if (isEligibleToLoad) return undefined;
     const element = placeholderRef.current;
     if (!element) return undefined;
     const visibilityWindow = window as VisibilityWindow;
@@ -80,19 +77,28 @@ export function LazyPlotlyChart({ deferMs, ...props }: LazyPlotlyChartProps) {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [isEligibleToLoad, shouldLoad]);
+  }, [isEligibleToLoad]);
 
   useEffect(() => {
-    if (!isEligibleToLoad || shouldLoad) return undefined;
-    if (normalizedDeferMs === 0) {
-      setShouldLoad(true);
-      return undefined;
-    }
-    const handle = window.setTimeout(() => setShouldLoad(true), normalizedDeferMs);
-    return () => window.clearTimeout(handle);
-  }, [isEligibleToLoad, normalizedDeferMs, shouldLoad]);
+    if (!isEligibleToLoad || chart) return;
+    // Consume the same preloaded module without suspending again on the first visible chart.
+    let current = true;
+    const load = (): void => {
+      void loadPlotlyChartModule().then(
+        module => { if (current) setChart(module); },
+        (error: unknown) => { if (current) setChart(error instanceof Error ? error : new Error(String(error))); },
+      );
+    };
+    const handle = normalizedDeferMs ? window.setTimeout(load, normalizedDeferMs) : undefined;
+    if (!normalizedDeferMs) load();
+    return () => {
+      current = false;
+      window.clearTimeout(handle);
+    };
+  }, [isEligibleToLoad, normalizedDeferMs, chart]);
 
-  if (!shouldLoad) {
+  if (chart instanceof Error) throw chart;
+  if (!chart) {
     return (
       <div ref={placeholderRef}>
         <ChartFallback height={height} active={isEligibleToLoad} />
@@ -100,11 +106,7 @@ export function LazyPlotlyChart({ deferMs, ...props }: LazyPlotlyChartProps) {
     );
   }
 
-  return (
-    <Suspense fallback={<ChartFallback height={height} />}>
-      <PlotlyChart {...props} />
-    </Suspense>
-  );
+  return <chart.PlotlyChart {...props} />;
 }
 
 export type { PlotlyChartProps } from "./PlotlyChart";
