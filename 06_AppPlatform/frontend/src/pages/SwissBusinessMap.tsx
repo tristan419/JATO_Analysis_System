@@ -55,8 +55,9 @@ function groupShops(shops: Business[]): ShopGroup[] {
   ];
 }
 
-export default function SwissBusinessMap({ dealers, layer, cantonLink, children }: {
+export default function SwissBusinessMap({ dealers, layer, cantonLink, children, coverage }: {
   dealers: Business[]; layer: CantonLayer | null; children: ReactElement;
+  coverage: ReactElement | null;
   cantonLink: (point: Point) => ReactElement | null;
 }): ReactElement {
   const showCantons = layer !== null;
@@ -224,6 +225,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
       {mapError && <p role="alert">在线底图加载受限，仍可使用列表。</p>}
     </div>
     <aside className={layer ? "swiss-list" : "swiss-places"}>
+      {coverage}
       {layer ? children : <>
         <form className="swiss-search" onSubmit={event => {
           event.preventDefault();

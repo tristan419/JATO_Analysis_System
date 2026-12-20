@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
+import { gridPoint, populationReach } from "../../pages/SwissPopulation";
+import population from "../../assets/swiss-population-2021.json";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
 
 const { user, request } = vi.hoisted(() => ({
@@ -22,6 +24,41 @@ afterEach(() => {
   request.mockReset();
   user.role = "viewer";
   user.secondaryCountries = ["CH"];
+});
+
+it("matches the EPSG:9820 example and counts grid centres in overlapping circles just once", () => {
+  const west = { lat: 50, lon: 5 };
+  const east = { lat: 50, lon: 5.014 };
+  expect(gridPoint(west).x).toBeCloseTo(3962.79945, 4);
+  expect(gridPoint(west).y).toBeCloseTo(2999.71885, 4);
+  const row = { "2999": [3962, 30, 3963, 20, 3964, 10, 3970, 5] };
+  expect(populationReach(row, [west], 1)).toEqual({ reached: 50, total: 65 });
+  expect(populationReach(row, [east], 1).reached).toBe(30);
+  expect(populationReach(row, [west, east, west], 1).reached).toBe(60);
+  expect(populationReach(population, [west], 1)).toEqual({ reached: 0, total: 8_738_823 });
+});
+
+it("estimates reach for valid hand-entered pins only, separately from registrations and shops", async () => {
+  render(<SwissRegionsPage />);
+  const input = screen.getByLabelText(/每行一个门店/);
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  const pin = "Zürich,47.3769,8.5417";
+  fireEvent.change(input, { target: { value: pin } });
+  const value = await screen.findByText(/人 · \d+\.\d+%/);
+  const count = () => Number(value.textContent?.split(" ")[0].replaceAll(",", ""));
+  const initial = count();
+  expect(initial).toBeGreaterThan(0);
+  fireEvent.change(input, { target: { value: pin + "\n" + pin } });
+  expect(count()).toBe(initial);
+  fireEvent.click(screen.getByText("10 km"));
+  expect(count()).toBeLessThan(initial);
+  fireEvent.click(screen.getByText("30 km"));
+  expect(count()).toBeGreaterThan(initial);
+  for (const other of ["broken", "Outside,47.14,9.52"]) {
+    fireEvent.change(input, { target: { value: pin + "\n" + other } });
+    expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  }
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("shows 26 real cantons, keeps non-canton volumes separate, and updates locally", async () => {

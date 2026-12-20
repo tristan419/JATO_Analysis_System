@@ -7,6 +7,7 @@ import { LoadingSurface } from "../components/LoadingSurface";
 import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
+import { SwissPopulation } from "./SwissPopulation";
 import "./SwissRegionsPage.css";
 
 const SwissBusinessMap = lazy(() => import("./SwissBusinessMap"));
@@ -192,6 +193,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     </header>
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
       <SwissBusinessMap dealers={dealers} layer={registrations ? { counts, selected, select: setSelected } : null}
+        coverage={invalid || unmatched ? <p role="status">请修正无效或无法匹配瑞士州界的坐标，再估算人口覆盖。</p>
+          : dealers.length ? <SwissPopulation dealers={dealers} /> : null}
         cantonLink={({ lon, lat }) => {
           const code = cantonAt([lon, lat]);
           return code ? <button type="button" onClick={() => {
@@ -257,7 +260,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       {data?.updatedAt && `最近发布：${new Date(data.updatedAt).toLocaleString()}`}
       <a href={geo.source}> © swisstopo · geoBoundaries (2022)</a></p>}
     <details className="card swiss-tools">
-      <summary>叠加门店坐标（仅本页，不保存）</summary>
+      <summary>叠加门店坐标 · 估算人口覆盖（仅本页，不保存）</summary>
       <p>在线定位会请求相应区域的地图。门店名称与地址仅在点击外部地图链接时传给地图服务。</p>
       <label>每行一个门店：名称、纬度、经度（WGS84）、地址（选填），用逗号或制表符分隔。
         <textarea rows={4} value={locations} onChange={event => setLocations(event.target.value)} />
