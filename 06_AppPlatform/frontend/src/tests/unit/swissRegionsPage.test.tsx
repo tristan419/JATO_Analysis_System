@@ -134,6 +134,30 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
 
 const zeros = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
 
+it("keeps the selected canton in the ranking viewport when the segment reorders it", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-11": { cars: { JU: 100, ZH: 50 }, bev: { JU: 1, ZH: 40 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const row = await screen.findByLabelText("Jura · 100");
+  const list = row.parentElement!;
+  vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 300, 80));
+  const bounds = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 300, 50));
+  fireEvent.click(row);
+  expect(list.scrollTop).toBe(0);
+  bounds.mockReturnValue(new DOMRect(0, 150, 300, 50));
+  const bev = screen.getByText("BEV 乘用车");
+  bev.focus();
+  fireEvent.click(bev);
+  expect(list.scrollTop).toBe(20);
+  expect(document.activeElement).toBe(bev);
+  bounds.mockReturnValue(new DOMRect(0, 80, 300, 50));
+  fireEvent.click(screen.getByText("乘用车"));
+  expect(list.scrollTop).toBe(0);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("counts a canton once for local pins, excludes public shops and non-Swiss totals, and highlights a gap", async () => {
   request.mockResolvedValueOnce({ months: {
     "2026-11": { cars: { ...zeros, JU: 30, BE: 20, ZH: 50, FL: 3, unknown: 7 } },

@@ -58,6 +58,7 @@
 .swiss-reach details { color: #445f79; font-size: 12px; }
 .swiss-detail div a:first-child { background: #1961bb; color: white; }
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
+.swiss-summary { display: grid; gap: 14px; overflow-y: auto; }
 .swiss-hits button, .swiss-ranking button {
   display: grid; gap: 4px; padding: 12px 10px; width: 100%; text-align: left; color: inherit;
   background: transparent; border: 0; border-bottom: 1px solid #e6ebf2; font: inherit; cursor: pointer;
