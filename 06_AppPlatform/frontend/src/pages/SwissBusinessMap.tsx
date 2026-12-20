@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Map as StreetMap, NavigationControl, Marker, Popup, type MapLayerMouseEvent } from "maplibre-gl";
+import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import { SwissPopulation } from "./SwissPopulation";
@@ -59,7 +59,10 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
   </section>;
 }
 
-type CantonLayer = { counts: Record<string, number>; selected: string; select: (code: string) => void };
+type CantonLayer = {
+  counts: Record<string, number>; selected: string; name: string;
+  select: (code: string) => void; showShops: () => void;
+};
 type MapPlace = Business & { canton?: string };
 
 type ShopGroup = { key: string; label: string; places: Business[] };
@@ -98,6 +101,9 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [ready, setReady] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const map = useRef<StreetMap | null>(null);
+  const streetCamera = useRef<ShopView["camera"]>(undefined);
+  const [picking, setPicking] = useState(false);
+  const focusCode = picking && layer?.selected;
   const [mapError, setMapError] = useState(false);
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<SearchOrigin>(develier);
@@ -162,12 +168,29 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
 
   useEffect(() => {
     const view = map.current;
-    if (!showCantons) { setCantonPin(null); return; }
+    if (!showCantons) { setCantonPin(null); setPicking(false); return; }
     if (!view) return;
-    const street = { center: view.getCenter(), zoom: view.getZoom() };
-    view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
-    return () => { if (map.current === view) view.jumpTo(street); };
+    streetCamera.current = { center: view.getCenter().toArray(), zoom: view.getZoom() };
+    return () => { if (map.current === view && streetCamera.current) view.jumpTo(streetCamera.current); };
   }, [showCantons]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !showCantons) return;
+    const shape = geo.features.find(f => f.properties.code === focusCode)?.geometry as
+      GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined;
+    if (!shape) {
+      setPicking(false);
+      view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
+      return;
+    }
+    const bounds = new LngLatBounds();
+    const polygons = shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
+    for (const [outer] of polygons) {
+      for (const [lng, lat] of outer) bounds.extend([lng, lat]);
+    }
+    view.fitBounds(bounds, { padding: 48, duration: 0 });
+  }, [focusCode, showCantons]);
 
   useEffect(() => {
     const view = map.current;
@@ -197,11 +220,20 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     view.setPaintProperty("borders", "line-width", ["case", ["==", ["get", "code"], selected], 3, 0.7]);
     const click = (event: MapLayerMouseEvent): void => {
       const code = event.features?.[0]?.properties?.code;
+      if (picking) {
+        if (code !== selected) return;
+        const { lng, lat } = event.lngLat;
+        streetCamera.current = { center: [lng, lat], zoom: 13.7 };
+        setQuery("");
+        void find({ lat, lon: lng, name: `${layer.name} 州选点` }, false);
+        layer.showShops();
+        return;
+      }
       if (typeof code === "string") select(code === selected ? "" : code);
     };
     view.on("click", "cantons", click);
     return () => { view.off("click", "cantons", click); };
-  }, [ready, layer]);
+  }, [ready, layer, picking]);
 
   function choose(place: Business): void {
     setTrial(false);
@@ -316,6 +348,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   return <section className="swiss-live" aria-label="瑞士商家地图">
     <div className="swiss-streets">
       <div className="swiss-canvas" ref={canvas} aria-label="在线街道底图" />
+      {layer?.selected && ready && <button className="swiss-nearby" type="button" aria-pressed={picking}
+        onClick={() => setPicking(!picking)}>
+        {picking ? `点击 ${layer.name} 州内地点查周边 3 km 商家 · 取消` : `在 ${layer.name} 州选点查商家`}
+      </button>}
       {!layer && ready && <button className="swiss-nearby" onClick={() => {
         const c = map.current?.getCenter();
         if (c) void find({ lat: c.lat, lon: c.lng });
@@ -360,7 +396,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
             </button>}
           </>
         </BusinessCard>}
-        {charging && origin.name && <div className="swiss-legend">直线距离起点：{origin.name}</div>}
+        {origin.name && (charging || origin !== develier) &&
+          <div className="swiss-legend">直线距离起点：{origin.name}</div>}
         {charging && shops && shops.length > 0 && <ChargingSummary stations={shops} choose={choose} />}
         {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
         {message && <span role="status">{message}</span>}

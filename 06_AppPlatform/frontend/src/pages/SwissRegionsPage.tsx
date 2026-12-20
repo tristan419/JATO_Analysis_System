@@ -277,7 +277,9 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </div>
     </header>
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
-      <SwissBusinessMap dealers={dealers} layer={registrations ? { counts, selected, select: setSelected } : null}
+      <SwissBusinessMap dealers={dealers} layer={registrations ? {
+        counts, selected, name: names[selected], select: setSelected, showShops: () => setRegistrations(false),
+      } : null}
         validPins={!invalid && !unmatched}
         cantonLink={({ lon, lat }) => {
           const code = cantonAt([lon, lat]);

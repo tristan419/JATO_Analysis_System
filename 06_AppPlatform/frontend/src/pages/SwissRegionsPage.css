@@ -23,6 +23,7 @@
 }
 .swiss-streets { grid-column: 2; position: relative; background: #edf1f4; }
 .swiss-canvas { width: 100%; height: 100%; }
+.swiss-streets:has(.swiss-nearby[aria-pressed=true]) .maplibregl-canvas { cursor: crosshair; }
 .swiss-nearby, .swiss-streets [role="alert"] { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); }
 .swiss-nearby { box-shadow: 0 2px 8px #142e5840; padding: 11px 22px; }
 .swiss-streets [role="alert"] { top: 56px; background: white; padding: 8px; }

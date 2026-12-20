@@ -112,6 +112,8 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
   expect(container.querySelectorAll(".swiss-ranking button").length).toBe(26);
   fireEvent.click(screen.getByLabelText("Zürich · 7"));
   expect(screen.getByText("Zürich · 7")).toBeTruthy();
+  // Without a working map the report is still usable, but there is no point picker.
+  expect(screen.queryByText(/州选点查商家/)).toBeNull();
   fireEvent.click(screen.getByText("全部车辆"));
   expect(screen.getByText(/合计仅含已提供的数据/)).toBeTruthy();
   expect(screen.getByText("Zürich · 9")).toBeTruthy();
