@@ -41,7 +41,9 @@
 .swiss-detail a, .swiss-legend a { color: #135cbf; text-decoration: none; }
 .swiss-detail a:hover, .swiss-legend a:hover { text-decoration: underline; }
 .swiss-detail div { display: flex; gap: 7px; margin-top: 10px; flex-wrap: wrap; }
-.swiss-detail div a { padding: 5px 9px; background: white; font-size: 13px; border-radius: 18px; border: 1px solid #cee0fc; }
+.swiss-detail div a, .swiss-detail div button { padding: 5px 9px; background: white; font-size: 13px; border-radius: 18px; border: 1px solid #cee0fc; }
+.swiss-detail div button { color: #135cbf; cursor: pointer; }
+.swiss-detail div button:hover { background: #eaf2ff; }
 .swiss-detail div a:first-child { background: #1961bb; color: white; }
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
 .swiss-hits button, .swiss-ranking button {
