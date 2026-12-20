@@ -87,7 +87,9 @@ export function startOpeningFilm(): void {
   }, options);
 
   // One small, fully buffered clip avoids range-request stalls on long international routes.
-  void fetch(`/intro/${film}.mp4`, options).then(async response => {
+  const suffix = video.canPlayType('video/mp4; codecs="av01.0.05M.08, mp4a.40.2"') === "probably" ? ".av1"
+    : video.canPlayType('video/mp4; codecs="hvc1.1.6.L93.B0, mp4a.40.2"') === "probably" ? ".hevc" : "";
+  void fetch(`/intro/${film}${suffix}.mp4`, options).then(async response => {
     if (!response.ok) return stop();
     const blob = await response.blob();
     if (events.signal.aborted) return;
