@@ -680,6 +680,44 @@ it("orders the selected sales sample by nearest local pin, recalculating private
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
+it("groups the current sales sample by tagged city and locates each city's widest gap", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    ["Near", "Bern", "Toyota;Kia"], ["Far", " BERN ", "Toyota"], ["Another", "Köniz", "Kia"],
+    ["Missing", "", "Toyota"], ["Service", "Bern", "Toyota"],
+  ].map(([name, city, brand], id) => ({ type: "node", id, lat: 46.95 + id * 0.005, lon: 7.44,
+    tags: { name, brand, shop: id === 4 ? "car_repair" : "car", "addr:city": city, "addr:full": "Rue 1, Bern" } })) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  fireEvent.change(filter, { target: { value: "sales" } });
+  const cities = () => screen.getByLabelText("销售点城市分布");
+  expect(cities().textContent).toContain("2 个城市 · 1 条未标注城市");
+  expect(cities().textContent).toContain("Bern · 2 条");
+  expect(cities().querySelector("button")).toBeNull();
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,46.95,7.44" } });
+  expect(cities().textContent).toContain("1 个城市 · 1 条未标注城市");
+  fireEvent.click(screen.getByText("Bern · 2 条 · 最远 557 米"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Far");
+  fireEvent.change(filter, { target: { value: "repair" } });
+  expect(screen.queryByLabelText("销售点城市分布")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("discloses the raw OSM limit even when filtering removes some or all records", async () => {
+  const elements = Array.from({ length: 100 }, (_, id) => ({ type: "node", id, lat: 47.36, lon: 7.31,
+    tags: { name: "Test " + id, shop: "car", amenity: "charging_station", access: "private" } }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ elements: [...elements.slice(1), {}] }))
+    .mockResolvedValueOnce(Response.json({ elements })));
+  render(<SwissRegionsPage />);
+  await screen.findByText("汽车销售 (99)");
+  expect(screen.getByText(/OSM 已返回 100 条/)).toBeTruthy();
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("周边 3 km · 充电站记录 (0)");
+  expect(screen.getByText(/OSM 已返回 100 条/)).toBeTruthy();
+  expect(screen.queryByText(/该区域暂无充电站记录/)).toBeNull();
+});
+
 it("draws a closed 3 km search boundary using the same distance scale as the results", () => {
   for (const origin of [{ lat: 46.1, lon: 6.2 }, { lat: 47.7, lon: 9.2 }]) {
     const ring = nearbyBoundary(origin);

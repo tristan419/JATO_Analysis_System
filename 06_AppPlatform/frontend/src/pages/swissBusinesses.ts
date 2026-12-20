@@ -1,6 +1,6 @@
 export type Point = { lat: number; lon: number };
 export type Business = Point & {
-  name: string; address: string; phone?: string; website?: string; source?: string;
+  name: string; address: string; city?: string; phone?: string; website?: string; source?: string;
   brand?: string; service?: string; charging?: boolean; distanceM?: number; access?: string;
   accessConditional?: string; maxSocketKw?: number;
 };
@@ -48,7 +48,8 @@ function maxSocketKw(tags: Record<string, string>): number | undefined {
   return highest || undefined;
 }
 
-export async function nearby(point: Point, signal: AbortSignal, charging = false): Promise<Business[]> {
+export type NearbyResult = { places: Business[]; capped: boolean };
+export async function nearby(point: Point, signal: AbortSignal, charging = false): Promise<NearbyResult> {
   const filter = charging ? '["amenity"="charging_station"]["access"!~"^(private|no)$"]' : '["shop"~"^(car|car_repair)$"]["name"]';
   const query = `[out:json][timeout:12];nwr(around:${nearbyRadiusM},${point.lat.toFixed(4)},${point.lon.toFixed(4)})${filter};out center 100;`;
   const res = await fetch("https://overpass.osm.ch/api/interpreter?" + new URLSearchParams({ data: query }), { signal });
@@ -69,7 +70,7 @@ export async function nearby(point: Point, signal: AbortSignal, charging = false
     const street = [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ");
     const city = [t["addr:postcode"], t["addr:city"]].filter(Boolean).join(" ");
     const website = t.website || t["contact:website"];
-    return [{ lat, lon, name, address: t["addr:full"] || [street, city].filter(Boolean).join(", "),
+    return [{ lat, lon, name, city: t["addr:city"]?.trim(), address: t["addr:full"] || [street, city].filter(Boolean).join(", "),
       charging, distanceM: distanceM(point, lat, lon), access,
       accessConditional: t["motorcar:conditional"] || t["motor_vehicle:conditional"] || t["vehicle:conditional"] || t["access:conditional"],
       maxSocketKw: charging ? maxSocketKw(t) : undefined,
@@ -77,7 +78,8 @@ export async function nearby(point: Point, signal: AbortSignal, charging = false
       phone: t.phone || t["contact:phone"], website: /^https?:\/\//i.test(website) ? website : undefined,
       source: `https://www.openstreetmap.org/${shop.type}/${shop.id}` }];
   });
-  return charging ? places.sort((a, b) => a.distanceM - b.distanceM) : places;
+  if (charging) places.sort((a, b) => a.distanceM - b.distanceM);
+  return { places, capped: data.elements.length >= 100 };
 }
 
 export async function locate(text: string, signal: AbortSignal): Promise<Point | undefined> {

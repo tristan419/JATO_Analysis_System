@@ -3,7 +3,7 @@ import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type 
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import { SwissPopulation } from "./SwissPopulation";
-import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type Point } from "./swissBusinesses";
+import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type NearbyResult, type Point } from "./swissBusinesses";
 
 const accessLabels = { yes: "标注公开", customers: "仅限顾客", unknown: "待核实" };
 function stationAccess({ access, accessConditional }: Business): keyof typeof accessLabels {
@@ -69,9 +69,41 @@ type ShopGroup = { key: string; label: string; places: Business[] };
 const unbranded = "未标注品牌";
 type SearchOrigin = Point & { name?: string };
 type ShopView = {
-  shop: Business; origin: SearchOrigin; shops: Business[]; shopFilter: string; trial: boolean;
+  shop: Business; origin: SearchOrigin; result: NearbyResult; shopFilter: string; trial: boolean;
   camera?: { center: [number, number]; zoom: number };
 };
+
+function gapDistance(metres: number): string {
+  return metres < 1000 ? Math.round(metres) + " 米" : (metres / 1000).toFixed(1) + " km";
+}
+
+type SalesGap = { place: Business; metres: number };
+function SalesCities({ places, gaps, choose }: {
+  places: Business[]; gaps: SalesGap[] | null; choose: (place: Business) => void;
+}): ReactElement {
+  const cities = new Map<string, { name: string; count: number; farthest?: SalesGap }>();
+  let missing = 0;
+  for (const { city } of places) {
+    if (!city) { missing++; continue; }
+    const key = city.toLowerCase();
+    const row = cities.get(key) ?? { name: city, count: 0 };
+    row.count++;
+    cities.set(key, row);
+  }
+  // Sales are already ordered by descending distance to the nearest local pin.
+  for (const gap of gaps ?? []) {
+    const row = cities.get(gap.place.city?.toLowerCase() ?? "");
+    if (row && !row.farthest) row.farthest = gap;
+  }
+  const rows = [...cities.values()].sort((a, b) => (b.farthest?.metres ?? 0) - (a.farthest?.metres ?? 0) || b.count - a.count);
+  return <details className="swiss-tools" aria-label="销售点城市分布">
+    <summary>销售样本 · {rows.length} 个城市 · {missing} 条未标注城市</summary>
+    <span>按本次 3 km 内的 OSM 地址分组，非全市覆盖率。{gaps && "点击定位距本页最近网点最远的销售点（直线）。"}</span>
+    {rows.map(({ name, count, farthest }) => farthest
+      ? <button type="button" key={name} onClick={() => choose(farthest.place)}>{name} · {count} 条 · 最远 {gapDistance(farthest.metres)}</button>
+      : <div key={name}>{name} · {count} 条</div>)}
+  </details>;
+}
 
 function groupShops(shops: Business[]): ShopGroup[] {
   const sales = shops.filter(place => place.service === "汽车销售");
@@ -109,7 +141,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [origin, setOrigin] = useState<SearchOrigin>(develier);
   const [charging, setCharging] = useState(false);
   const [shopView, setShopView] = useState<ShopView | null>(null);
-  const [shops, setShops] = useState<Business[] | null>(null);
+  const [result, setResult] = useState<NearbyResult | null>(null);
+  const shops = result?.places;
   const [shopFilter, setShopFilter] = useState("");
   const [streetPlace, setSelected] = useState<Business | null>(develier);
   const [cantonPin, setCantonPin] = useState<MapPlace | null>(null);
@@ -305,8 +338,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
 
   function checkCharging(shop: Business): void {
     const view = map.current;
-    if (shops) setShopView({
-      shop, origin, shops, shopFilter, trial,
+    if (result) setShopView({
+      shop, origin, result, shopFilter, trial,
       camera: view ? { center: view.getCenter().toArray(), zoom: view.getZoom() } : undefined,
     });
     void find(shop, true);
@@ -319,7 +352,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     setBusy(false);
     setCharging(false);
     setOrigin(shopView.origin);
-    setShops(shopView.shops);
+    setResult(shopView.result);
     setShopFilter(shopView.shopFilter);
     setSelected(shopView.shop);
     setMessage("");
@@ -346,12 +379,12 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       retry = typeof target === "string" ? { ...point, name: `搜索「${target}」` } : point;
       setOrigin(retry);
       setShopFilter("");
-      setShops(null);
+      setResult(null);
       setSelected(!stations && point === develier ? develier : null);
       if (typeof target === "string" || stations !== charging) map.current?.jumpTo({ center: [point.lon, point.lat], zoom: stations ? 12 : 13.7 });
       const results = await nearby(point, controller.signal, stations);
       if (search.current !== controller) return;
-      setShops(results);
+      setResult(results);
     } catch {
       if (search.current === controller) setMessage({ retry });
     } finally {
@@ -436,15 +469,17 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
             {typeof message.retry === "string" ? "重试定位" : charging ? "重试充电站查询" : "重试商家查询"}
           </button>
         </div> : message ? <span role="status">{message}</span>
-          : !busy && shops?.length === 0 ? <span role="status">{charging ? "该区域暂无充电站记录，不代表没有充电设施。" : "该区域暂无公开汽车商家记录。"}</span>
-          : !busy && shops?.length === 100 && <span role="status">结果已达 100 条显示上限，可能不完整。</span>}
+          : !busy && !result?.capped && shops?.length === 0 && <span role="status">{charging ? "该区域暂无充电站记录，不代表没有充电设施。" : "该区域暂无公开汽车商家记录。"}</span>}
+        {result?.capped && <span role="status">OSM 已返回 100 条，达到查询上限。筛选后的结果可能不完整。</span>}
         <div className="swiss-hits" key={salesByGap ? "gap:" + shopFilter : shopFilter}>
           {!salesByGap && dealerRows}
           <h2>周边 3 km · {charging ? "充电站记录" : filtered?.label ?? "公开商家"}{shops && ` (${nearbyPlaces.length})`}</h2>
+          {filtered && filtered.key !== "repair" && nearbyPlaces.length > 0 &&
+            <SalesCities places={nearbyPlaces} gaps={salesByGap} choose={choose} />}
           {salesByGap ? <>
             <span>距本页最近网点由远到近 · 仅本次搜索结果，非行车距离</span>
             {salesByGap.map(({ place, nearest, metres }, index) => placeButton(place, index,
-              `最近网点：${nearest} · 直线约 ${metres < 1000 ? Math.round(metres) + " 米" : (metres / 1000).toFixed(1) + " km"}`))}
+              `最近网点：${nearest} · 直线约 ${gapDistance(metres)}`))}
             {dealerRows}
           </> : nearbyPlaces.map((place, index) => placeButton(place, index))}
         </div>
