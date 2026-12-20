@@ -56,6 +56,10 @@ type CantonLayer = { counts: Record<string, number>; selected: string; select: (
 type ShopGroup = { key: string; label: string; places: Business[] };
 const unbranded = "未标注品牌";
 type SearchOrigin = Point & { name?: string };
+type ShopView = {
+  shop: Business; origin: SearchOrigin; shops: Business[]; shopFilter: string; message: string; trial: boolean;
+  camera?: { center: [number, number]; zoom: number };
+};
 
 function groupShops(shops: Business[]): ShopGroup[] {
   const sales = shops.filter(place => place.service === "汽车销售");
@@ -89,6 +93,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<SearchOrigin>(develier);
   const [charging, setCharging] = useState(false);
+  const [shopView, setShopView] = useState<ShopView | null>(null);
   const [shops, setShops] = useState<Business[] | null>(null);
   const [shopFilter, setShopFilter] = useState("");
   const [selected, setSelected] = useState<Business | null>(develier);
@@ -222,6 +227,31 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
   }, [dealers, shops, active, local, showCantons, shopFilter]);
 
+  function checkCharging(shop: Business): void {
+    const view = map.current;
+    if (shops) setShopView({
+      shop, origin, shops, shopFilter, message, trial,
+      camera: view ? { center: view.getCenter().toArray(), zoom: view.getZoom() } : undefined,
+    });
+    void find(shop, true);
+  }
+
+  function returnToShop(): void {
+    if (!shopView) { void find(origin, false); return; }
+    search.current?.abort();
+    search.current = null;
+    setBusy(false);
+    setCharging(false);
+    setOrigin(shopView.origin);
+    setShops(shopView.shops);
+    setShopFilter(shopView.shopFilter);
+    setSelected(shopView.shop);
+    setMessage(shopView.message);
+    setTrial(shopView.trial);
+    if (shopView.camera) map.current?.jumpTo(shopView.camera);
+    setShopView(null);
+  }
+
   async function find(target: string | SearchOrigin, stations = charging): Promise<void> {
     search.current?.abort();
     const controller = new AbortController();
@@ -233,6 +263,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       const point = typeof target === "string" ? await locate(target, controller.signal) : target;
       if (search.current !== controller) return;
       if (!point) { setMessage("没有找到该地点，请尝试城市、邮编或完整地址。"); return; }
+      if (charging && point !== origin) setShopView(null);
       setCharging(stations);
       setTrial(false);
       setOrigin(point);
@@ -284,7 +315,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           <button>搜索地点</button>
         </form>
         <div className="swiss-switch" role="group" aria-label="搜索类别">
-          <button aria-pressed={!charging} onClick={() => void find(origin, false)}>汽车商家</button>
+          <button aria-pressed={!charging} onClick={returnToShop}>{shopView ? "返回原门店" : "汽车商家"}</button>
           <button aria-pressed={charging} onClick={() => void find(origin, true)}>充电站</button>
         </div>
         {groups.length > 0 && <div className="swiss-controls">
@@ -303,7 +334,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
         {active && <BusinessCard key={active.source ?? "local"} place={active}>
           <>
             {cantonAction}
-            {publicShop && <button type="button" onClick={() => void find(publicShop, true)}>查本店附近充电站</button>}
+            {publicShop && <button type="button" onClick={() => checkCharging(publicShop)}>查本店附近充电站</button>}
             {publicShop && validPins && <button type="button" aria-pressed={trial} onClick={() => setTrial(!trial)}>
               {trial ? "退出试算" : "在此试算人口覆盖"}
             </button>}

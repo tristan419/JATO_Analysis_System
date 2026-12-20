@@ -533,6 +533,7 @@ it("uses the selected public shop as the charging origin until a new location is
   fireEvent.click(await screen.findByText("Station B"));
   expect(new URL(fetch.mock.calls[1][0]).searchParams.get("data")).toContain("around:3000,47.3600,7.3300");
   expect(screen.getByText("直线距离起点：Garage B")).toBeTruthy();
+  expect(screen.getByText("返回原门店")).toBeTruthy();
   expect(screen.getByText("距查询中心约 111 米")).toBeTruthy();
   expect(screen.getByText("本次记录：标注公开 0 · 仅限顾客 0 · 待核实 1")).toBeTruthy();
   expect(screen.queryByText(/定位最近公开站/)).toBeNull();
@@ -540,8 +541,39 @@ it("uses the selected public shop as the charging origin until a new location is
   fireEvent.click(screen.getByText("搜索地点"));
   await screen.findByText(/不代表没有充电设施/);
   expect(screen.queryByText("直线距离起点：Garage B")).toBeNull();
+  expect(screen.queryByText("返回原门店")).toBeNull();
   expect(screen.queryByText(/本次记录：标注公开/)).toBeNull();
   expect(new URL(fetch.mock.calls[3][0]).searchParams.get("data")).toContain("around:3000,46.9500,7.4400");
+});
+
+it("returns to the same filtered shop without searching again, including while a station request is pending", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: ["Toyota", "Volvo"].map((brand, id) => ({
+    type: "node", id, lat: 47.36, lon: 7.33, tags: { shop: "car", name: brand + " dealer", brand, "addr:full": "Rue 2" },
+  })) })).mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 9, lat: 47.361, lon: 7.33, tags: { amenity: "charging_station", name: "Station", "addr:full": "Rue 3" },
+  }] })).mockReturnValueOnce(pending).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  fireEvent.change(await screen.findByLabelText("商家类型与销售品牌"), { target: { value: "brand:toyota" } });
+  fireEvent.click(screen.getByText("Toyota dealer"));
+  fireEvent.click(screen.getByText("查本店附近充电站"));
+  fireEvent.click(await screen.findByText("Station"));
+  fireEvent.click(screen.getByText("返回原门店"));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.getByDisplayValue("Toyota (1)")).toBeTruthy();
+  expect(screen.queryByText("Volvo dealer")).toBeNull();
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Toyota dealer");
+  fireEvent.click(screen.getByText("查本店附近充电站"));
+  fireEvent.click(screen.getByText("返回原门店"));
+  expect(fetch.mock.calls[2][1].signal.aborted).toBe(true);
+  await act(async () => { finish(Response.json({ elements: [] })); await pending; });
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Toyota dealer");
+  expect(screen.queryByText(/查找附近充电站/)).toBeNull();
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText(/不代表没有充电设施/);
+  expect(new URL(fetch.mock.calls[3][0]).searchParams.get("data")).toContain("around:3000,47.3609,7.3072");
 });
 
 it("locates the closest explicitly public station, not the nearest restricted or uncertain record", async () => {
