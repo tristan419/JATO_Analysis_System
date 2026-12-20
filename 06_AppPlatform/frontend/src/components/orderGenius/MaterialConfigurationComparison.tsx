@@ -1,3 +1,4 @@
+import { LoadingSurface } from "../LoadingSurface";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { materialAssets, saveAssetBlob } from "../../api/materialAssets";
 import type { AssetCatalog, ConfigCell, ConfigComparison, MaterialIdentity } from "../../types/materialAssets";
@@ -65,6 +66,6 @@ export function MaterialComparisonPanel({ materials, onClose }: { materials: Mat
   }, [materials]);
   return <OrderGeniusWorkspacePanel label={t("Configuration comparison", "配置对比")} onClose={onClose}><section className="mw-workspace is-embedded">
     <header className="mw-page-header"><h1>{t("Compare materials", "物料对比")}</h1><span className="mw-spacer" /><button type="button" onClick={() => setLanguage(language === "en" ? "zh" : "en")}>{language === "en" ? "中文" : "EN"}</button><button type="button" onClick={onClose}>{t("Close", "关闭")}</button></header>
-    {error ? <p role="alert">{error}</p> : result ? <MaterialConfigurationComparison comparison={result.comparison} catalog={result.catalog} t={t} /> : <p role="status">{t("Loading…", "读取中…")}</p>}
+    {error ? <p role="alert">{error}</p> : result ? <MaterialConfigurationComparison comparison={result.comparison} catalog={result.catalog} t={t} /> : <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} />}
   </section></OrderGeniusWorkspacePanel>;
 }

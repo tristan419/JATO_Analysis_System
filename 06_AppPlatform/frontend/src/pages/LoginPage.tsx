@@ -1,12 +1,22 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { fetchAuthEndpoint } from "../utils/authFallback";
 import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
+import { isKnownAppRoute, isRouteAllowedForRole } from "../utils/pageNavigation";
 import "./LoginPage.css";
 
+function loginTarget(value: string | null): string {
+  if (!value?.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/dashboard";
+  const url = new URL(value, window.location.origin);
+  if (url.origin !== window.location.origin || url.pathname.startsWith("//") || url.pathname.toLowerCase().startsWith("/login")
+    || !isKnownAppRoute(url.pathname) || url.searchParams.has("token")) return "/dashboard";
+  return url.pathname + url.search + url.hash;
+}
+
 export function LoginPage() {
-  const { login } = useAuth();
+  const { login, token, refreshUser } = useAuth();
+  const [checking, setChecking] = useState(Boolean(token));
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [username, setUsername] = useState("");
@@ -16,7 +26,33 @@ export function LoginPage() {
   const [pending, setPending] = useState<"password" | "google" | null>(null);
   const candidateOrigin = isCandidatePreviewOrigin(window.location);
 
-  const redirect = searchParams.get("redirect") || "/";
+  const redirect = loginTarget(searchParams.get("redirect"));
+  const viewerTarget = isRouteAllowedForRole(redirect.split(/[?#]/)[0], "viewer") ? redirect : "/dashboard";
+
+  useEffect(() => {
+    if (!checking) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 8000);
+    let active = true;
+    void refreshUser({ requireSession: true, signal: controller.signal })
+      .then(valid => {
+        if (active && valid) navigate(redirect, { replace: true });
+        else if (active) setChecking(false);
+      })
+      .catch(() => {
+        if (!active) return;
+        setChecking(false);
+        setError("We couldn’t verify your session. Try again or sign in.");
+      })
+      .finally(() => window.clearTimeout(timer));
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [checking, navigate, redirect, refreshUser]);
+
+  if (checking) return <div className="workspace-access-pending" />;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -115,6 +151,15 @@ export function LoginPage() {
                 {pending === "google" ? "Connecting…" : "Continue with Google"}
               </button>
             </>
+          )}
+          {candidateOrigin ? (
+            <a className="login-viewer" href="https://www.ojeur.cloud/dashboard" rel="noreferrer">
+              Continue as Viewer on the live site ↗
+            </a>
+          ) : token ? (
+            <button className="login-viewer" type="button" onClick={() => setChecking(true)}>Retry session check</button>
+          ) : (
+            <a className="login-viewer" href={viewerTarget}>Continue as Viewer</a>
           )}
         </form>
       </section>

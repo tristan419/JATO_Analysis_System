@@ -53,6 +53,24 @@ describe("DeckSubpageNav", () => {
     expect(originTab?.className).toContain("is-active");
   });
 
+  it("centres a tab without moving the document vertically", () => {
+    render(<TestHarness />);
+    const strip = screen.getByRole("navigation");
+    const tab = screen.getByRole("button", { name: /Segment/ });
+    const move = vi.fn();
+    Object.defineProperties(strip, { scrollWidth: { value: 620 }, clientWidth: { value: 300 }, scrollTo: { value: move } });
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(new DOMRect(40, 140, 300, 70));
+    vi.spyOn(tab, "getBoundingClientRect").mockReturnValue(new DOMRect(440, 140, 120, 70));
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    try {
+      fireEvent.click(tab);
+      expect(move).toHaveBeenCalledWith({ left: 310, behavior: "instant" });
+      expect(tab.scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("navigates on tab click", () => {
     render(<TestHarness initialKey="overview" />);
     fireEvent.click(screen.getByText("Segment"));
