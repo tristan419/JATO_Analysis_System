@@ -70,7 +70,7 @@ function setupApiMocks() {
     fileInventory: [],
     databaseTables: [],
     database: { connected: false },
-    activity: { days: [] },
+    activity: { days: [], sourceCounts: [], totalCount: 0, maxCount: 0 },
     airflow: null,
   });
   mockedApiMethod("getVocManagementOverview").mockResolvedValue({
@@ -180,6 +180,41 @@ describe("DataManagementPage Hermes navigation", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("loads just the summary on Overview and does not wait for it before mounting history", async () => {
+    mockedApiMethod("hermesOverview").mockReturnValueOnce(new Promise(() => {}));
+    renderDataManagementRoute("/data/overview");
+    await screen.findByText("入库活跃度");
+    expect(screen.getByText("—/—")).toBeTruthy();
+    expect(api.hermesOverview).toHaveBeenCalledTimes(1);
+    expect(api.hermesDailySummary).toHaveBeenCalledTimes(1);
+    expect(api.getVocManagementOverview).not.toHaveBeenCalled();
+    expect(api.hermesSentinelStatus).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Hermes" }));
+    await screen.findByTestId("history-map");
+    expect(api.hermesOverview).toHaveBeenCalledTimes(1);
+    expect(api.hermesSentinelStatus).toHaveBeenCalledTimes(1);
+    expect(api.hermesArchitecture).not.toHaveBeenCalled();
+    expect(api.hermesToolchain).not.toHaveBeenCalled();
+  });
+
+  it("requests capability details on entry and retries only a failed toolchain", async () => {
+    mockedApiMethod("hermesToolchain").mockRejectedValueOnce(new Error("Unavailable"));
+    renderDataManagementRoute("/data/overview?view=hermes");
+    fireEvent.click(await screen.findByRole("button", { name: "Capabilities" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByText("Loading capabilities…")).toBeNull());
+    expect(api.hermesArchitecture).toHaveBeenCalledTimes(1);
+    expect(api.hermesToolchain).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Data load error/)).toBeNull();
+  });
+
+  it("does not refetch an empty pipeline list when sibling calls settle", async () => {
+    renderDataManagementRoute("/data/overview?view=hermes&tab=activity");
+    await expectHermesSubtabActive("Activity");
+    expect(api.hermesPipelineStatuses).toHaveBeenCalledTimes(1);
+    expect(api.hermesActivityHeatmap).toHaveBeenCalledTimes(1);
   });
 
   it("defaults view=hermes to Git History Cluster", async () => {
