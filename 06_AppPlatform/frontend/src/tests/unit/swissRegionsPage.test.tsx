@@ -220,6 +220,44 @@ it("ranks unpinned BEV demand over complete months without changing the monthly 
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("ranks positive year-on-year unit gains by matched period, not base size or percentage", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { bev: { ...zeros, VD: 70, BE: 1, AG: 10 } },
+    "2025-02": { bev: { ...zeros, BE: 58, AG: 11 } },
+    "2025-03": { bev: { ...zeros, ZH: 2, BE: 3 } },
+    "2025-04": { bev: { VD: 4 } },
+    "2026-01": { bev: { ...zeros, VD: 70, BE: 25, AG: 1 } },
+    "2026-02": { bev: { ...zeros, ZH: 90, BE: 60, VD: 10, AG: 8, FL: 999, unknown: 888 } },
+    "2026-03": { bev: { ...zeros, BE: 2, ZH: 95 } },
+    "2026-04": { bev: { ...zeros, VD: 30 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const month = await screen.findByLabelText("上牌月份");
+  fireEvent.change(month, { target: { value: "2026-02" } });
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  fireEvent.click(screen.getByText(/未标点州上牌前 3 名/));
+  fireEvent.click(screen.getByLabelText("按同比净增排名"));
+  fireEvent.click(screen.getByText("1. Vaud · 0 → 10 辆 · +10"));
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("2. Bern · 58 → 60 辆 · +2")).toBeTruthy();
+  expect(screen.queryByText(/^3\./)).toBeNull();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  expect(screen.getByText("1. Bern · 59 → 85 辆 · +26")).toBeTruthy();
+  expect(screen.getByText("2. Vaud · 70 → 80 辆 · +10")).toBeTruthy();
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(month, { target: { value: "2026-04" } });
+  expect(screen.getByText(/本期或去年同期不完整/)).toBeTruthy();
+  expect(screen.queryByText(/^1\./)).toBeNull();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.change(month, { target: { value: "2026-03" } });
+  expect(screen.getByText("未标点州本期无同比净增。")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("按同比净增排名"));
+  expect(screen.getByText(/1\. Bern · 2 辆/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("compares BEV registrations without adding them twice or treating missing records as zero", async () => {
   request.mockResolvedValueOnce({ months: {
     "2026-11": {
