@@ -104,11 +104,15 @@ it("compares BEV registrations without adding them twice or treating missing rec
       bev: { ...zeros, JU: 5, ZH: 45, FL: 2, unknown: 3 },
     },
     "2026-10": { cars: { JU: 20 } },
+    "2026-02": { cars: { JU: 30 }, bev: { JU: 10 } },
+    "2026-01": { cars: { JU: 10 }, bev: { JU: 0 } },
+    "2025-12": { cars: { JU: 50 }, bev: { JU: 45 } },
   } });
   render(<SwissRegionsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
   fireEvent.click(await screen.findByText("BEV 乘用车"));
   expect(screen.getByText(/本州乘用车中 BEV 占 25.0%/)).toBeTruthy();
+  expect(screen.getByText(/年初至今：缺月/)).toBeTruthy();
   expect(screen.getByText(/本州占瑞士 BEV 乘用车上牌的 10.0%/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
   expect(screen.getByText(/所在州 BEV 乘用车上牌 45 辆，占瑞士 BEV 乘用车 90.0%/)).toBeTruthy();
@@ -119,6 +123,10 @@ it("compares BEV registrations without adding them twice or treating missing rec
   expect(screen.getByText(/本月没有 BEV/)).toBeTruthy();
   expect(screen.getByLabelText("Jura · —")).toBeTruthy();
   expect(screen.queryByText(/本州乘用车中 BEV/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-02" } });
+  expect(screen.getByText(/年初至今：25.0%（10 \/ 40）/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.queryByText(/年初至今/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
 

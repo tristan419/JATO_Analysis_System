@@ -37,6 +37,19 @@ function countsFor(month: Month, vehicle: Vehicle): Counts {
   return counts;
 }
 
+function yearToDateMix(months: Dataset["months"], period: string, code: string): string {
+  const [year, end] = period.split("-");
+  let cars = 0, electric = 0;
+  for (let i = 1; i <= Number(end); i++) {
+    const month = months[`${year}-${String(i).padStart(2, "0")}`];
+    const total = month?.cars?.[code], bev = month?.bev?.[code];
+    if (total == null || bev == null) return "缺月，暂不计算";
+    cars += total;
+    electric += bev;
+  }
+  return cars > 0 ? `${(100 * electric / cars).toFixed(1)}%（${format(electric)} / ${format(cars)}）` : "—";
+}
+
 function cantonAt(point: [number, number]): string | undefined {
   const matches = geo.features.filter(feature => {
     const shape = feature.geometry as GeoJSON.Polygon | GeoJSON.MultiPolygon;
@@ -198,7 +211,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
           <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
           {vehicle === "bev" && selectedCount != null && selectedCars != null && selectedCars > 0 &&
-            <div className="swiss-legend">本州乘用车中 BEV 占 {(100 * selectedCount / selectedCars).toFixed(1)}%（{format(selectedCount)} / {format(selectedCars)}）</div>}
+            <div className="swiss-legend">
+              <span>本州乘用车中 BEV 占 {(100 * selectedCount / selectedCars).toFixed(1)}%（{format(selectedCount)} / {format(selectedCars)}）</span>
+              {period && !period.endsWith("-01") && <span>年初至今：{yearToDateMix(data.months, period, selected)}</span>}
+            </div>}
           {selected && canCompare && <div className="swiss-legend" role="status">
             {pinned.has(selected) ? "本州已有标点，再增设网点不会扩大州级统计范围。"
               : pinned.size ? `若在本州设点，所在州${scope}上牌占比将达 ${(100 * (pinnedTotal + selectedCount) / mappedTotal).toFixed(1)}%（增加 ${(100 * selectedCount / mappedTotal).toFixed(1)} 个百分点）。不代表新增销量。`
