@@ -1,4 +1,5 @@
-import { defineConfig, loadEnv } from "vite";
+import { readFile } from "node:fs/promises";
+import { defineConfig, loadEnv, transformWithEsbuild } from "vite";
 import react from "@vitejs/plugin-react";
 
 const DASHBOARD_CORE_MODULES = [
@@ -34,6 +35,20 @@ export default defineConfig(({ mode }) => {
   return {
     base: assetBaseUrl,
     plugins: [react(), {
+      name: "inline-opening-film",
+      async transformIndexHtml(html) {
+        if (!html.includes('class="opening-frame"')) return;
+        // Run the same player as soon as the shell exists, even if the module graph is stalled.
+        const file = new URL("./src/utils/openingFilm.ts", import.meta.url);
+        const source = await readFile(file, "utf8");
+        const { code } = await transformWithEsbuild(
+          source + "\nif (!window.__JATO_ROUTE_REDIRECTING__) startOpeningFilm();",
+          file.pathname,
+          { format: "iife", target: "es2022", minify: true, sourcemap: false },
+        );
+        return [{ tag: "script", children: code, injectTo: "body" }];
+      },
+    }, {
       name: "preload-workspace-shell",
       apply: "build",
       transformIndexHtml(_html, { chunk, bundle }) {
