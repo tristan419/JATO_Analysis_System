@@ -440,12 +440,39 @@ async function main() {
       ]);
       assert.ok(new URL(film.url()).pathname.startsWith('/intro/'));
       assert.equal(await opening.locator('#root > *').count(), 0);
+      const scripts = await opening.locator('link[rel="modulepreload"]').evaluateAll(links =>
+        links.map(link => new URL(link.href).pathname.split('/').pop()));
+      assert.ok(scripts.length <= 2, 'Reserve a connection for the first film alongside CSS, logo and entry');
+      assert.ok(scripts.some(name => name.startsWith('App-')), 'Preload the application shell');
+      assert.ok(scripts.every(name => /^(App|react-vendor)-/.test(name)),
+        'Do not preload a page, chart, grid or export runtime on login');
     } finally {
       await opening.close();
     }
 
     const dashboardUrl = `${baseUrl}/?powertrain=BEV&make=BMW&model=iX1`;
-    await page.goto(dashboardUrl, { waitUntil: 'networkidle' });
+    // Hold the first column response until we see the chart download, not the other way around.
+    let releaseColumns;
+    const columnsGate = new Promise(resolve => { releaseColumns = resolve; });
+    await page.route('**/v1/metadata/columns*', async route => {
+      await columnsGate;
+      await route.fallback();
+    }, { times: 1 });
+    let chartDownloads = 0;
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.includes('/plotly-vendor-')) chartDownloads++;
+    });
+    try {
+      await Promise.all([
+        page.waitForRequest('**/plotly-vendor-*.js', { timeout: 10000 }),
+        page.goto(dashboardUrl, { waitUntil: 'domcontentloaded' }),
+      ]);
+      assert.equal(counters.overview, 0, 'Do not query sales without resolved filters');
+    } finally {
+      releaseColumns();
+    }
+    await page.waitForLoadState('networkidle');
+    assert.equal(chartDownloads, 1, 'Dashboard must reuse one chart runtime download');
     if (process.env.JATO_REGRESSION_DEBUG === '1') {
       console.log(`COUNTERS_AFTER_DASHBOARD_GOTO: ${JSON.stringify(snapshot())}`);
     }
@@ -528,6 +555,7 @@ async function main() {
       status: 'ok',
       counters,
       checks: [
+        'dashboard_chart_download_overlaps_filter_boot',
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',
         'browser_back_query_preserved',

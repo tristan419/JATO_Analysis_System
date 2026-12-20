@@ -6,3 +6,7 @@ declare module "*.cjs" {
 }
 
 declare module "plotly.js-cartesian-dist-min";
+
+declare module "point-in-polygon" {
+  export default function inside(point: [number, number], ring: number[][]): boolean;
+}

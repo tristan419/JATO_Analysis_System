@@ -2399,10 +2399,8 @@ function searchDrilldownOptions(options: { value: string; label: string }[], que
 
 export function MarketScanPage({
   initialActivePage,
-  initialDrilldownSegment,
 }: {
   initialActivePage?: MarketScanPageKey;
-  initialDrilldownSegment?: string;
 } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
@@ -2497,7 +2495,6 @@ export function MarketScanPage({
     () => {
       const fromUrl = searchParams.get("drilldownSegments");
       if (fromUrl) return fromUrl.split(",").filter(Boolean);
-      if (initialDrilldownSegment) return [initialDrilldownSegment];
       return ["SUV A0"];
     },
   );
