@@ -17,10 +17,6 @@ function isDashboardCoreModule(id: string): boolean {
   return DASHBOARD_CORE_MODULES.some((modulePath) => normalizedId.endsWith(modulePath));
 }
 
-function isLoadingSurfaceModule(id: string): boolean {
-  return id.replace(/\\/g, "/").endsWith("/src/components/LoadingSurface.tsx");
-}
-
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const devProxyTarget =
@@ -78,11 +74,14 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes("vite/preload-helper")) {
+            // Keep route selection independent of React, without a round trip per helper.
+            if (id.includes("vite/preload-helper") || id.endsWith("/src/pageImports.ts")
+              || id.endsWith("/src/utils/pageNavigation.ts") || id.endsWith("/src/utils/candidateRuntime.ts")) {
               return "vite-runtime";
             }
-            if (isLoadingSurfaceModule(id)) {
-              return "loading-surface";
+            // Rollup follows static shell dependencies; route components remain dynamic.
+            if (id.endsWith("/src/App.tsx") || id.endsWith("/src/components/LoadingSurface.tsx")) {
+              return "App";
             }
             if (isDashboardCoreModule(id)) {
               return "dashboard-core";
@@ -119,11 +118,9 @@ export default defineConfig(({ mode }) => {
             if (id.includes("/buffer/") || id.includes("node_modules/buffer")) {
               return "node-polyfills";
             }
-            if (id.includes("react-router")) {
-              return "router-vendor";
-            }
             if (
-              id.includes("scheduler")
+              id.includes("react-router")
+              || id.includes("scheduler")
               || id.includes("react-dom")
               || id.includes("/react/")
             ) {

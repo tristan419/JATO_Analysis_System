@@ -188,6 +188,7 @@ def ranking_trend(
     length_min: float | None = Query(default=None),
     length_max: float | None = Query(default=None),
     sort_by: str = Query(default="sales"),
+    peers: list[str] | None = Query(default=None, max_length=100),
     _=Depends(optional_viewer),
 ) -> dict:
     if not brand.strip() and not (model or "").strip():
@@ -208,6 +209,7 @@ def ranking_trend(
         length_min=length_min,
         length_max=length_max,
         sort_by=sort_by,
+        peers=peers,
     )
 
 

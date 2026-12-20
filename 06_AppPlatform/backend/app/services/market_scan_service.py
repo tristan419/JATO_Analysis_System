@@ -3353,16 +3353,12 @@ def _precompute_single_fuel_panel_rankings(
     group_keys = ["__segment_raw", "__powertrain", "__model"]
 
     def _mix_payload(
-        grouped: pd.Series,
+        grouped: dict[tuple[str, ...], float],
         key: tuple[str, str, str],
         categories: tuple[str, ...],
     ) -> dict[str, float]:
-        try:
-            rows = grouped.xs(key, level=group_keys)
-        except KeyError:
-            return {category: 0.0 for category in categories}
         return {
-            category: float(rows.get(category, 0.0))
+            category: float(grouped.get((*key, category), 0.0))
             for category in categories
         }
 
@@ -3404,12 +3400,12 @@ def _precompute_single_fuel_panel_rankings(
             [*group_keys, "__drive_type"],
             dropna=False,
             sort=False,
-        )["__current"].sum()
+        )["__current"].sum().to_dict()
         registration_grouped = working.groupby(
             [*group_keys, "__registration_type"],
             dropna=False,
             sort=False,
-        )["__current"].sum()
+        )["__current"].sum().to_dict()
 
         for (segment, fuel_type), rows in model_grouped.groupby(
             level=["__segment_raw", "__powertrain"],
@@ -3869,42 +3865,36 @@ def precompute_model_rankings(
         custom_range_columns + prior_custom_range_columns
     ))
 
-    def _row_sum(row, cols):
-        present = [c for c in cols if c in row.index]
-        if not present:
-            return 0.0
-        return float(row[present].sum())
+    # Reuse grouped numeric records across windows instead of slicing a MultiIndex
+    # once per model × category × window.
+    def _row_sum(row: dict[str, float], cols: list[str]) -> float:
+        return float(sum(row[c] for c in cols))
 
-    model_vols = frame.groupby(["__segment_raw", "__model"], dropna=False, sort=False)[all_vol_cols].sum()
+    def _grouped(extra: str | None = None) -> dict[tuple[str, ...], dict[str, float]]:
+        keys = ["__segment_raw", "__model"]
+        if extra:
+            keys.append(extra)
+        return frame.groupby(keys, dropna=False, sort=False)[all_vol_cols].sum().to_dict(orient="index")
 
+    model_vols = _grouped()
     have_powertrain = "__powertrain" in frame.columns
     if have_powertrain:
-        fuel_grouped = frame.groupby(
-            ["__segment_raw", "__model", "__powertrain"], dropna=False, sort=False
-        )[all_vol_cols].sum()
+        fuel_grouped = _grouped("__powertrain")
 
     have_drive = "__drive_type" in frame.columns
     if have_drive:
-        drive_grouped = frame.groupby(
-            ["__segment_raw", "__model", "__drive_type"], dropna=False, sort=False
-        )[all_vol_cols].sum()
+        drive_grouped = _grouped("__drive_type")
 
     have_reg = "__registration_type" in frame.columns
     if have_reg:
-        reg_grouped = frame.groupby(
-            ["__segment_raw", "__model", "__registration_type"], dropna=False, sort=False
-        )[all_vol_cols].sum()
+        reg_grouped = _grouped("__registration_type")
 
-    def _colsum(df, idx, cols):
-        try:
-            row = df.loc[idx]
-            return float(row[cols].sum().sum()) if isinstance(row, pd.DataFrame) else float(row[cols].sum())
-        except (KeyError, TypeError):
-            return 0.0
+    def _colsum(grouped, idx, cols):
+        row = grouped.get(idx)
+        return _row_sum(row, cols) if row else 0.0
 
     stats: list[dict[str, Any]] = []
-    for (segment, model) in model_vols.index:
-        row = model_vols.loc[(segment, model)]
+    for (segment, model), row in model_vols.items():
         month_vol = _row_sum(row, current_month_columns)
         ytd_vol = _row_sum(row, current_ytd_columns)
         rolling_vol = _row_sum(row, current_rolling12_columns)
@@ -4194,6 +4184,7 @@ def query_ranking_trend(
     length_min: float | None = None,
     length_max: float | None = None,
     sort_by: str = "sales",
+    peers: list[str] | None = None,
 ) -> dict[str, Any]:
     """Return monthly trend data for a brand, brand+model or ranked model.
 
@@ -4222,7 +4213,8 @@ def query_ranking_trend(
     filter_expression = repo._build_filter_expression({columns.country_value: [selected_country["value"]]})
     table = dataset.to_table(columns=selected_columns, filter=filter_expression)
     frame = table.to_pandas()
-    frame = _ensure_numeric_columns(frame, month_cols)
+    # Preserve unreported months for the comparison chart (not a zero sale).
+    frame[month_cols] = frame[month_cols].apply(pd.to_numeric, errors="coerce")
     frame["__brand"] = frame[columns.make].astype(str).str.strip()
     frame["__model"] = frame[columns.model].astype(str).str.strip()
     frame["__segment_raw"] = frame[columns.segment].astype(str).str.strip()
@@ -4260,9 +4252,11 @@ def query_ranking_trend(
     market_frame = frame
     if panel_fuel:
         frame = frame[frame["__powertrain"] == panel_fuel]
+    comparison_frame = frame
     if brand:
         frame = frame[frame["__brand"].str.lower() == brand.strip().lower()]
         if model:
+            comparison_frame = frame
             frame = frame[frame["__model"].str.lower() == model.strip().lower()]
     else:
         # Drilldowns group by the exact model label, not by a parsed brand prefix.
@@ -4280,10 +4274,11 @@ def query_ranking_trend(
         }
 
     period_to_column = {_month_column_to_period(c): c for c in month_cols}
+    monthly_sales = frame[month_cols].sum()
+    msrp = frame["__msrp"].agg(["min", "max", "mean"])
     month_records = []
     for mc in month_cols:
-        col_series = pd.to_numeric(frame[mc], errors="coerce").fillna(0.0)
-        total = float(col_series.sum())
+        total = float(monthly_sales[mc])
         period = _month_column_to_period(mc)
         if total <= 0 and period != target_period:
             continue
@@ -4291,9 +4286,9 @@ def query_ranking_trend(
             "month": period,
             "_sourceColumn": mc,
             "sales": total,
-            "msrpMin": float(frame["__msrp"].min()) if len(frame) > 0 else 0,
-            "msrpMax": float(frame["__msrp"].max()) if len(frame) > 0 else 0,
-            "msrpAvg": float(frame["__msrp"].mean()) if len(frame) > 0 else 0,
+            "msrpMin": float(msrp["min"]),
+            "msrpMax": float(msrp["max"]),
+            "msrpAvg": float(msrp["mean"]),
         })
 
     if not month_records:
@@ -4314,13 +4309,9 @@ def query_ranking_trend(
             if r["month"][:4] == year
         )
 
-    market_month_totals: dict[str, float] = {}
-    for mc in month_cols:
-        period = _month_column_to_period(mc)
-        market_month_totals[period] = float(pd.to_numeric(market_frame[mc], errors="coerce").fillna(0.0).sum())
-
+    market_month_totals = market_frame[month_cols].sum()
     for rec in month_records:
-        total_market = market_month_totals.get(rec["month"], 0)
+        total_market = float(market_month_totals[rec["_sourceColumn"]])
         rec["marketShare"] = rec["sales"] / total_market if total_market > 0 else 0
 
     # Summary
@@ -4337,17 +4328,14 @@ def query_ranking_trend(
         prev_year_period = _shift_period(latest_period, -12) if latest_period else None
         prev_year_col = period_to_column.get(prev_year_period) if prev_year_period else None
 
-        model_agg = frame.groupby("__model")
+        model_agg = frame.groupby("__model")[month_cols].sum()
         model_sales: list[dict[str, Any]] = []
-        for m_name, m_group in model_agg:
-            total_sales = float(sum(
-                pd.to_numeric(m_group[mc], errors="coerce").fillna(0.0).sum()
-                for mc in month_cols
-            ))
+        for m_name, monthly in model_agg.iterrows():
+            total_sales = float(monthly.sum())
             if total_sales <= 0:
                 continue
-            latest_sales = float(pd.to_numeric(m_group[latest_month_col], errors="coerce").fillna(0.0).sum()) if latest_month_col and latest_month_col in m_group.columns else 0.0
-            prev_year_sales = float(pd.to_numeric(m_group[prev_year_col], errors="coerce").fillna(0.0).sum()) if prev_year_col else 0.0
+            latest_sales = float(monthly.get(latest_month_col, 0))
+            prev_year_sales = float(monthly.get(prev_year_col, 0))
             growth = round((latest_sales / prev_year_sales - 1) * 100, 1) if prev_year_sales > 0 else 0.0
             model_sales.append({
                 "model": str(m_name).strip(),
@@ -4381,7 +4369,7 @@ def query_ranking_trend(
         for record in month_records
     ]
 
-    return {
+    result = {
         "entityType": entity_type,
         "brand": brand,
         "model": model,
@@ -4405,6 +4393,22 @@ def query_ranking_trend(
         "topModels": all_models,
         "models": all_models,
     }
+    if peers:
+        key = "__model" if model else "__brand"
+        names = list(dict.fromkeys([model or brand, *peers]))
+        ranked = comparison_frame[comparison_frame[key].isin(names)]
+        totals = ranked.groupby(key, sort=False)[month_cols].sum(min_count=1)
+        totals = totals.rename(columns=_month_column_to_period)
+        months = pd.period_range(min(period_to_column), max(period_to_column), freq="M").astype(str).tolist()
+        totals = totals.reindex(columns=months)
+        result["comparison"] = {
+            "months": months,
+            "series": [
+                {"name": name, "sales": [float(v) if pd.notna(v) else None for v in totals.loc[name]]}
+                for name in names if name in totals.index
+            ],
+        }
+    return result
 
 
 def _resolve_deck_period(
