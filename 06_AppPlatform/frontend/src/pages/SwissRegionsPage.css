@@ -99,6 +99,8 @@
 .swiss-ranking button { grid-template-columns: 32px 1fr auto; }
 .swiss-ranking b { color: var(--c-primary); }
 .swiss-tools summary { cursor: pointer; font-weight: 600; }
+.swiss-detail:has(> .swiss-tools:only-child) { padding: 7px 10px; font-size: 13px; }
+.swiss-detail > .swiss-tools:only-child:not([open]) summary span { display: none; }
 .swiss-tools label { display: grid; gap: 8px; margin: 12px 0; }
 .swiss-tools .swiss-gap-controls label { display: flex; gap: 4px; align-items: center; margin: 0; cursor: pointer; }
 .swiss-tools textarea { width: 100%; padding: 10px; resize: vertical; }

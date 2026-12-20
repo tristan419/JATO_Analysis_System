@@ -200,6 +200,39 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("ranks canton demand without a dealer list and switches scope only for valid pins", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { bev: { ...zeros, VD: 5, ZH: 80 } },
+    "2025-02": { bev: { ...zeros, BE: 50, VD: 10 } },
+    "2026-01": { bev: { ...zeros, VD: 60, ZH: 90 } },
+    "2026-02": { bev: { ...zeros, BE: 60, VD: 10, ZH: 20, FL: 300, unknown: 500 } },
+    "2026-04": { bev: { ...zeros, BE: 15 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const month = await screen.findByLabelText("上牌月份");
+  fireEvent.change(month, { target: { value: "2026-02" } });
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.click(screen.getByText(/当月 · 瑞士各州上牌前 3 名/));
+  expect(screen.getByText("1. Bern · 60 辆 · 66.7%")).toBeTruthy();
+  expect(screen.queryByLabelText("本页网点与上牌")).toBeNull();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  expect(screen.getByText("1. Zürich · 110 辆 · 45.8%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("按同比净增排名"));
+  fireEvent.click(screen.getByText("1. Vaud · 15 → 70 辆 · +55"));
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  const input = screen.getByLabelText(/每行一个门店/);
+  fireEvent.change(input, { target: { value: "A,46.52,6.63" } });
+  expect(screen.getByText(/未标点州上牌净增前 2 名/)).toBeTruthy();
+  expect(screen.getByText("1. Zürich · 80 → 110 辆 · +30")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "" } });
+  expect(screen.getByText(/瑞士各州上牌净增前 3 名/)).toBeTruthy();
+  fireEvent.change(month, { target: { value: "2026-04" } });
+  expect(screen.getByText(/26 州本期或去年同期不完整/)).toBeTruthy();
+  expect(screen.queryByText(/^1\./)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("ranks up to three unpinned cantons by the current segment, excluding FL and unknown", async () => {
   request.mockResolvedValueOnce({ months: { "2026-11": {
     cars: { ...zeros, ZH: 100, BE: 60, JU: 50, VD: 40, AG: 30 },

@@ -253,7 +253,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const canCompare = complete && mappedTotal > 0;
   const offerYtd = Boolean(period && !period.endsWith("-01"));
   const cumulative = rankYtd && offerYtd;
-  const showRanking = complete && pinned.size > 0 && pinned.size < ranking.length;
+  const rankScope = pinned.size ? "未标点州" : "瑞士各州";
+  const showRanking = complete && pinned.size < ranking.length;
   const gapRows = data && showRanking
     ? mapped.flatMap(({ code, count: monthly }) => {
         const count = cumulative ? registrationTotal(data.months, period, vehicle, code, true) : monthly;
@@ -267,6 +268,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     ? gapRows.filter(item => !pinned.has(item.code) && item.rankValue > 0)
         .sort((a, b) => b.rankValue - a.rankValue || b.count - a.count).slice(0, 3)
     : [];
+  const showLeaders = showRanking && (offerYtd || rankGrowth || gaps.length > 0);
   const selectedCount = counts[selected];
   const scope = vehicle === "bev" ? " BEV 乘用车" : "";
 
@@ -328,13 +330,18 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             {!period && <p role="status">尚未发布瑞士分州月报。请联系管理员导入数据。</p>}
             {period && vehicle === "bev" && !current.bev && <p role="status">本月没有 BEV 乘用车记录。请使用含动力分类的分州月报，缺失不代表零辆。</p>}
             {partial && <p role="status">部分州缺少乘用车或轻型商用车记录，合计仅含已提供的数据。</p>}
-            {dealers.length > 0 && <section className="swiss-detail" aria-label="本页网点与上牌">
-              <strong>本页网点所在州 · {pinned.size}/26</strong>
-              {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
-              {canCompare ? <p>所在州{scope}上牌 {format(pinnedTotal)} 辆，占瑞士{scope} {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
-                : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
-              {showRanking && (offerYtd || rankGrowth || gaps.length > 0) && <details className="swiss-tools">
-                <summary>{cumulative ? `1–${Number(period.slice(-2))} 月累计` : "当月"} · 未标点州上牌{rankGrowth && "净增"}{gaps.length ? `前 ${gaps.length} 名` : "排名"} · {rankGrowth ? "去年同期 → 本期" : `占瑞士${scope}上牌比例`}</summary>
+            {(dealers.length > 0 || showLeaders) && <section className="swiss-detail" aria-label={dealers.length ? "本页网点与上牌" : "瑞士各州上牌排名"}>
+              {dealers.length > 0 && <>
+                <strong>本页网点所在州 · {pinned.size}/26</strong>
+                {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
+                {canCompare ? <p>所在州{scope}上牌 {format(pinnedTotal)} 辆，占瑞士{scope} {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
+                  : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
+              </>}
+              {showLeaders && <details className="swiss-tools">
+                <summary>
+                  {cumulative ? `1–${Number(period.slice(-2))} 月累计` : "当月"} · {rankScope}上牌{rankGrowth && "净增"}{gaps.length ? `前 ${gaps.length} 名` : "排名"}
+                  <span> · {rankGrowth ? "去年同期 → 本期" : `占瑞士${scope}上牌比例`}</span>
+                </summary>
                 <div className="swiss-gap-controls">
                   {offerYtd && <label>
                     <input type="checkbox" checked={rankYtd} onChange={e => setRankYtd(e.target.checked)} />
@@ -348,7 +355,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
                 {cumulative && <small>仅排名按累计统计，地图及州占比仍为当月。</small>}
                 {!gaps.length && <p role="status">{gapRows.length !== ranking.length
                   ? rankGrowth ? "26 州本期或去年同期不完整，暂不排名。" : "26 州数据不完整，暂不排名。"
-                  : rankGrowth ? "未标点州本期无同比净增。" : "未标点州本期无上牌。"}</p>}
+                  : rankScope + (rankGrowth ? "本期无同比净增。" : "本期无上牌。")}</p>}
                 <div>{gaps.map(({ code, count, prior, rankValue }, index) => (
                   <button type="button" key={code} aria-pressed={selected === code}
                     onClick={() => setSelected(code)}>
@@ -358,7 +365,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
                   </button>
                 ))}</div>
               </details>}
-              <div className="swiss-legend">按州界估算，仅含手动标点，不代表人口或商圈覆盖率。</div>
+              {dealers.length > 0 && <div className="swiss-legend">按州界估算，仅含手动标点，不代表人口或商圈覆盖率。</div>}
             </section>}
             <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
             <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
