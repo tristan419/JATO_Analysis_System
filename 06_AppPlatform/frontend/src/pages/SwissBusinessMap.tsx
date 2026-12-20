@@ -5,6 +5,23 @@ import geo from "../assets/swiss-cantons.json";
 import { SwissPopulation } from "./SwissPopulation";
 import { develier, distanceM, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
 
+const accessLabels = { yes: "标注公开", customers: "仅限顾客", unknown: "待核实" };
+function stationAccess({ access, accessConditional }: Business): keyof typeof accessLabels {
+  return !accessConditional && (access === "yes" || access === "customers") ? access : "unknown";
+}
+
+function ChargingSummary({ stations, choose }: { stations: Business[]; choose: (place: Business) => void }): ReactElement {
+  const counts = { yes: 0, customers: 0, unknown: 0 };
+  for (const station of stations) counts[stationAccess(station)]++;
+  const nearest = stations.find(place => stationAccess(place) === "yes"); // nearby() sorts by distance.
+  return <div className="swiss-controls">
+    <span className="swiss-legend">本次记录：标注公开 {counts.yes} · 仅限顾客 {counts.customers} · 待核实 {counts.unknown}</span>
+    {nearest?.distanceM != null && <button className="btn" type="button" onClick={() => choose(nearest)}>
+      定位最近公开站 · 直线约 {Math.round(nearest.distanceM)} 米
+    </button>}
+  </div>;
+}
+
 function BusinessCard({ place, children }: { place: Business; children: ReactElement | null }): ReactElement {
   const [street, setStreet] = useState("");
   useEffect(() => {
@@ -19,7 +36,8 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
     <small>{place.charging ? "充电站 · OpenStreetMap" : place.source ? "公开商家" : "本页添加的网点"}</small>
     <h2>{place.name}</h2>
     {place.brand && <p>公开标注品牌：{place.brand}</p>}
-    {place.charging && <p>使用条件：{place.access || "未标注，请现场确认"}</p>}
+    {place.charging && <p>使用条件：{accessLabels[stationAccess(place)]} · {place.access || "未标注，请现场确认"}
+      {place.accessConditional && " · " + place.accessConditional}</p>}
     <p>{place.address || "暂无公开地址 · " + coords}</p>
     {street && <p>附近街道：{street} <small>· swisstopo</small></p>}
     {place.phone && <a href={"tel:" + place.phone.replace(/[^0-9+]/g, "")}>{place.phone}</a>}
@@ -176,7 +194,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       <strong>{place.name}</strong>
       {distanceLabel && <span>{distanceLabel}</span>}
       {place.charging && place.distanceM != null && <span>距查询中心约 {Math.round(place.distanceM)} 米</span>}
-      {(place.service || place.brand) && <span>{[place.service, place.brand].filter(Boolean).join(" · ")}</span>}
+      {(place.service || place.brand) && <span>{[place.service, place.brand, place.charging && accessLabels[stationAccess(place)]].filter(Boolean).join(" · ")}</span>}
       <span>{place.address || "暂无公开地址"}</span>
     </button>;
   }
@@ -292,6 +310,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           </>
         </BusinessCard>}
         {charging && origin.name && <div className="swiss-legend">直线距离起点：{origin.name}</div>}
+        {charging && shops && shops.length > 0 && <ChargingSummary stations={shops} choose={choose} />}
         {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
         {message && <span role="status">{message}</span>}
         <div className="swiss-hits" key={salesByGap ? "gap:" + shopFilter : shopFilter}>
@@ -305,7 +324,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           </> : nearbyPlaces.map((place, index) => placeButton(place, index))}
         </div>
         <div className="swiss-legend">
-          <span>{charging ? "蓝色为充电站记录，按直线距离排序。非实时，仅供参考，记录数不代表充电枪数。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>
+          <span>{charging ? "蓝色为充电站记录，按直线距离排序。公开标注不代表免费或实时可用，记录数不代表充电枪数。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
         </div>
       </>}

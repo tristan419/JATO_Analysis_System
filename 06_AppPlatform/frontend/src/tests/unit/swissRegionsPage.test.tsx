@@ -493,11 +493,39 @@ it("uses the selected public shop as the charging origin until a new location is
   expect(new URL(fetch.mock.calls[1][0]).searchParams.get("data")).toContain("around:3000,47.3600,7.3300");
   expect(screen.getByText("直线距离起点：Garage B")).toBeTruthy();
   expect(screen.getByText("距查询中心约 111 米")).toBeTruthy();
+  expect(screen.getByText("本次记录：标注公开 0 · 仅限顾客 0 · 待核实 1")).toBeTruthy();
+  expect(screen.queryByText(/定位最近公开站/)).toBeNull();
   fireEvent.change(screen.getByLabelText("城市、邮编或地址"), { target: { value: "Bern" } });
   fireEvent.click(screen.getByText("搜索地点"));
   await screen.findByText(/不代表没有充电设施/);
   expect(screen.queryByText("直线距离起点：Garage B")).toBeNull();
+  expect(screen.queryByText(/本次记录：标注公开/)).toBeNull();
   expect(new URL(fetch.mock.calls[3][0]).searchParams.get("data")).toContain("around:3000,46.9500,7.4400");
+});
+
+it("locates the closest explicitly public station, not the nearest restricted or uncertain record", async () => {
+  const elements = ["yes", "customers", "yes", "yes", "permissive", "no", "private"].map((access, id) => ({
+    type: "node", id, lat: [47.38, 47.361, 47.362, 47.363, 47.361, 47.361, 47.361][id], lon: 7.307206,
+    tags: { amenity: "charging_station", name: "Station " + id, access, "addr:full": "Rue 1",
+      "access:conditional": id === 2 ? "private @ (Mo-Fr)" : undefined },
+  }));
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockResolvedValueOnce(Response.json({ elements })).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("本次记录：标注公开 2 · 仅限顾客 1 · 待核实 2");
+  expect(screen.getByText("Station 1").closest("button")?.textContent).toContain("仅限顾客");
+  fireEvent.click(screen.getByText("Station 2"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("private @ (Mo-Fr)");
+  fireEvent.click(screen.getByText("定位最近公开站 · 直线约 232 米"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Station 3");
+  expect(screen.getByText("来源 ↗").getAttribute("href")).toMatch(/node\/3$/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("汽车商家"));
+  await screen.findByText(/暂无公开汽车商家记录/);
+  expect(screen.queryByText(/定位最近公开站/)).toBeNull();
 });
 
 it("loads chargers on demand, sorts by distance and keeps private pins separate", async () => {
