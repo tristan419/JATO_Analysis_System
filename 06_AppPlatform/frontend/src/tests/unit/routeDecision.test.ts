@@ -295,6 +295,13 @@ describe("route decision helpers", () => {
     })).toBe(false);
   });
 
+  it.each(["www.ojeur.cloud", "intl.ojeur.cloud"])("honours explicit route=stay on %s after bootstrap", (hostname) => {
+    const page = { hostname, pathname: "/dashboard", hash: "" };
+    expect(shouldSkipSmartRoute({ ...page, search: "?country=CH&route=stay" })).toBe(true);
+    expect(shouldSkipSmartRoute({ ...page, search: "?route=auto" })).toBe(false);
+    expect(shouldSkipSmartRoute({ ...page, search: "?country=CH" })).toBe(false);
+  });
+
   it("creates an expiring auto decision with probe timings", () => {
     const decision = createAutoRouteDecision({
       cn: okProbe("cn", 1_100),
