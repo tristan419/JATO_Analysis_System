@@ -1,0 +1,11 @@
+.task-film .opening-frame:not([hidden]) video { opacity: 1; }
+.task-film .opening-frame span {
+  position: absolute; inset: auto 0 0; padding: 28px 14px 12px;
+  background: linear-gradient(transparent, #020806ef); overflow-wrap: anywhere;
+}
+.task-film .ojeur-beam {
+  animation: ojeur-reveal 160ms .5s backwards;
+}
+@media (max-width: 790px), (prefers-reduced-motion: reduce) {
+  .task-film { display: none; }
+}

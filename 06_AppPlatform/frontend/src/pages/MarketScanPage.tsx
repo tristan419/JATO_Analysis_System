@@ -30,6 +30,7 @@ import { DeckSubpageNav } from "../components/DeckSubpageNav";
 import { DebouncedNumberInput, DeckExportDrawer, DeckFloatingDrawer } from "../components/deckControls";
 import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { LoadingSurface } from "../components/LoadingSurface";
+import { TaskFilm } from "../components/TaskFilm";
 import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
 import { SlideLayoutEditor } from "../components/SlideLayoutEditor";
 import {
@@ -3284,6 +3285,8 @@ export function MarketScanPage({
           ]}
         />
 
+        {!deck && loading && <TaskFilm clip="twin-run" label="Preparing Market Scan…" />}
+        {exportingSlide && <TaskFilm clip="apex" label="Exporting slide…" />}
         {deck || loading ? (
           <div className="market-scan-content" aria-busy={refreshingActiveView}>
             <div className="market-scan-slide-shell-actions" style={deck ? undefined : { visibility: "hidden" }}>

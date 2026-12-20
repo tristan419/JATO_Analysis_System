@@ -1,6 +1,18 @@
-const films = ["apex", "afterhours", "twin-run", "flyby"];
+const films = ["apex", "afterhours", "twin-run", "flyby"] as const;
+export type FilmClip = typeof films[number];
 const soundKey = "ojeur:intro:sound";
 const seenKey = "ojeur:intro:seen";
+
+export function filmSource(video: HTMLVideoElement, film: FilmClip): string {
+  const suffix = video.canPlayType('video/mp4; codecs="av01.0.08M.08, mp4a.40.2"') === "probably" ? ".1080.av1"
+    : video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"') === "probably" ? ".1080.hevc" : "";
+  return `/intro/${film}${suffix}.mp4`;
+}
+
+export function filmBlocked(): boolean {
+  const network = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  return document.hidden || Boolean(network?.saveData);
+}
 
 export function startOpeningFilm(): void {
   const shell = document.querySelector<HTMLElement>(".bootstrap-loading");
@@ -8,22 +20,23 @@ export function startOpeningFilm(): void {
   const sound = document.querySelector<HTMLButtonElement>(".opening-sound");
   const skip = document.querySelector<HTMLButtonElement>(".opening-skip");
   const root = document.getElementById("root");
-  if (!shell || !frame || !sound || !skip || !root) return;
+  if (!shell || !frame || !sound || !skip || !root || shell.classList.contains("is-intro")) return;
 
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const network = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
   const params = new URLSearchParams(location.search);
   const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
-  if (motion.matches || document.hidden || network?.saveData || navigation?.type === "back_forward"
+  if (motion.matches || filmBlocked() || navigation?.type === "back_forward"
     || ["token", "code", "state"].some(key => params.has(key))
     || location.pathname === "/route-diagnostics") return;
 
-  let film: string;
+  let film: FilmClip;
   let audible: boolean;
   try {
-    if (sessionStorage.getItem(seenKey) || localStorage.getItem("jato_auth_token")) return;
+    const seen = sessionStorage.getItem(seenKey);
+    const login = location.pathname === "/login";
+    if (localStorage.getItem("jato_auth_token") || (seen && !(login && seen === "played"))) return;
     const last = localStorage.getItem("ojeur:intro:last");
-    const choices = films.filter(name => name !== last);
+    const choices = films.filter(name => name !== last && (!login || name === "apex" || name === "twin-run"));
     film = choices[Math.floor(Math.random() * choices.length)];
     audible = localStorage.getItem(soundKey) === "on";
   } catch {
@@ -38,25 +51,56 @@ export function startOpeningFilm(): void {
   const options = { signal: events.signal };
   // The dashboard shell mounts before its first overview is available.
   const dashboardEntry = location.pathname === "/" || location.pathname === "/dashboard";
-  const page = new MutationObserver(() => {
+  const desktop = !window.matchMedia("(max-width: 790px)").matches;
+  let dockedAt: Element | undefined;
+  const syncPage = () => {
+    if (dockedAt) {
+      if (!dockedAt.isConnected) stop();
+      return;
+    }
+    if (desktop && root.querySelector(":scope > .login-page")) {
+      shell.classList.remove("is-opening-dashboard");
+      video.loop = true;
+      if (frame.classList.contains("is-playing")) window.clearTimeout(timer);
+      return;
+    }
+    if (video.loop) return stop();
     if (!root.querySelector(".app-root")) return;
-    if (dashboardEntry && root.querySelector('.dashboard-route-skeleton, .dashboard-layout[aria-busy="true"]')) {
+    const dashboard = dashboardEntry && root.querySelector(".dashboard-layout");
+    if (dashboardEntry && (root.querySelector(".dashboard-route-skeleton") || (dashboard && dashboard.getAttribute("aria-busy") === "true"))) {
       shell.classList.add("is-opening-dashboard");
       return;
     }
-    stop();
-  });
+    if (!desktop || !dashboard || !dashboard.hasAttribute("data-overview-ready")) return stop();
+
+    // Once ready, ignore chart drawing and only watch for route teardown.
+    dockedAt = dashboard;
+    page.disconnect();
+    for (let parent = dashboard.parentElement; parent && root.contains(parent); parent = parent.parentElement) {
+      page.observe(parent, { childList: true });
+    }
+    // Move the original decoding surface, never a clone or a second request.
+    const from = frame.getBoundingClientRect();
+    shell.classList.remove("is-opening-dashboard");
+    shell.classList.add("film-dock");
+    skip.textContent = "Close";
+    root.removeEventListener("focusin", stop);
+    if (frame.classList.contains("is-playing") && from.width) {
+      const to = frame.getBoundingClientRect();
+      if (to.width) frame.animate?.([
+        { transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scale(${from.width / to.width})` },
+        { transform: "none" },
+      ], { duration: 420, easing: "cubic-bezier(.18,.84,.2,1)" });
+    }
+  };
+  const page = new MutationObserver(syncPage);
   page.observe(root, dashboardEntry
     ? { childList: true, subtree: true, attributeFilter: ["aria-busy"] }
     : { childList: true });
   if (dashboardEntry) root.addEventListener("focusin", stop, options);
   let timer = window.setTimeout(stop, 12000);
 
-  function stop(): void {
-    if (events.signal.aborted) return;
-    window.clearTimeout(timer);
-    page.disconnect();
-    events.abort();
+  function releaseVideo(): void {
     if (video.isConnected) {
       video.pause();
       video.removeAttribute("src");
@@ -64,16 +108,25 @@ export function startOpeningFilm(): void {
       video.remove();
     }
     frame?.classList.remove("is-playing");
-    shell?.classList.remove("is-intro", "is-opening-dashboard");
     if (sound) sound.hidden = true;
     if (skip) skip.hidden = true;
   }
 
-  const remember = (): void => {
-    try { sessionStorage.setItem(seenKey, "1"); } catch { /* optional */ }
+  function stop(): void {
+    if (events.signal.aborted) return;
+    window.clearTimeout(timer);
+    page.disconnect();
+    events.abort();
+    releaseVideo();
+    shell?.classList.remove("is-intro", "is-opening-dashboard", "film-dock", "is-finished");
+  }
+
+  const remember = (value: "played" | "dismissed"): void => {
+    try { sessionStorage.setItem(seenKey, value); } catch { /* optional */ }
   };
-  const dismiss = (): void => { remember(); stop(); };
+  const dismiss = (): void => { remember("dismissed"); stop(); };
   shell.classList.add("is-intro");
+  skip.textContent = "Skip intro";
   skip.hidden = false;
   skip.addEventListener("click", dismiss, options);
   window.addEventListener("keydown", event => { if (event.key === "Escape" && !event.defaultPrevented) dismiss(); }, options);
@@ -81,11 +134,17 @@ export function startOpeningFilm(): void {
   document.addEventListener("visibilitychange", stop, options);
   motion.addEventListener("change", stop, options);
   video.addEventListener("error", stop, options);
-  video.addEventListener("ended", stop, options);
+  video.addEventListener("ended", () => {
+    if (!shell.classList.contains("film-dock")) return stop();
+    window.clearTimeout(timer);
+    shell.classList.add("is-finished");
+    releaseVideo();
+    timer = window.setTimeout(stop, 820);
+  }, options);
   video.addEventListener("playing", () => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(stop, 8000);
-    remember();
+    if (!video.loop) timer = window.setTimeout(stop, 8000);
+    remember("played");
     frame.classList.add("is-playing");
     sound.hidden = false;
     sound.textContent = video.muted ? "Sound off" : "Sound on";
@@ -98,10 +157,10 @@ export function startOpeningFilm(): void {
   }, options);
 
   // Native playback can start as soon as the browser has enough frames.
-  const suffix = video.canPlayType('video/mp4; codecs="av01.0.08M.08, mp4a.40.2"') === "probably" ? ".1080.av1"
-    : video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"') === "probably" ? ".1080.hevc" : "";
-  video.src = `/intro/${film}${suffix}.mp4`;
+  video.src = filmSource(video, film);
   frame.append(video);
+  if (root.firstElementChild) syncPage();
+  if (events.signal.aborted) return;
   void video.play().catch(async () => {
     if (events.signal.aborted || video.muted) return stop();
     video.muted = true;

@@ -46,12 +46,14 @@ describe("opening film", () => {
     expect(root.hasAttribute("inert")).toBe(false);
     expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
     video.dispatchEvent(new Event("playing"));
+    expect(video.loop).toBe(true);
     document.querySelector<HTMLButtonElement>(".opening-sound")!.click();
     expect(video.muted).toBe(false);
     expect(localStorage.getItem("ojeur:intro:sound")).toBe("on");
-    vi.advanceTimersByTime(4500);
+    vi.advanceTimersByTime(15000);
     expect(video.isConnected).toBe(true);
-    video.dispatchEvent(new Event("ended"));
+    root.innerHTML = '<div class="app-root"></div>';
+    await vi.advanceTimersByTimeAsync(1);
     expect(root.hasAttribute("inert")).toBe(false);
     expect(video.isConnected).toBe(false);
     expect(video.hasAttribute("src")).toBe(false);
@@ -87,7 +89,7 @@ describe("opening film", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(document.getElementById("root")!.hasAttribute("inert")).toBe(false);
     expect(document.querySelector("video")).toBeNull();
-    expect(sessionStorage.getItem("ojeur:intro:seen")).toBe("1");
+    expect(sessionStorage.getItem("ojeur:intro:seen")).toBe("dismissed");
   });
 
   it("does not lock the site or mark the film seen on slow delivery or failure", async () => {
@@ -103,7 +105,7 @@ describe("opening film", () => {
     expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
   });
 
-  it.each(["/", "/dashboard"])("keeps the clip only until initial overview or error on %s", async path => {
+  it.each(["/", "/dashboard"])("stops rather than docking over a failed overview on %s", async path => {
     history.replaceState(null, "", path);
     startOpeningFilm();
     const root = document.getElementById("root")!;
@@ -116,6 +118,27 @@ describe("opening film", () => {
     root.querySelector(".dashboard-layout")!.setAttribute("aria-busy", "false");
     await vi.advanceTimersByTimeAsync(1);
     expect(document.querySelector(".is-opening-dashboard, video")).toBeNull();
+  });
+
+  it.each([true, false])("keeps the same film when the first frame precedes ready: %s", async early => {
+    startOpeningFilm();
+    const root = document.getElementById("root")!;
+    const video = document.querySelector("video")!;
+    root.innerHTML = '<div class="app-root"><div class="dashboard-route-skeleton"></div></div>';
+    await vi.advanceTimersByTimeAsync(1);
+    if (early) video.dispatchEvent(new Event("playing"));
+    root.innerHTML = '<div class="app-root"><div class="dashboard-layout" data-overview-ready aria-busy="false"><button>Filter</button></div></div>';
+    await vi.advanceTimersByTimeAsync(1);
+    if (!early) video.dispatchEvent(new Event("playing"));
+    root.querySelector("button")!.focus();
+    expect(document.querySelector(".is-opening-dashboard")).toBeNull();
+    expect(document.querySelector(".film-dock video")).toBe(video);
+    expect(video.play).toHaveBeenCalledTimes(1);
+    video.dispatchEvent(new Event("ended"));
+    expect(video.hasAttribute("src")).toBe(false);
+    expect(document.querySelector(".film-dock.is-finished")).not.toBeNull();
+    vi.advanceTimersByTime(850);
+    expect(document.querySelector(".film-dock")).toBeNull();
   });
 
   it("stops a pending clip immediately when the workspace opens", async () => {

@@ -4,6 +4,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { fetchAuthEndpoint } from "../utils/authFallback";
 import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { isKnownAppRoute, isRouteAllowedForRole } from "../utils/pageNavigation";
+import { startOpeningFilm } from "../utils/openingFilm";
 import "./LoginPage.css";
 
 function EyeIcon({ crossed = false }: { crossed?: boolean }) {
@@ -62,6 +63,10 @@ export function LoginPage() {
       controller.abort();
     };
   }, [checking, navigate, redirect, refreshUser]);
+
+  useEffect(() => {
+    if (!checking && window.matchMedia?.("(min-width: 791px)").matches) startOpeningFilm();
+  }, [checking]);
 
   if (checking) return <div className="workspace-access-pending" />;
 
