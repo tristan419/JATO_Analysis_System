@@ -291,6 +291,47 @@ it("compares BEV registrations without adding them twice or treating missing rec
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("compares BEV shares in points using matched canton totals rather than averaging monthly rates", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-02": { cars: { JU: 30, BE: 0 }, bev: { JU: 6, BE: 0 } },
+    "2026-01": { cars: { JU: 10, BE: 20 }, bev: { JU: 8, BE: 4 } },
+    "2025-02": { cars: { JU: 20, BE: 10 }, bev: { JU: 6, BE: 2 } },
+    "2025-01": { cars: { JU: 80 }, bev: { JU: 0, BE: 0 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("本月同比 -10.0 个百分点 · 去年同期 30.0%")).toBeTruthy();
+  expect(screen.getByText("年初至今：35.0%（14 / 40）")).toBeTruthy();
+  expect(screen.getByText("累计同比 +29.0 个百分点 · 去年同期 6.0%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Bern · 0"));
+  expect(screen.getByText("本月乘用车为零，不计算 BEV 占比")).toBeTruthy();
+  expect(screen.getByText("年初至今：20.0%（4 / 20）")).toBeTruthy();
+  expect(screen.getByText("累计同比：去年同期数据不完整")).toBeTruthy();
+  expect(screen.queryByText(/个百分点/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("Jura · 6"));
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.getByText("本月同比 +80.0 个百分点 · 去年同期 0.0%")).toBeTruthy();
+  expect(screen.queryByText(/累计同比/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps zero passenger baselines unavailable and rounds only the final change in BEV share", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { cars: { JU: 30, BE: 10, VD: 10000 }, bev: { JU: 10, BE: 2, VD: 1999 } },
+    "2025-01": { cars: { JU: 6, BE: 0, VD: 10000 }, bev: { JU: 1, BE: 0, VD: 2000 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("本月同比 +16.7 个百分点 · 去年同期 16.7%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Bern · 2"));
+  expect(screen.getByText("本月同比：去年同期乘用车为零，不可比")).toBeTruthy();
+  expect(screen.queryByText(/个百分点/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("Vaud · 1,999"));
+  expect(screen.getByText("本月同比 0.0 个百分点 · 去年同期 20.0%")).toBeTruthy();
+});
+
 it("compares the selected canton with the same month last year only for complete vehicle totals", async () => {
   request.mockResolvedValueOnce({ months: {
     "2026-11": { cars: { JU: 30, BE: 7 }, bev: { JU: 5 }, lcv: { JU: 0, BE: 2 } },

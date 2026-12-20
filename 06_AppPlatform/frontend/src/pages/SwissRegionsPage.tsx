@@ -73,11 +73,30 @@ function compareLastYear(months: Dataset["months"], period: string, vehicle: Veh
   return `${prefix}：${format(then)} 辆 · ${sign}${format(delta)} 辆 · ${rate}`;
 }
 
-function yearToDateMix(months: Dataset["months"], period: string, code: string): string {
-  const cars = registrationTotal(months, period, "cars", code, true);
-  const electric = registrationTotal(months, period, "bev", code, true);
-  if (cars == null || electric == null) return "缺月，暂不计算";
-  return cars > 0 ? `${(100 * electric / cars).toFixed(1)}%（${format(electric)} / ${format(cars)}）` : "—";
+function bevMix(months: Dataset["months"], period: string, code: string, ytd = false): ReactElement {
+  const cars = registrationTotal(months, period, "cars", code, ytd);
+  const electric = registrationTotal(months, period, "bev", code, ytd);
+  const scope = ytd ? "累计" : "本月";
+  if (cars == null || electric == null) {
+    return <span>{ytd ? "年初至今：缺月，暂不计算" : "本月数据不完整，不计算 BEV 占比"}</span>;
+  }
+  if (!cars) return <span>{scope}乘用车为零，不计算 BEV 占比</span>;
+  const share = 100 * electric / cars;
+  const baseline = lastYearPeriod(period);
+  const priorCars = registrationTotal(months, baseline, "cars", code, ytd);
+  const priorElectric = registrationTotal(months, baseline, "bev", code, ytd);
+  let change: string;
+  if (priorCars == null || priorElectric == null) change = "：去年同期数据不完整";
+  else if (!priorCars) change = "：去年同期乘用车为零，不可比";
+  else {
+    const prior = 100 * priorElectric / priorCars;
+    const delta = Number((share - prior).toFixed(1));
+    change = ` ${delta > 0 ? "+" : ""}${delta.toFixed(1)} 个百分点 · 去年同期 ${prior.toFixed(1)}%`;
+  }
+  return <div>
+    <span>{ytd ? "年初至今：" : "本州乘用车中 BEV 占 "}{share.toFixed(1)}%（{format(electric)} / {format(cars)}）</span>
+    <br /><span>{scope}同比{change}</span>
+  </div>;
 }
 
 function cantonAt(point: [number, number]): string | undefined {
@@ -207,7 +226,6 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         .sort((a, b) => b.rankValue - a.rankValue || b.count - a.count).slice(0, 3)
     : [];
   const selectedCount = counts[selected];
-  const selectedCars = current.cars?.[selected];
   const scope = vehicle === "bev" ? " BEV 乘用车" : "";
 
   return <section className="crud-shell swiss-page">
@@ -284,10 +302,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             <span>{compareLastYear(data.months, period, vehicle, selected)}</span>
             {!period.endsWith("-01") && <span>{compareLastYear(data.months, period, vehicle, selected, true)}</span>}
           </div>}
-          {vehicle === "bev" && selectedCount != null && selectedCars != null && selectedCars > 0 &&
+          {vehicle === "bev" && period && selected && selectedCount != null &&
             <div className="swiss-legend">
-              <span>本州乘用车中 BEV 占 {(100 * selectedCount / selectedCars).toFixed(1)}%（{format(selectedCount)} / {format(selectedCars)}）</span>
-              {period && !period.endsWith("-01") && <span>年初至今：{yearToDateMix(data.months, period, selected)}</span>}
+              {bevMix(data.months, period, selected)}
+              {!period.endsWith("-01") && bevMix(data.months, period, selected, true)}
             </div>}
           {selected && canCompare && <div className="swiss-legend" role="status">
             {pinned.has(selected) ? "本州已有标点，再增设网点不会扩大州级统计范围。"
