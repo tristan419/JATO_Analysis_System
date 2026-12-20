@@ -129,11 +129,23 @@ export function VehicleImportDigestPanel({
   const [previewTouched, setPreviewTouched] = useState(false);
   const [editingRow, setEditingRow] = useState<number | null>(null);
   const groups: SheetGroupedPreviewGroup<VehicleImportPreviewRow>[] = [];
+  const voyageWarnings = new Map<string, number>();
   if (scoped) {
+    const vacancies = new Map<string, number>();
+    for (const { materialCode, vin } of preview.targetVehicles ?? []) {
+      if (materialCode && !vin) vacancies.set(materialCode, (vacancies.get(materialCode) ?? 0) + 1);
+    }
     const byMaterial = new Map<string, VehicleImportPreviewRow[]>();
     for (const row of preview.previewRows) {
       const key = row.materialCode || "Missing BOM / 缺物料";
-      byMaterial.set(key, [...(byMaterial.get(key) ?? []), row]);
+      const rows = byMaterial.get(key);
+      if (rows) rows.push(row);
+      else byMaterial.set(key, [row]);
+      const warning = row.logisticsInput?.logisticsWarning;
+      if (!removing && row.sourceSheet && warning) {
+        const issue = `${row.sourceSheet} · ${warning}`;
+        voyageWarnings.set(issue, (voyageWarnings.get(issue) ?? 0) + 1);
+      }
     }
     for (const [key, rows] of byMaterial) {
       groups.push({ key, title: key, rows, metrics: [
@@ -141,7 +153,7 @@ export function VehicleImportDigestPanel({
         ...(!removing ? [{ label: "Replace / 替换", value: rows.filter((row) => row.action === "replace").length }] : []),
         { label: removing ? "Skip / 已清跳过" : "Skip / 已录跳过", value: rows.filter((row) => row.action === "skip").length },
         { label: "Conflict / 冲突", value: rows.filter((row) => row.action === "conflict").length },
-        { label: "Remaining / 应用后待录", value: (preview.targetVehicles ?? []).filter((v) => v.materialCode === key && !v.vin).length - rows.filter((row) => row.action === "fill").length + rows.filter((row) => row.action === "remove").length },
+        { label: "Remaining / 应用后待录", value: (vacancies.get(key) ?? 0) - rows.filter((row) => row.action === "fill").length + rows.filter((row) => row.action === "remove").length },
       ] });
     }
   }
@@ -171,7 +183,12 @@ export function VehicleImportDigestPanel({
           { label: "Remaining / 应用后待录", value: preview.remainingUnits ?? 0 },
         ] : buildMetrics(summary)}
         errors={preview?.errors ?? []}
-        warnings={warningRows && preview ? [`${warningRows} rows need review. Skipped fields will remain unchanged. / 待核字段不写入，详见明细。`, ...preview.warnings] : preview?.warnings ?? []}
+        warnings={warningRows && preview ? [
+          `${warningRows} rows need review. Skipped fields will remain unchanged. / 待核字段不写入，详见明细。`,
+          ...preview.warnings,
+          ...Array.from(voyageWarnings).slice(0, 3).map(([issue, count]) => `${count} × ${issue}`),
+          ...(voyageWarnings.size > 3 ? [`+${voyageWarnings.size - 3} more date issues · See rows / 其余船期问题见明细`] : []),
+        ] : preview?.warnings ?? []}
         footer={
           <div className="vehicle-import-actions">
             <LoadingActionButton
