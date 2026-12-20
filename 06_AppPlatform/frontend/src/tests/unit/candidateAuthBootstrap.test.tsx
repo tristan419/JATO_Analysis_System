@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Outlet, Route, Routes } from "react-router-dom";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -81,6 +81,25 @@ beforeEach(() => {
 });
 
 describe("Candidate auth bootstrap", () => {
+  it("renders Dashboard after redirecting a Viewer within the same guarded layout", async () => {
+    useOrigin("www.ojeur.cloud", "", "", "/product/order-genius");
+    render(
+      <MemoryRouter initialEntries={["/product/order-genius"]}>
+        <AuthProvider>
+          <Routes>
+            <Route element={<RequireRole><Outlet /></RequireRole>}>
+              <Route path="/product/order-genius" element={<div>Orders</div>} />
+              <Route path="/dashboard" element={<div>Dashboard</div>} />
+            </Route>
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("Dashboard")).toBeTruthy();
+    expect(screen.queryByText("Orders")).toBeNull();
+  });
+
   it("does not create an admin identity without an application login", () => {
     useOrigin("candidate.ojeur.cloud", "");
 
