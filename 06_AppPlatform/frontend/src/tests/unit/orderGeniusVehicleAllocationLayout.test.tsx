@@ -619,12 +619,37 @@ async function uploadVinFile() {
 }
 
 describe("PI-scoped BOM + VIN import", () => {
+  it("counts identical date issues across BOMs but keeps separate voyages and source dates distinct", async () => {
+    const preview = vinPreview();
+    const problem = "ETA precedes ETD; detail ETD 2026-12-01, ETA 2026-01-04; Overview ETD 2026-12-01, ETA 2027-01-02";
+    const another = "Dates do not match Overview; detail ETD 2026-12-02, ETA 2027-01-10";
+    const rows = [problem, problem, problem, another].map((warning, index) => ({
+      ...preview.previewRows[1], sourceRow: index + 1, sheetRow: index + 2,
+      materialCode: index === 1 ? "BOM-TWO" : "BOM-ONE",
+      sourceSheet: index === 2 ? "Nov-Sea" : "Oct-Wave",
+      logisticsInput: { ship_name: null, etd: null, eta: null, logisticsWarning: warning },
+      warnings: [warning],
+    }));
+    vi.spyOn(api, "previewVehicleAllocationImport").mockResolvedValue({
+      ...preview, totalRows: rows.length, updatedUnits: 0, previewRows: rows,
+    });
+    const apply = vi.spyOn(api, "applyVehicleAllocationImport");
+    await selectPi(); await uploadVinFile();
+    expect(await screen.findByText(`2 × Oct-Wave · ${problem}`)).toBeTruthy();
+    expect(screen.getByText(`1 × Nov-Sea · ${problem}`)).toBeTruthy();
+    expect(screen.getByText(`1 × Oct-Wave · ${another}`)).toBeTruthy();
+    expect(screen.getByText(/4 rows need review/)).toBeTruthy();
+    expect(screen.getAllByText(problem)).toHaveLength(2);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it("re-previews only the selected voyage, keeping the source schedule when retargeting", async () => {
     const preview = vinPreview();
     const schedule = { ship_name: "Wave", etd: "2026-10-02", eta: "2026-11-05", logisticsWarning: null };
     const row = { ...preview.previewRows[0], sourceSheet: "Oct-Wave", sheetRow: 2, countryCode: "CH",
       shipName: "Wave", etd: schedule.etd, eta: schedule.eta, logisticsInput: schedule, inputLogisticsNo: "LG-27", logisticsNo: "LG-27" };
-    const other = { ...preview.previewRows[1], sourceSheet: "Nov-Sea", sheetRow: 2, warnings: ["ETA precedes ETD"] };
+    const other = { ...preview.previewRows[1], sourceSheet: "Nov-Sea", sheetRow: 2, warnings: ["ETA precedes ETD"],
+      logisticsInput: { ship_name: "Sea", etd: null, eta: null, logisticsWarning: "ETA precedes ETD" } };
     vi.spyOn(api, "previewVehicleAllocationImport").mockResolvedValue({ ...preview, previewRows: [row, other] });
     const recheck = vi.spyOn(api, "previewVehicleAllocationParsedRows").mockResolvedValue({
       ...preview, totalRows: 1, previewRows: [{ ...row, etd: null }],
@@ -632,11 +657,12 @@ describe("PI-scoped BOM + VIN import", () => {
     const apply = vi.spyOn(api, "applyVehicleAllocationImport");
     await selectPi(); await uploadVinFile();
     expect(await screen.findByText("ETA precedes ETD")).toBeTruthy();
+    expect(screen.getByText("1 × Nov-Sea · ETA precedes ETD")).toBeTruthy();
     expect(screen.getByText("CH · Wave · 2026-10-02 → 2026-11-05")).toBeTruthy();
     fireEvent.change(screen.getByLabelText(/Voyage \/ 船次/), { target: { value: "Oct-Wave" } });
     await screen.findByText("CH · Wave · — → 2026-11-05");
     expect(recheck.mock.calls[0][0].rows).toEqual([expect.objectContaining({ sourceSheet: "Oct-Wave", sheetRow: 2, ...schedule })]);
-    expect(screen.queryByText("ETA precedes ETD")).toBeNull();
+    expect(screen.queryByText(/ETA precedes ETD/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Choose target row 2" }));
     fireEvent.change(screen.getByLabelText("Target CarCode row 2"), { target: { value: "CAR-21" } });
     await waitFor(() => expect(recheck).toHaveBeenCalledTimes(2));
