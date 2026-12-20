@@ -65,8 +65,11 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   } });
   render(<SwissRegionsPage />);
   const input = screen.getByLabelText(/每行一个门店/);
-  fireEvent.click(screen.getByText("州级上牌"));
+  const site = await screen.findByRole("button", { name: "查看 Jura 州上牌" });
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(site);
   await screen.findByLabelText("Zürich · 50");
+  expect(screen.getByText(/本州占瑞士上牌的 30.0%/)).toBeTruthy();
   expect(screen.queryByLabelText("本页网点与上牌")).toBeNull();
   const pins = "A,47.4,8.5\nB,47.38,8.54\nC,46.95,7.45";
   fireEvent.change(input, { target: { value: pins } });
@@ -74,13 +77,22 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   expect(screen.getByText("所在州上牌 70 辆，占瑞士 70.0%")).toBeTruthy();
   fireEvent.click(screen.getByText("未标点州上牌最高：Jura · 30"));
   expect(screen.getByLabelText("Jura · 30").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText(/占比将达 100.0%（增加 30.0 个百分点）/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Zürich · 50 · 有标点"));
+  expect(screen.getByText(/本州已有标点/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Aargau · 0"));
+  expect(screen.getByText(/占比将达 70.0%（增加 0.0 个百分点）/)).toBeTruthy();
   fireEvent.change(input, { target: { value: pins + "\nOutside,47.14,9.52" } });
+  expect(screen.queryByText(/占比将达/)).toBeNull();
   expect(screen.getByText(/1 行无法唯一匹配/)).toBeTruthy();
   expect(screen.queryByText(/未标点州上牌最高/)).toBeNull();
   fireEvent.change(input, { target: { value: pins } });
   fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-10" } });
   expect(screen.getByText(/暂不计算占比/)).toBeTruthy();
+  expect(screen.queryByText(/占比将达/)).toBeNull();
   expect(screen.queryByText(/未标点州上牌最高/)).toBeNull();
+  fireEvent.click(screen.getByText("商家地图"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Route de Delémont 63");
   expect(request).toHaveBeenCalledTimes(1);
 });
 

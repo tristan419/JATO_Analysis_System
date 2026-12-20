@@ -145,6 +145,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const pinnedTotal = mapped.filter(item => pinned.has(item.code)).reduce((sum, item) => sum + item.count, 0);
   const complete = !partial && mapped.length === ranking.length && !unmatched && !invalid;
   const gap = complete && mapped.find(item => !pinned.has(item.code) && item.count > 0);
+  const canCompare = complete && mappedTotal > 0;
+  const selectedCount = counts[selected];
 
   return <section className="crud-shell swiss-page">
     <header className="swiss-head">
@@ -155,7 +157,14 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </div>
     </header>
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
-      <SwissBusinessMap dealers={dealers} layer={registrations ? { counts, selected, select: setSelected } : null}>
+      <SwissBusinessMap dealers={dealers} layer={registrations ? { counts, selected, select: setSelected } : null}
+        cantonLink={({ lon, lat }) => {
+          const code = cantonAt([lon, lat]);
+          return code ? <button type="button" onClick={() => {
+            setSelected(code);
+            setRegistrations(true);
+          }}>查看 {names[code]} 州上牌</button> : null;
+        }}>
         {error ? <p role="alert">{error}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
           <div className="swiss-controls">
             <select aria-label="上牌月份" value={period ?? ""} disabled={!period} onChange={e => setMonth(e.target.value)}>
@@ -176,7 +185,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           {dealers.length > 0 && <section className="swiss-detail" aria-label="本页网点与上牌">
             <strong>本页网点所在州 · {pinned.size}/26</strong>
             {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
-            {complete && mappedTotal > 0 ? <p>所在州上牌 {format(pinnedTotal)} 辆，占瑞士 {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
+            {canCompare ? <p>所在州上牌 {format(pinnedTotal)} 辆，占瑞士 {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
               : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
             {gap && <button className="btn btn-secondary" onClick={() => setSelected(gap.code)}>
               未标点州上牌最高：{names[gap.code]} · {format(gap.count)}
@@ -185,6 +194,11 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           </section>}
           <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
           <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
+          {selected && canCompare && <div className="swiss-legend" role="status">
+            {pinned.has(selected) ? "本州已有标点，再增设网点不会扩大州级统计范围。"
+              : pinned.size ? `若在本州设点，所在州上牌占比将达 ${(100 * (pinnedTotal + selectedCount) / mappedTotal).toFixed(1)}%（增加 ${(100 * selectedCount / mappedTotal).toFixed(1)} 个百分点）。不代表新增销量。`
+                : `本州占瑞士上牌的 ${(100 * selectedCount / mappedTotal).toFixed(1)}%，不代表门店销量。`}
+          </div>}
           <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}${pinned.has(code) ? " · 有标点" : ""}`}
             onClick={() => setSelected(selected === code ? "" : code)}>
             <b>{code}</b><span>{names[code]}{pinned.has(code) && " · 有标点"}</span><strong>{format(count)}</strong>

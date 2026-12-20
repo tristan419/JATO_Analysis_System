@@ -1,4 +1,4 @@
-import { Suspense, lazy, Component, useEffect, useState, type ReactNode } from "react";
+import { Suspense, Component, useEffect, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { Navigate, createBrowserRouter, RouterProvider, useLocation } from "react-router-dom";
 import { AuthProvider } from "./contexts/AuthContext";
 import { loadDashboard, loadLogin, loadSpec, pageImports } from "./pageImports";
@@ -37,13 +37,10 @@ export function OAuthGate({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-const DashboardPage = lazy(loadDashboard);
-const SpecificationPage = lazy(loadSpec);
-const LoginPage = lazy(loadLogin);
-const NotFoundPage = lazy(() => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage })));
-const SharedFilterScopeProvider = lazy(() =>
-  import("./contexts/SharedFilterScopeContext").then(m => ({ default: m.SharedFilterScopeProvider })),
-);
+type RouteModule = { default: ComponentType | typeof import("./contexts/SharedFilterScopeContext").SharedFilterScopeProvider };
+type LoadRoute = () => Promise<RouteModule>;
+const loadNotFound: LoadRoute = () => import("./pages/NotFoundPage").then(m => ({ default: m.NotFoundPage }));
+const loadScope: LoadRoute = () => import("./contexts/SharedFilterScopeContext").then(m => ({ default: m.SharedFilterScopeProvider }));
 
 class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
@@ -62,26 +59,45 @@ class ChunkErrorBoundary extends Component<{ children: ReactNode }, { hasError: 
   }
 }
 
-function withPageLoader(node: ReactNode) {
-  return withRouteLoader(node);
+// Use the existing route placeholder while importing. Suspending again after
+// warmPage has finished delays mounting the page and its first data request.
+function RouteContent({ load, fallback, children }: {
+  load: LoadRoute;
+  fallback: ReactElement;
+  children?: ReactNode;
+}): ReactElement {
+  const [result, setResult] = useState<RouteModule | Error | null>(null);
+  useEffect(() => {
+    let current = true;
+    void load().then(
+      module => { if (current) setResult(module); },
+      (error: unknown) => { if (current) setResult(error instanceof Error ? error : new Error(String(error))); },
+    );
+    return () => { current = false; };
+  }, [load]);
+  if (result instanceof Error) throw result;
+  if (!result) return fallback;
+  return <result.default>{children}</result.default>;
 }
 
-function withRouteLoader(node: ReactNode, fallback?: ReactNode) {
+function withPageLoader(
+  key: string,
+  load: LoadRoute,
+  fallback = <LoadingSurface mode="route" label="Opening page…" />,
+  children?: ReactNode,
+): ReactElement {
   return (
     <ChunkErrorBoundary>
-      <Suspense fallback={fallback ?? <LoadingSurface mode="route" label="Opening page…" />}>
-        {node}
+      <Suspense fallback={fallback}>
+        <RouteContent key={key} load={load} fallback={fallback}>{children}</RouteContent>
       </Suspense>
     </ChunkErrorBoundary>
   );
 }
 
-function withDashboardLoader(node: ReactNode, fallback?: ReactNode) {
-  return withRouteLoader(node, fallback ?? <DashboardRouteSkeleton />);
-}
-
-function withSharedFilterScope(node: ReactNode, fallback?: ReactNode) {
-  return withRouteLoader(<SharedFilterScopeProvider>{node}</SharedFilterScopeProvider>, fallback ?? <DashboardRouteSkeleton />);
+function withSharedFilterScope(key: string, load: LoadRoute, fallback = <DashboardRouteSkeleton />): ReactElement {
+  // Keep the same filter provider when only the nested page changes.
+  return withPageLoader("filters", loadScope, fallback, withPageLoader(key, load, fallback));
 }
 
 function RedirectPreserveSearch({ to }: { to: string }) {
@@ -234,29 +250,23 @@ function AppVersionNotice() {
   );
 }
 
+const dashboardRoute = withSharedFilterScope("dashboard", loadDashboard);
+const specificationRoute = withSharedFilterScope("specification", loadSpec, (
+  <DashboardRouteSkeleton
+    chartKicker="03 / Specification Grid"
+    chartTitle="Specification detail loading"
+    heroKicker="01 / Specification Scope"
+    title="Specification Page"
+  />
+));
+
 const router = createBrowserRouter([
-  { path: "/login", element: (<AuthProvider>{withPageLoader(<LoginPage />)}</AuthProvider>) },
+  { path: "/login", element: <AuthProvider>{withPageLoader("login", loadLogin)}</AuthProvider> },
   { path: "/", element: (<AuthProvider><OAuthGate><RequireRole><Layout /></RequireRole></OAuthGate></AuthProvider>), children: [
-    { index: true, element: withSharedFilterScope(withDashboardLoader(<DashboardPage />)) },
-    { path: "dashboard", element: withSharedFilterScope(withDashboardLoader(<DashboardPage />)) },
-    ...Object.entries(pageImports).map(([path, load]) => {
-      const Page = lazy(load);
-      return { path, element: withPageLoader(<Page />) };
-    }),
-    { path: "data/spec-detail", element: withSharedFilterScope(withDashboardLoader(
-      <SpecificationPage />,
-      <DashboardRouteSkeleton
-        chartKicker="03 / Specification Grid"
-        chartTitle="Specification detail loading"
-        heroKicker="01 / Specification Scope"
-        title="Specification Page"
-      />,
-    ), <DashboardRouteSkeleton
-      chartKicker="03 / Specification Grid"
-      chartTitle="Specification detail loading"
-      heroKicker="01 / Specification Scope"
-      title="Specification Page"
-    />) },
+    { index: true, element: dashboardRoute },
+    { path: "dashboard", element: dashboardRoute },
+    ...Object.entries(pageImports).map(([path, load]) => ({ path, element: withPageLoader(path, load) })),
+    { path: "data/spec-detail", element: specificationRoute },
     { path: "market-scan", element: <RedirectPreserveSearch to="/market/overview" /> },
     { path: "msrp", element: <RedirectPreserveSearch to="/product/current-msrp" /> },
     { path: "msrp/monthly-update", element: <RedirectPreserveSearch to="/data/jato-monthly-update" /> },
@@ -264,24 +274,11 @@ const router = createBrowserRouter([
     { path: "version-comparison", element: <RedirectPreserveSearch to="/product/compare" /> },
     { path: "customer-insights", element: <RedirectPreserveSearch to="/product/customer-insight" /> },
     { path: "customer-hev", element: <RedirectPreserveSearch to="/product/customer-insight" /> },
-    { path: "specification", element: withSharedFilterScope(withDashboardLoader(
-      <SpecificationPage />,
-      <DashboardRouteSkeleton
-        chartKicker="03 / Specification Grid"
-        chartTitle="Specification detail loading"
-        heroKicker="01 / Specification Scope"
-        title="Specification Page"
-      />,
-    ), <DashboardRouteSkeleton
-      chartKicker="03 / Specification Grid"
-      chartTitle="Specification detail loading"
-      heroKicker="01 / Specification Scope"
-      title="Specification Page"
-    />) },
+    { path: "specification", element: specificationRoute },
     { path: "engineering", element: <RedirectPreserveSearch to="/data/config-import" /> },
     { path: "review", element: <RedirectPreserveSearch to="/data/matching-review" /> },
     { path: "crud", element: <RedirectPreserveSearch to="/data-management" /> },
-    { path: "*", element: withPageLoader(<NotFoundPage />) },
+    { path: "*", element: withPageLoader("*", loadNotFound) },
   ]},
 ]);
 

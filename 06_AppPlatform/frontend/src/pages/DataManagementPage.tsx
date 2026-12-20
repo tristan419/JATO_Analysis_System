@@ -14,6 +14,8 @@ import { MsrpDryrunDashboard } from "../components/MsrpDryrunDashboard";
 import { MsrpFinanceObservationsPanel } from "../components/MsrpFinanceObservationsPanel";
 import { MsrpPriceSalesEffectivenessPanel } from "../components/MsrpPriceSalesEffectivenessPanel";
 import { MsrpReconciliationPanel } from "../components/MsrpReconciliationPanel";
+import { useAuth } from "../contexts/AuthContext";
+import { isAdminRole } from "../utils/pageNavigation";
 import type {
   DataManagementAirflowStatus,
   DataManagementDomain,
@@ -458,7 +460,11 @@ function renderDomainRecentItems(
 export function DataManagementPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const [overview, setOverview] = useState<DataManagementOverviewResponse | null>(null);
+  const { user } = useAuth();
+  const admin = isAdminRole(user?.role);
+  const canReadOverview = admin || user?.role === "editor";
+  const [overviewData, setOverview] = useState<DataManagementOverviewResponse | null>(null);
+  const overview = canReadOverview ? overviewData : null;
   const [vocOverview, setVocOverview] = useState<DataManagementVocOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [vocOverviewLoading, setVocOverviewLoading] = useState(true);
@@ -493,8 +499,8 @@ export function DataManagementPage() {
   const [selectedSource, setSelectedSource] = useState<Record<string, unknown> | null>(null);
   const [sourceDetail, setSourceDetail] = useState<Record<string, unknown> | null>(null);
   const [sourceDetailOpen, setSourceDetailOpen] = useState(false);
-  const [hermesLoading, setHermesLoading] = useState(false);
   const [hermesTabError, setHermesTabError] = useState("");
+  const [hermesRetry, setHermesRetry] = useState(0);
   const [sentinelStatus, setSentinelStatus] = useState<HermesSentinelStatusResponse | null>(null);
   const [sentinelFilter, setSentinelFilter] = useState<SentinelInboxFilter>("new");
   const [sentinelSearch, setSentinelSearch] = useState("");
@@ -692,54 +698,62 @@ export function DataManagementPage() {
   }, [location.search]);
 
   useEffect(() => {
-    void loadOverview();
-    void loadVocOverview();
-  }, []);
+    if (canReadOverview) void loadOverview();
+  }, [canReadOverview]);
 
   useEffect(() => {
-    if (overview?.database.connected) {
+    if (canReadOverview && subpage === "admin" && !vocOverview) void loadVocOverview();
+  }, [canReadOverview, subpage, vocOverview]);
+
+  useEffect(() => {
+    if (subpage === "admin" && overview?.database.connected) {
       void loadCrudData(crudTab);
     }
-  }, [crudTab, overview?.database.connected]);
+  }, [subpage, crudTab, overview?.database.connected]);
 
-  // Eager-load lightweight essentials for Hermes header
+  // Fill the shared metrics without blocking the selected panel.
+  const showHermesSummary = subpage === "hermes" || (canReadOverview && subpage === "overview");
   useEffect(() => {
-    if ((subpage !== "hermes" && subpage !== "overview") || hermesOverview) return;
-    setHermesLoading(true);
-    Promise.allSettled([
-      api.hermesOverview().then(setHermesOverview),
-      api.hermesArchitecture().then(setHermesArch),
-      api.hermesToolchain().then(setHermesToolchain),
-      api.hermesDailySummary().then(setHermesDaily),
-    ]).finally(() => setHermesLoading(false));
-  }, [subpage, hermesOverview]);
+    if (!showHermesSummary) return;
+    if (!hermesOverview) void api.hermesOverview().then(setHermesOverview).catch(() => {});
+    if (!hermesDaily) void api.hermesDailySummary().then(setHermesDaily).catch(() => {});
+  }, [showHermesSummary]);
 
-  // Lazy-load per-subtab data
+  // Request tab data on entry or retry, not on every sibling response.
   useEffect(() => {
     if (subpage !== "hermes") return;
+    let current = true;
+    const report = (error: Error): void => {
+      if (current) setHermesTabError(error.message);
+    };
     setHermesTabError("");
-    if (hermesSubtab === "activity" && !hermesActivity) {
-      api.hermesActivityHeatmap().then(setHermesActivity).catch((e: Error) => setHermesTabError(e.message));
-      api.hermesEvidenceLedger().then(setHermesEvidence).catch((e: Error) => setHermesTabError(e.message));
+    if (hermesSubtab === "capabilities") {
+      if (!hermesArch) api.hermesArchitecture().then(setHermesArch).catch(report);
+      if (!hermesToolchain) api.hermesToolchain().then(setHermesToolchain).catch(report);
     }
-    if (hermesSubtab === "cost" && !hermesCost) {
-      api.hermesCost().then(setHermesCost).catch((e: Error) => setHermesTabError(e.message));
-      api.hermesCostHeatmap().then(setHermesCostHeatmap).catch((e: Error) => setHermesTabError(e.message));
+    if (hermesSubtab === "activity") {
+      if (!hermesActivity) api.hermesActivityHeatmap().then(setHermesActivity).catch(report);
+      if (!hermesEvidence) api.hermesEvidenceLedger().then(setHermesEvidence).catch(report);
+    }
+    if (hermesSubtab === "cost") {
+      if (!hermesCost) api.hermesCost().then(setHermesCost).catch(report);
+      if (!hermesCostHeatmap) api.hermesCostHeatmap().then(setHermesCostHeatmap).catch(report);
     }
     if (hermesSubtab === "activity" || hermesSubtab === "roadmap") {
-      if (!hermesPipelines) api.hermesPipelineHealth().then(setHermesPipelines).catch((e: Error) => setHermesTabError(e.message));
-      if (hermesPipelineStatuses.length === 0) api.hermesPipelineStatuses().then(setHermesPipelineStatuses).catch((e: Error) => setHermesTabError(e.message));
-      if (!hermesSources) api.hermesSourceQuality().then(setHermesSources).catch((e: Error) => setHermesTabError(e.message));
+      if (!hermesPipelines) api.hermesPipelineHealth().then(setHermesPipelines).catch(report);
+      if (hermesPipelineStatuses.length === 0) api.hermesPipelineStatuses().then(setHermesPipelineStatuses).catch(report);
+      if (!hermesSources) api.hermesSourceQuality().then(setHermesSources).catch(report);
     }
-    if (hermesSubtab === "roadmap" && hermesProposals.length === 0) {
-      api.hermesProposals().then(setHermesProposals).catch((e: Error) => setHermesTabError(e.message));
-      api.hermesGaps().then(setHermesGaps).catch((e: Error) => setHermesTabError(e.message));
-      if (!featureKanban) api.hermesFeatureKanban().then(setFeatureKanban).catch((e: Error) => setHermesTabError(e.message));
+    if (hermesSubtab === "roadmap") {
+      if (!hermesProposals.length) api.hermesProposals().then(setHermesProposals).catch(report);
+      if (!hermesGaps.length) api.hermesGaps().then(setHermesGaps).catch(report);
+      if (!featureKanban) api.hermesFeatureKanban().then(setFeatureKanban).catch(report);
     }
     if (hermesSubtab === "diagrams" && hermesDiagrams.length === 0) {
-      api.hermesMarkdownDiagrams().then(setHermesDiagrams).catch((e: Error) => setHermesTabError(e.message));
+      api.hermesMarkdownDiagrams().then(setHermesDiagrams).catch(report);
     }
-  }, [featureKanban, hermesActivity, hermesCost, hermesCostHeatmap, hermesDiagrams.length, hermesEvidence, hermesGaps.length, hermesPipelineStatuses.length, hermesPipelines, hermesProposals.length, hermesSources, hermesSubtab, subpage]);
+    return () => { current = false; };
+  }, [hermesSubtab, subpage, hermesRetry]);
 
   useEffect(() => {
     if (subpage !== "hermes" || (hermesSubtab !== "activity" && hermesSubtab !== "roadmap")) return;
@@ -762,7 +776,7 @@ export function DataManagementPage() {
 
   // Sentinel polling
   useEffect(() => {
-    if (subpage !== "hermes" && subpage !== "overview") return;
+    if (subpage !== "hermes") return;
     const poll = () => {
       api.hermesSentinelStatus().then(setSentinelStatus).catch(() => {});
     };
@@ -1094,7 +1108,7 @@ export function DataManagementPage() {
             </p>
             <div className="dashboard-hero-actions crud-hero-actions">
               <Link to="/msrp">返回 MSRP</Link>
-              <button type="button" onClick={() => void loadOverview({ silent: true })} disabled={refreshing}>
+              <button type="button" onClick={() => void loadOverview({ silent: true })} disabled={!canReadOverview || refreshing}>
                 {refreshing ? "刷新中…" : "刷新概览"}
               </button>
             </div>
@@ -1122,6 +1136,9 @@ export function DataManagementPage() {
 
       <PageBannerStack
         items={[
+          ...(!canReadOverview && ["overview", "admin", "voc"].includes(subpage) ? [{
+            id: "overview-access", tone: "info" as const, message: "Editor access is required for data and VOC overviews.",
+          }] : []),
           ...(error ? [{ id: "data-management-error", tone: "error" as const, title: "Data Ops 加载失败", message: error }] : []),
         ]}
       />
@@ -1137,13 +1154,13 @@ export function DataManagementPage() {
         <button type="button" className={`admin-tab${subpage === "material-master" ? " is-active" : ""}`} onClick={() => setSubpage("material-master")}>Material Master</button>
       </div>
 
-      {subpage === "voc" ? (
+      {subpage === "voc" && canReadOverview ? (
         <div className="card crud-card">
           <div className="admin-card-header"><div><h2>VOC Operations</h2></div></div>
           <div style={{ padding: 16 }}>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
               <button type="button" className="btn btn-sm btn-primary"
-                disabled={vocSyncBusy}
+                disabled={!admin || vocSyncBusy}
                 onClick={() => {
                   setVocSyncBusy(true); setVocSyncError(""); setVocSyncNotice("");
                   api.syncVocRawToStore().then((res) => {
@@ -1292,15 +1309,12 @@ export function DataManagementPage() {
       ) : null}
 
       {subpage === "hermes" ? (
-        hermesLoading ? (
-          <LoadingSurface mode="inline" label="Loading Hermes..." kicker="Hermes" />
-        ) : (
           <>
             {/* Error banner */}
             {hermesTabError && (
               <div style={{marginBottom:12,padding:"8px 12px",background:"#fef2f2",borderRadius:6,fontSize:12,color:"#ef4444",display:"flex",justifyContent:"space-between",alignItems:"center"}}>
                 <span>Data load error: {hermesTabError}</span>
-                <button className="btn btn-sm btn-ghost" style={{fontSize:11,color:"#ef4444"}} onClick={() => {setHermesTabError(""); setHermesSubtab(hermesSubtab);}}>Retry</button>
+                <button className="btn btn-sm btn-ghost" style={{fontSize:11,color:"#ef4444"}} onClick={() => setHermesRetry(value => value + 1)}>Retry</button>
               </div>
             )}
 
@@ -1545,6 +1559,7 @@ export function DataManagementPage() {
             {/* ── Capabilities sub-tab (能为我干什么) ── */}
             {hermesSubtab === "capabilities" && (
               <div style={{display:"grid",gap:16}}>
+                {!hermesTabError && (!hermesArch || !hermesToolchain) && <LoadingSurface mode="inline" label="Loading capabilities…" />}
                 {/* 4 Governors */}
                 <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:12}}>
                   {(hermesArch?.modules || []).map((mod) => (
@@ -2241,10 +2256,9 @@ export function DataManagementPage() {
               )}
             </div>
           </>
-        )
       ) : null}
 
-      {subpage !== "hermes" && loading && !overview ? (
+      {canReadOverview && subpage !== "hermes" && loading && !overview ? (
         <PageLoadingShell
           label="正在读取数据总览"
           detail="拉取文件清单、数据库表摘要与活跃度数据"
@@ -2259,12 +2273,12 @@ export function DataManagementPage() {
             <div className="card crud-card">
               <div className="admin-card-header"><div><h2>Hermes Governance Snapshot <span style={{fontSize:12,fontWeight:400,color:"#64748b"}}>— full details in Hermes tab</span></h2></div></div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(6,1fr)", gap: 12, padding: 16 }}>
-                <div className="metric-chip"><span>Pipelines</span><strong style={{color:"#3b82f6"}}>{hermesOverview?.registries?.pipeline ?? "?"}</strong></div>
-                <div className="metric-chip"><span>Sources</span><strong style={{color:"#3b82f6"}}>{hermesOverview?.registries?.source ?? "?"}</strong></div>
-                <div className="metric-chip"><span>Features</span><strong>{hermesOverview?.registries?.feature ?? "?"}</strong></div>
-                <div className="metric-chip"><span>Proposals Done</span><strong style={{color:"#22c55e"}}>{hermesOverview?.proposals?.implemented ?? 0}/{hermesOverview?.proposals?.total ?? 0}</strong></div>
-                <div className="metric-chip"><span>Gaps Open</span><strong style={{color: (hermesOverview?.gaps?.open ?? 0) > 0 ? "#ef4444" : "#22c55e"}}>{hermesOverview?.gaps?.open ?? 0}</strong></div>
-                <div className="metric-chip"><span>Cost</span><strong style={{color: hermesDaily?.costStatus === "over_daily" ? "#ef4444" : "#22c55e"}}>{hermesDaily?.costCny?.toFixed(2) ?? "0"} CNY</strong></div>
+                <div className="metric-chip"><span>Pipelines</span><strong style={{color:"#3b82f6"}}>{hermesOverview?.registries?.pipeline ?? "—"}</strong></div>
+                <div className="metric-chip"><span>Sources</span><strong style={{color:"#3b82f6"}}>{hermesOverview?.registries?.source ?? "—"}</strong></div>
+                <div className="metric-chip"><span>Features</span><strong>{hermesOverview?.registries?.feature ?? "—"}</strong></div>
+                <div className="metric-chip"><span>Proposals Done</span><strong style={{color:"#22c55e"}}>{hermesOverview?.proposals?.implemented ?? "—"}/{hermesOverview?.proposals?.total ?? "—"}</strong></div>
+                <div className="metric-chip"><span>Gaps Open</span><strong style={{color: (hermesOverview?.gaps?.open ?? 0) > 0 ? "#ef4444" : "#22c55e"}}>{hermesOverview?.gaps?.open ?? "—"}</strong></div>
+                <div className="metric-chip"><span>Cost</span><strong style={{color: hermesDaily?.costStatus === "over_daily" ? "#ef4444" : "#22c55e"}}>{hermesDaily?.costCny?.toFixed(2) ?? "—"} CNY</strong></div>
               </div>
             </div>
           )}
@@ -2404,7 +2418,7 @@ export function DataManagementPage() {
                         type="button"
                         className="btn btn-sm btn-primary"
                         onClick={() => void handleVocSync()}
-                        disabled={!overview.database.connected || vocSyncBusy}
+                        disabled={!admin || !overview.database.connected || vocSyncBusy}
                       >
                         {vocSyncBusy ? "同步中…" : "同步 VOC 到 PostgreSQL"}
                       </button>
@@ -2528,7 +2542,7 @@ export function DataManagementPage() {
                   type="button"
                   className="btn btn-sm btn-primary"
                   onClick={() => void handleVocSync()}
-                  disabled={!overview.database.connected || vocSyncBusy}
+                  disabled={!admin || !overview.database.connected || vocSyncBusy}
                 >
                   {vocSyncBusy ? "同步中…" : "同步 VOC 到 PostgreSQL"}
                 </button>
