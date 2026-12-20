@@ -60,6 +60,7 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
 }
 
 type CantonLayer = { counts: Record<string, number>; selected: string; select: (code: string) => void };
+type MapPlace = Business & { canton?: string };
 
 type ShopGroup = { key: string; label: string; places: Business[] };
 const unbranded = "未标注品牌";
@@ -89,7 +90,7 @@ function groupShops(shops: Business[]): ShopGroup[] {
 }
 
 export default function SwissBusinessMap({ dealers, layer, cantonLink, children, validPins }: {
-  dealers: Business[]; layer: CantonLayer | null; children: ReactElement;
+  dealers: MapPlace[]; layer: CantonLayer | null; children: ReactElement;
   validPins: boolean;
   cantonLink: (point: Point) => ReactElement | null;
 }): ReactElement {
@@ -104,7 +105,9 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [shopView, setShopView] = useState<ShopView | null>(null);
   const [shops, setShops] = useState<Business[] | null>(null);
   const [shopFilter, setShopFilter] = useState("");
-  const [selected, setSelected] = useState<Business | null>(develier);
+  const [streetPlace, setSelected] = useState<Business | null>(develier);
+  const [cantonPin, setCantonPin] = useState<MapPlace | null>(null);
+  const selected = showCantons && cantonPin ? cantonPin : streetPlace;
   const [trial, setTrial] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
@@ -126,8 +129,11 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
         return { place, nearest, metres };
       }).sort((a, b) => b.metres - a.metres)
     : null;
-  const places = [...dealers, ...nearbyPlaces];
-  const active = places.find(p => p.source === selected?.source && p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
+  const selectCanton = layer?.select;
+  const places: MapPlace[] = layer ? dealers : [...dealers, ...nearbyPlaces];
+  const active = places.find(p => p.source === selected?.source && p.name === selected?.name
+    && p.lat === selected.lat && p.lon === selected.lon
+    && (!layer || (p.canton ?? "") === layer.selected));
   const cantonAction = !layer && active ? cantonLink(active) : null;
   const publicShop = cantonAction && active?.source && !active.charging ? active : null;
   const trialSite = trial && validPins ? publicShop : null;
@@ -156,7 +162,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
 
   useEffect(() => {
     const view = map.current;
-    if (!view || !showCantons) return;
+    if (!showCantons) { setCantonPin(null); return; }
+    if (!view) return;
     const street = { center: view.getCenter(), zoom: view.getZoom() };
     view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
     return () => { if (map.current === view) view.jumpTo(street); };
@@ -216,25 +223,29 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   useEffect(() => {
     const view = map.current;
     if (!view) return;
-    const markers = (showCantons ? dealers : places).map(place => {
+    const markers = places.map(place => {
       const pin = document.createElement("button");
       pin.className = "swiss-pin";
       pin.dataset.local = String(!place.source);
       pin.title = place.name;
-      pin.setAttribute("aria-label", "定位 " + place.name);
       pin.setAttribute("aria-pressed", String(place === active));
       pin.onclick = event => {
         event.stopPropagation();
-        if (showCantons) setSelected(place);
-        else choose(place);
+        if (selectCanton) {
+          setCantonPin(place);
+          selectCanton(place.canton ?? "");
+        } else choose(place);
       };
-      return new Marker({ element: pin, anchor: "bottom" }).setLngLat([place.lon, place.lat]).addTo(view);
+      const marker = new Marker({ element: pin, anchor: "bottom" }).setLngLat([place.lon, place.lat]).addTo(view);
+      // MapLibre assigns a generic name in addTo.
+      pin.setAttribute("aria-label", "定位 " + place.name);
+      return marker;
     });
-    const popup = !active || (showCantons && active.source) ? null : new Popup({ closeButton: false, closeOnClick: false, offset: 38, anchor: "bottom",
+    const popup = !active ? null : new Popup({ closeButton: false, closeOnClick: false, offset: 38, anchor: "bottom",
       focusAfterOpen: false, className: "swiss-popup", maxWidth: "240px" })
       .setLngLat([active.lon, active.lat]).setText(active.name + "\n" + (active.address || "暂无公开地址")).addTo(view);
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
-  }, [dealers, shops, active, local, showCantons, shopFilter]);
+  }, [dealers, shops, active, local, selectCanton, shopFilter]);
 
   function checkCharging(shop: Business): void {
     const view = map.current;
