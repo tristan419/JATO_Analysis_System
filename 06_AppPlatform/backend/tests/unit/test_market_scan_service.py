@@ -642,6 +642,38 @@ def test_model_ranking_preserves_panel_scope_and_market_denominator(ranking_fram
     assert query(segment="SUV A0", origin="中系", panel_fuel="BEV")["summary"]["currentMonthSales"] == 0
 
 
+def test_ranking_comparison_aligns_months_and_preserves_scope(ranking_frame: pd.DataFrame) -> None:
+    ranking_frame.loc[1, "2025 Jan"] = 0
+    ranking_frame.loc[1, "2025 Feb"] = None
+    ranking_frame.loc[2] = {**ranking_frame.iloc[1].to_dict(), "Powertrain": "PHEV", "2025 Jan": 99}
+    ranking_frame.loc[3] = {**ranking_frame.iloc[1].to_dict(), "Segment": "SUV B", "2025 Apr": 99}
+    result = market_scan_service.query_ranking_trend(
+        country="Spain", model="KIA EV3", target_period="2025-04", segment="SUV A0",
+        panel_fuel="BEV", peers=["Volvo EX30", "KIA EV3", "missing", "Volvo EX30"],
+    )
+    assert result["comparison"] == {
+        "months": ["2025-01", "2025-02", "2025-03", "2025-04"],
+        "series": [
+            {"name": "KIA EV3", "sales": [10, 20, None, 30]},
+            {"name": "Volvo EX30", "sales": [0, None, None, 70]},
+        ],
+    }
+    # The chart is BEV only, while the existing card's denominator is all fuels.
+    assert result["summary"]["marketShare"] == pytest.approx(30 / 170)
+
+
+def test_brand_comparison_and_model_drilldown(ranking_frame: pd.DataFrame) -> None:
+    query = market_scan_service.query_ranking_trend
+    result = query(country="Spain", brand="KIA", target_period="2025-02", peers=["VOLVO"])
+    assert result["comparison"]["series"] == [
+        {"name": "KIA", "sales": [10, 20]}, {"name": "VOLVO", "sales": [90, 80]},
+    ]
+    assert result["models"][0]["sales"] == 30
+    child = query(country="Spain", brand="KIA", model="KIA EV3", peers=["Volvo EX30"])
+    assert [row["name"] for row in child["comparison"]["series"]] == ["KIA EV3"]
+    assert "comparison" not in query(country="Spain", brand="KIA")
+
+
 def test_clear_market_scan_local_cache_removes_cached_decks() -> None:
     market_scan_service._deck_cache.clear()
     market_scan_service._deck_cache["Sweden|2026-03"] = (1.0, "token", {"ok": True})

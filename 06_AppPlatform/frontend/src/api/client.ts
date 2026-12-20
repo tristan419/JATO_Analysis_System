@@ -3086,9 +3086,10 @@ export const api = {
       body: JSON.stringify(payload),
       signal,
     }),
-  rankingTrend: (params: Record<string, string>) => {
-    const qs = new URLSearchParams(params).toString();
-    return request<RankingTrendResponse>(`/market-scan/ranking-trend?${qs}`);
+  rankingTrend: (params: Record<string, string>, peers?: string[], signal?: AbortSignal) => {
+    const qs = new URLSearchParams(params);
+    peers?.forEach((name) => qs.append("peers", name));
+    return request<RankingTrendResponse>(`/market-scan/ranking-trend?${qs}`, { signal });
   },
   positioningPricingDeck: (payload: PositioningPricingDeckRequest = {}) =>
     request<PositioningPricingDeckResponse>("/market-scan/positioning-pricing-deck", {
