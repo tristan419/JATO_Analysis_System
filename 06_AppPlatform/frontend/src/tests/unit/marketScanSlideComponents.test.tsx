@@ -2,6 +2,7 @@
 
 import { fireEvent, render } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import { SlideFitSummary } from "../../components/SlideFitSummary";
@@ -9,9 +10,13 @@ import { SlideLayoutEditor } from "../../components/SlideLayoutEditor";
 import { DEFAULT_SLIDE_LAYOUT } from "../../utils/slideLayout";
 import { DEFAULT_EXPORT } from "../../components/ExportPanelHelpers";
 import { DrilldownSection } from "../../pages/MarketScanPage";
+import { MarketModelRankingPage } from "../../pages/MarketModelRankingPage";
+import { MarketBrandRankingPage } from "../../pages/MarketBrandRankingPage";
 import { RankingTrendPopover } from "../../components/RankingTrendDrawer";
 import { api } from "../../api/client";
 import type { MarketScanDrilldownPage } from "../../types";
+
+vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: null }) }));
 
 vi.mock("../../components/LazyPlotlyChart", () => ({
   LazyPlotlyChart: ({ data, onClick }: {
@@ -22,6 +27,21 @@ vi.mock("../../components/LazyPlotlyChart", () => ({
   ),
   preloadPlotlyChartRuntime: async () => undefined,
 }));
+
+it.each([MarketBrandRankingPage, MarketModelRankingPage])("starts %s with a segment, not the ranking dimension", Page => {
+  const request = vi.spyOn(api, "marketScanDeck").mockImplementation(() => new Promise(() => {}));
+  try {
+    for (const [path, segment] of [["/", "SUV A0"], ["/?drilldownSegments=SUV%20B", "SUV B"]]) {
+      request.mockClear();
+      const view = render(<MemoryRouter initialEntries={[path]}><Page /></MemoryRouter>);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request.mock.calls[0][0]).toMatchObject({ view: "drilldown", drilldown_segments: [segment] });
+      view.unmount();
+    }
+  } finally {
+    request.mockRestore();
+  }
+});
 
 it("overlays and clears same-ranking lines without querying again", async () => {
   const request = vi.spyOn(api, "rankingTrend").mockResolvedValue({
