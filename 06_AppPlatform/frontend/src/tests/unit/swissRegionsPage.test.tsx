@@ -32,10 +32,45 @@ it("matches the EPSG:9820 example and counts grid centres in overlapping circles
   expect(gridPoint(west).x).toBeCloseTo(3962.79945, 4);
   expect(gridPoint(west).y).toBeCloseTo(2999.71885, 4);
   const row = { "2999": [3962, 30, 3963, 20, 3964, 10, 3970, 5] };
-  expect(populationReach(row, [west], 1)).toEqual({ reached: 50, total: 65 });
+  expect(populationReach(row, [west], 1, east)).toEqual({ reached: 50, total: 65, extra: 10, overlap: 20 });
+  expect(populationReach(row, [west, west], 1, west)).toEqual({ reached: 50, total: 65, extra: 0, overlap: 50 });
   expect(populationReach(row, [east], 1).reached).toBe(30);
   expect(populationReach(row, [west, east, west], 1).reached).toBe(60);
-  expect(populationReach(population, [west], 1)).toEqual({ reached: 0, total: 8_738_823 });
+  expect(populationReach(population, [west], 1)).toMatchObject({ reached: 0, total: 8_738_823 });
+});
+
+it("previews a public location only on demand and never adds it to the dealer list", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 1, lat: 47.36, lon: 7.31,
+    tags: { name: "Garage B", shop: "car", "addr:full": "Rue du Test 3" },
+  }] })).mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 2, lat: 47.36, lon: 7.31,
+    tags: { name: "Test charger", amenity: "charging_station", "addr:full": "Rue du Test 4" },
+  }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const input = screen.getByLabelText(/每行一个门店/);
+  await screen.findByText("Garage B");
+  fireEvent.click(screen.getByText("在此试算人口覆盖"));
+  await screen.findByText(/仅此地点/);
+  expect(screen.queryByText(/新增 .*人 · 重叠/)).toBeNull();
+  fireEvent.click(screen.getByText("Garage B"));
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  const list = "Local,47.36,7.31";
+  fireEvent.change(input, { target: { value: list } });
+  fireEvent.click(screen.getByText("在此试算人口覆盖"));
+  await screen.findByText(/新增 0 人 · 重叠 [1-9]/);
+  expect(screen.getByText("选址试算 · Garage B")).toBeTruthy();
+  expect(screen.getByDisplayValue(list)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("退出试算"));
+  expect(screen.getByText("本页网点 · 瑞士人口覆盖估算")).toBeTruthy();
+  fireEvent.click(screen.getByText("Local"));
+  expect(screen.queryByText("在此试算人口覆盖")).toBeNull();
+  fireEvent.click(screen.getByText("充电站"));
+  fireEvent.click(await screen.findByText("Test charger"));
+  expect(screen.queryByText("在此试算人口覆盖")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("estimates reach for valid hand-entered pins only, separately from registrations and shops", async () => {

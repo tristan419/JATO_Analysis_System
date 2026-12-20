@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
-import type { Point } from "./swissBusinesses";
+import type { Business, Point } from "./swissBusinesses";
 
 // Eurostat GISCO Census 2021 V3, CENSUS_GRID_N_CH_2021.csv (CC BY 4.0).
 // STAT=T only. SW northing (km) → alternating SW easting (km), residents.
@@ -30,8 +30,13 @@ export function gridPoint({ lat, lon }: Point): { x: number; y: number } {
   };
 }
 
-export function populationReach(grid: Grid, dealers: Point[], km: number): { reached: number; total: number } {
+export function populationReach(grid: Grid, dealers: Point[], km: number, trial?: Point | null): {
+  reached: number; total: number; extra: number; overlap: number;
+} {
   const pins = dealers.map(gridPoint);
+  const site = trial && gridPoint(trial);
+  let extra = 0;
+  let overlap = 0;
   let reached = 0;
   let total = 0;
   for (const [north, row] of Object.entries(grid)) {
@@ -41,13 +46,18 @@ export function populationReach(grid: Grid, dealers: Point[], km: number): { rea
       const x = row[i] + 0.5;
       const people = row[i + 1];
       total += people;
-      if (nearby.some(pin => (pin.x - x) ** 2 + (pin.y - y) ** 2 <= km ** 2)) reached += people;
+      const covered = nearby.some(pin => (pin.x - x) ** 2 + (pin.y - y) ** 2 <= km ** 2);
+      if (covered) reached += people;
+      if (site && (site.x - x) ** 2 + (site.y - y) ** 2 <= km ** 2) {
+        if (covered) overlap += people;
+        else extra += people;
+      }
     }
   }
-  return { reached, total };
+  return { reached, total, extra, overlap };
 }
 
-export function SwissPopulation({ dealers }: { dealers: Point[] }): ReactElement {
+export function SwissPopulation({ dealers, trial }: { dealers: Point[]; trial: Business | null }): ReactElement {
   const [km, setKm] = useState(20);
   const [grid, setGrid] = useState<Grid | null>(null);
   const [failed, setFailed] = useState(false);
@@ -56,19 +66,24 @@ export function SwissPopulation({ dealers }: { dealers: Point[] }): ReactElement
       .then(data => setGrid(data.default))
       .catch(() => setFailed(true));
   }, []);
-  const reach = useMemo(() => grid && populationReach(grid, dealers, km), [grid, dealers, km]);
+  const reach = useMemo(() => grid && populationReach(grid, dealers, km, trial), [grid, dealers, km, trial]);
+  const combined = reach ? reach.reached + reach.extra : 0;
   return <section className="swiss-detail swiss-reach" aria-label="门店人口覆盖">
-    <strong>本页网点 · 瑞士人口覆盖估算</strong>
+    <strong>{trial ? "选址试算 · " + trial.name : "本页网点 · 瑞士人口覆盖估算"}</strong>
     <div role="group" aria-label="直线半径">
       {[10, 20, 30].map(r => <button key={r} type="button" aria-pressed={km === r}
         onClick={() => setKm(r)}>{r} km</button>)}
     </div>
     <p aria-live="polite">{reach && reach.total > 0
-      ? <strong>{reach.reached.toLocaleString("en-US")} 人 · {(100 * reach.reached / reach.total).toFixed(2)}%</strong>
+      ? <>
+        {trial && <>{dealers.length ? "合并后 " : "仅此地点 "}</>}
+        <strong>{combined.toLocaleString("en-US")} 人 · {(100 * combined / reach.total).toFixed(2)}%</strong>
+        {trial && dealers.length > 0 && <><br />新增 {reach.extra.toLocaleString("en-US")} 人 · 重叠 {reach.overlap.toLocaleString("en-US")} 人</>}
+      </>
       : failed || reach ? "人口网格暂不可用，请刷新重试。" : "加载瑞士人口网格…"}</p>
     <details className="swiss-tools">
       <summary>2021 年 · 直线半径，重叠不重复计入</summary>
-      <p>仅统计手动标点。以瑞士 1 km 网格中心估算，除以全国网格人口 {reach?.total.toLocaleString("en-US") ?? "—"}。
+      <p>{trial ? "该地点仅供试算，不加入门店名单。" : "仅统计手动标点。"}以瑞士 1 km 网格中心估算，除以全国网格人口 {reach?.total.toLocaleString("en-US") ?? "—"}。
         不代表车程、客流或当前人口。</p>
       <a href="https://ec.europa.eu/eurostat/web/gisco/geodata/population-distribution" target="_blank" rel="noopener noreferrer">© Eurostat · GISCO Census 2021 V3 · 瑞士提取</a>
       {" · "}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>

@@ -7,7 +7,6 @@ import { LoadingSurface } from "../components/LoadingSurface";
 import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
-import { SwissPopulation } from "./SwissPopulation";
 import "./SwissRegionsPage.css";
 
 const SwissBusinessMap = lazy(() => import("./SwissBusinessMap"));
@@ -193,8 +192,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     </header>
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
       <SwissBusinessMap dealers={dealers} layer={registrations ? { counts, selected, select: setSelected } : null}
-        coverage={invalid || unmatched ? <p role="status">请修正无效或无法匹配瑞士州界的坐标，再估算人口覆盖。</p>
-          : dealers.length ? <SwissPopulation dealers={dealers} /> : null}
+        validPins={!invalid && !unmatched}
         cantonLink={({ lon, lat }) => {
           const code = cantonAt([lon, lat]);
           return code ? <button type="button" onClick={() => {

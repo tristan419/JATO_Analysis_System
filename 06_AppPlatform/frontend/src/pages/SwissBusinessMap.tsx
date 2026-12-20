@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Map as StreetMap, NavigationControl, Marker, Popup, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
+import { SwissPopulation } from "./SwissPopulation";
 import { develier, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
 
 function BusinessCard({ place, children }: { place: Business; children: ReactElement | null }): ReactElement {
@@ -55,9 +56,9 @@ function groupShops(shops: Business[]): ShopGroup[] {
   ];
 }
 
-export default function SwissBusinessMap({ dealers, layer, cantonLink, children, coverage }: {
+export default function SwissBusinessMap({ dealers, layer, cantonLink, children, validPins }: {
   dealers: Business[]; layer: CantonLayer | null; children: ReactElement;
-  coverage: ReactElement | null;
+  validPins: boolean;
   cantonLink: (point: Point) => ReactElement | null;
 }): ReactElement {
   const showCantons = layer !== null;
@@ -71,6 +72,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [shops, setShops] = useState<Business[] | null>(null);
   const [shopFilter, setShopFilter] = useState("");
   const [selected, setSelected] = useState<Business | null>(develier);
+  const [trial, setTrial] = useState(false);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
@@ -80,6 +82,9 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const nearbyPlaces = filtered?.places ?? (local ? [develier, ...(shops ?? [])] : shops ?? []);
   const places = [...dealers, ...nearbyPlaces];
   const active = places.find(p => p.source === selected?.source && p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
+  const cantonAction = !layer && active ? cantonLink(active) : null;
+  const candidate = validPins && cantonAction && active?.source && !active.charging ? active : null;
+  const trialSite = trial ? candidate : null;
 
   useEffect(() => {
     if (!canvas.current) return;
@@ -144,6 +149,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   }, [ready, layer]);
 
   function choose(place: Business): void {
+    setTrial(false);
     setSelected(place);
     map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 15.5) });
   }
@@ -192,6 +198,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       if (search.current !== controller) return;
       if (!point) { setMessage("没有找到该地点，请尝试城市、邮编或完整地址。"); return; }
       setCharging(stations);
+      setTrial(false);
       setOrigin(point);
       setShopFilter("");
       setShops(null);
@@ -225,7 +232,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       {mapError && <p role="alert">在线底图加载受限，仍可使用列表。</p>}
     </div>
     <aside className={layer ? "swiss-list" : "swiss-places"}>
-      {coverage}
+      {!validPins ? <p role="status">请修正无效或无法匹配瑞士州界的坐标，再估算人口覆盖。</p>
+        : dealers.length || trialSite ? <SwissPopulation dealers={dealers} trial={trialSite} /> : null}
       {layer ? children : <>
         <form className="swiss-search" onSubmit={event => {
           event.preventDefault();
@@ -240,7 +248,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           <button aria-pressed={charging} onClick={() => void find(origin, true)}>充电站</button>
         </div>
         {groups.length > 0 && <div className="swiss-controls">
-          <select aria-label="商家类型与销售品牌" value={shopFilter} onChange={e => setShopFilter(e.target.value)}>
+          <select aria-label="商家类型与销售品牌" value={shopFilter} onChange={e => {
+            setTrial(false);
+            setShopFilter(e.target.value);
+          }}>
             <option value="">全部汽车商家</option>
             {groups.slice(0, 2).map(group => <option key={group.key} value={group.key}>{group.label} ({group.places.length})</option>)}
             <optgroup label="汽车销售 · 按品牌">
@@ -249,7 +260,14 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           </select>
           {filtered && <span className="swiss-legend">按 OSM 标注筛选，多品牌店可重复出现在各品牌中。非授权店名录。</span>}
         </div>}
-        {active && <BusinessCard key={active.source ?? "local"} place={active}>{cantonLink(active)}</BusinessCard>}
+        {active && <BusinessCard key={active.source ?? "local"} place={active}>
+          <>
+            {cantonAction}
+            {candidate && <button type="button" aria-pressed={trial} onClick={() => setTrial(!trial)}>
+              {trial ? "退出试算" : "在此试算人口覆盖"}
+            </button>}
+          </>
+        </BusinessCard>}
         {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
         {message && <span role="status">{message}</span>}
         <div className="swiss-hits">
