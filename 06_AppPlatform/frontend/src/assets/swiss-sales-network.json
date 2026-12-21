@@ -1,8 +1,8 @@
 {
   "source": "https://ojeur-network-intelligence.tristanlyk.chatgpt.site",
   "asOf": "2026-12-05",
-  "populationSource": "Eurostat GISCO Census 2021 V3 · CH 1 km grid · SwissPopulation.populationReach · 20 km union",
-  "population": 8738823,
+  "populationSource": "© Swiss FSO · STATPOP 2025 · 2026-09-17 · 1 km LV95 · 20 km union · https://statistik.admin.ch/en/asset/36856441",
+  "population": 9127125,
   "basis": "网点清单 · 销售=是，按品牌和地址去重。缺州的销售点按坐标与瑞士州界唯一匹配。仅为历史快照。",
   "sharedAddressBasis": "以销售网点的完整地址去重，忽略大小写、空格、逗号、句点和连字符；同址不代表同一经销商、展厅或销售团队。",
   "addresses": [
@@ -209,10 +209,10 @@
     {"address":"Wässeristrasse 10, 8340 Hinwil","canton":"ZH","listings":[{"make":"CUPRA","name":"Faust Auto AG","lat":47.3043255,"lon":8.8268269}]}
   ],
   "brands": [
-    {"make":"TESLA","name":"Tesla","residents20km":5310646,"url":"https://www.tesla.com/findus/list/stores/Switzerland"},
-    {"make":"SKODA","name":"Škoda","residents20km":8596540,"url":"https://www.skoda.ch/apps/retailers"},
-    {"make":"VOLKSWAGEN","name":"Volkswagen","residents20km":8601637,"url":"https://www.amag-import.ch/de/marken-und-occasionen/partner/partnersuche.html"},
-    {"make":"AUDI","name":"Audi","residents20km":8346582,"url":"https://www.amag-import.ch/de/marken-und-occasionen/partner/partnersuche.html"},
-    {"make":"CUPRA","name":"CUPRA","residents20km":8266204,"url":"https://www.amag-import.ch/de/marken-und-occasionen/partner/partnersuche.html"}
+    {"make":"TESLA","name":"Tesla","residents20km":5533483,"url":"https://www.tesla.com/findus/list/stores/Switzerland"},
+    {"make":"SKODA","name":"Škoda","residents20km":8980800,"url":"https://www.skoda.ch/apps/retailers"},
+    {"make":"VOLKSWAGEN","name":"Volkswagen","residents20km":8987315,"url":"https://www.amag-import.ch/de/marken-und-occasionen/partner/partnersuche.html"},
+    {"make":"AUDI","name":"Audi","residents20km":8728256,"url":"https://www.amag-import.ch/de/marken-und-occasionen/partner/partnersuche.html"},
+    {"make":"CUPRA","name":"CUPRA","residents20km":8632028,"url":"https://www.amag-import.ch/de/marken-und-occasionen/partner/partnersuche.html"}
   ]
 }

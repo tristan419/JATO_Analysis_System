@@ -110,7 +110,7 @@ function NetworkSnapshot({ canton }: { canton: string | null }): ReactElement {
     <summary>竞品销售网点 · 全国快照 {network.asOf}</summary>
     <SharedAddresses points={rows.reduce((sum, row) => sum + row.total, 0)} shared={sharedSites(network.brands.map(b => b.make))} />
     {rows.map(row => <span key={row.name}>{row.name} · 全国 {row.total} 店 · 人口覆盖 {row.covered.toFixed(1)}%{canton && ` · ${names[canton]} ${row.local} 店`}</span>)}
-    <small title={network.populationSource}>全国 20 km 直线去重人口估算，非车程；无月报时不推算单店销量。</small>
+    <small title={network.populationSource}>瑞士联邦统计局 STATPOP 2025 · 全国 20 km 直线去重人口估算，非车程；无月报时不推算单店销量。</small>
     <a href={network.source} target="_blank" rel="noreferrer" title={network.basis}>查看快照来源 ↗</a>
   </details>;
 }
@@ -214,7 +214,7 @@ function BrandComparison({ filters, available, period, vehicle, select, region }
       </div>)}
     {omitted.length > 0 && <small>网点未核实、数据不足或无上牌，未排名：{omitted.join("、")}</small>}
     <small>匹配度为各州品牌上牌占比与门店占比取小后相加。覆盖指有销售店州的上牌占比。单点为上牌量除以快照店数，非门店实销。组内仅含参与排名的品牌。点击州查看该品牌当月上牌。</small>
-    {!excludeAI && <small title={network.populationSource}>人口按 Eurostat GISCO 2021 年瑞士 1 km 网格、20 km 直线范围去重估算，非车程覆盖。</small>}
+    {!excludeAI && <small title={network.populationSource}>人口按瑞士联邦统计局 STATPOP 2025 常住人口校准，1 km 网格、20 km 直线范围去重估算，非车程覆盖。</small>}
     <a href={network.source} target="_blank" rel="noreferrer" title={network.basis}>销售网点快照 · {network.asOf} ↗</a>
   </details></>;
 }
