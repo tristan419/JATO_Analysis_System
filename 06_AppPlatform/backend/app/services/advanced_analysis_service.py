@@ -463,7 +463,7 @@ def list_profile_filter_options(
     key = _cache_key("profile_options", country=country, cache_scope=cache_scope)
 
     def _compute():
-        fact = build_fact_sales_monthly(country=country)
+        fact = build_fact_sales_monthly(country=country, profile_only=True)
         options: dict[str, list[str]] = {}
         for dim in [*PROFILE_FILTER_DIMS, "model"]:
             if dim not in fact.columns:
@@ -492,6 +492,8 @@ def build_fact_sales_monthly(
     country: str | None = None,
     fuel_types: list[str] | None = None,
     segments: list[str] | None = None,
+    *,
+    profile_only: bool = False,
 ) -> pd.DataFrame:
     """Wide-to-long transformation using DuckDB for performance.
 
@@ -535,6 +537,8 @@ def build_fact_sales_monthly(
 
     if _duckdb is not None:
         # ── DuckDB fast path ──
+        if profile_only and not month_cols:
+            return pd.DataFrame()
         con = _duckdb.connect()
         try:
             # Build SELECT column list with aliases
@@ -562,12 +566,14 @@ def build_fact_sales_monthly(
             # UNPIVOT month columns
             unpivot_cols = ', '.join(f'"{c}"' for c in month_cols)
 
-            sql = f"""
+            raw_sql = f"""
                 WITH raw AS (
                     SELECT {', '.join(select_parts)}
                     FROM '{parquet_path}'
                     {where_sql}
                 )
+            """
+            sql = raw_sql + f"""
                 SELECT *,
                     CASE
                         WHEN "period_raw" LIKE '%Jan' THEN LEFT("period_raw", 4) || '-01'
@@ -590,6 +596,12 @@ def build_fact_sales_monthly(
                     INTO NAME period_raw VALUE sales
                 )
             """
+            if profile_only:
+                dimensions = ", ".join(
+                    name for name in rename_map.values() if name in PROFILE_FILTER_DIMS or name == "model"
+                )
+                # Match UNPIVOT: zero sales count, but a row with no observed months does not.
+                sql = raw_sql + f"SELECT DISTINCT {dimensions} FROM raw WHERE COALESCE({unpivot_cols}) IS NOT NULL"
             df = con.execute(sql).df()
             con.close()
         except Exception as _e:
@@ -601,7 +613,8 @@ def build_fact_sales_monthly(
             )
 
         # Normalize using vectorized map (much faster than .apply())
-        df["sales"] = pd.to_numeric(df["sales"], errors="coerce").fillna(0.0)
+        if not profile_only:
+            df["sales"] = pd.to_numeric(df["sales"], errors="coerce").fillna(0.0)
         if "drive_type" in df.columns:
             drive_map = _build_normalize_map(DRIVE_NORMALIZE_RULES)
             df["drive_type"] = df["drive_type"].str.strip().str.lower().map(drive_map).fillna("OTHER")
