@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "../api/client";
 import { OrderingBrandNotice } from "../components/RoleUpgradeModal";
 import { isAdminRole } from "../utils/pageNavigation";
 import { CommandSelect, type CommandSelectOption } from "../components/CommandSelect";
 import { LoadingActionButton } from "../components/LoadingActionButton";
-import { LoadingSurface } from "../components/LoadingSurface";
+import { GridLoadingRows, LoadingSurface } from "../components/LoadingSurface";
 import { TaskFilm } from "../components/TaskFilm";
 import {
   VehicleImportDigestPanel,
@@ -32,7 +32,7 @@ import type {
   VehicleStatusFlowStep,
   VehicleImportPreview,
 } from "../types/orderGeniusVehicle";
-import { VehicleAllocationGrid, type VehicleGridView, type VehicleColumnKey } from "../components/VehicleAllocationPivotGrid";
+import type { VehicleGridView, VehicleColumnKey } from "../components/VehicleAllocationPivotGrid";
 import { VehicleAllocationEditor } from "../components/VehicleAllocationEditor";
 import { VehicleAnalysisPivot, type VehiclePivotConfig } from "../components/VehicleAnalysisPivot";
 import { VEHICLE_COLUMNS, COLUMN_GROUPS, TRANSFER_LABEL, matchesVehicleText, parseVehicleSearch } from "../components/vehicleAllocationFields";
@@ -45,6 +45,9 @@ import type { VehicleCustomColumn } from "../types/orderGeniusVehicle";
 import { formatCountryCodeTooltip } from "../utils/jatoCountries";
 import { compareProductModels } from "../utils/orderGeniusProductSort";
 import { parseOrderGeniusColourSwatch } from "../utils/orderGeniusColourSwatch";
+
+const VehicleAllocationGrid = lazy(() => import("../components/VehicleAllocationPivotGrid")
+  .then(module => ({ default: module.VehicleAllocationGrid })));
 
 const ALLOCATION_STATUSES: AllocationStatus[] = [
   "unallocated",
@@ -1324,6 +1327,9 @@ export function OrderGeniusVehicleAllocationPage() {
             <table className="data-table"><thead><tr><th>PI</th><th>Country</th><th>Car Code</th><th>VIN</th><th>Material</th><th>FOB EUR</th></tr></thead><tbody>{inspection.map((v) => <tr key={v.carCode}><td>{v.piCode}</td><td>{v.countryCode}</td><td>{v.carCode}</td><td>{v.vin || "—"}</td><td>{v.materialCode}</td><td>{v.fobEur ?? "Missing / 缺失"}</td></tr>)}</tbody></table>
           </section> : null}
           <div style={{ display: analysisView === "details" ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0, minWidth: 0 }}>
+          <Suspense fallback={<div className="va-grid" style={{ position: "relative" }}>
+            <GridLoadingRows label="Loading PI / 正在读取 PI…" />
+          </div>}>
           <VehicleAllocationGrid
             loading={piLoading}
             key={`${selectedPi?.header.piCode ?? ""}:${selectedLineCode ?? ""}:${filters.country ?? ""}`}
@@ -1347,6 +1353,7 @@ export function OrderGeniusVehicleAllocationPage() {
               return status === "available" ? <button type="button" disabled={cocBusy} onClick={() => void downloadCocs([vehicle.carCode])}>PDF ↓</button> : status === "missing" ? "Missing / 缺 PDF" : status === "awaiting_vin" ? "Awaiting VIN / 待录" : "Search library / 查库";
             }}
           />
+          </Suspense>
           </div>
         </main>
       </div>

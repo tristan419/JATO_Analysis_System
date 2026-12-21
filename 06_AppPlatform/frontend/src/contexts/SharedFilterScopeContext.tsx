@@ -275,6 +275,7 @@ export async function loadInitialFilterMetadata(
       const snapshotAbort = createSnapshotAbortController(signal);
       const snapshot = await dashboardApi.filterMetadataSnapshot({
         signal: snapshotAbort.controller.signal,
+        priority: "high",
       }).finally(snapshotAbort.cleanup);
       if (signal?.aborted) {
         throw new DOMException("Aborted", "AbortError");
@@ -443,7 +444,10 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
       }
 
       if (missedPayloads.length > 0) {
-        const response = await dashboardApi.filterOptionsBatch(missedPayloads, { signal });
+        const response = await dashboardApi.filterOptionsBatch(missedPayloads, {
+          signal,
+          priority: signal && signal === deferredOptionsAbortRef.current?.signal ? "low" : "auto",
+        });
         response.items.forEach((item, index) => {
           const payload = missedPayloads[index];
           if (!payload) return;
@@ -483,7 +487,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
         filters: buildFilterPayload(),
         prefer_precomputed: true,
         top_n: 120,
-      }, { signal });
+      }, { signal, priority: "high" });
       if (signal?.aborted) return;
       setOverview(overviewResponse);
       setYearSeries(overviewResponse.yearSeries ?? []);

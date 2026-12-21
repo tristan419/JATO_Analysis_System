@@ -6,13 +6,22 @@ export const loadLogin = () => import("./pages/LoginPage").then(m => ({ default:
 export const loadDashboard = () => import("./pages/DashboardPage").then(m => ({ default: m.DashboardPage }));
 export const loadSpec = () => import("./pages/SpecificationPage").then(m => ({ default: m.SpecificationPage }));
 const loadAdvancedAnalysisPage = () => import("./pages/AdvancedAnalysisPage").then(m => ({ default: m.AdvancedAnalysisPage }));
-const loadOrderGeniusPage = () => import("./pages/OrderGeniusPage").then(m => ({ default: m.OrderGeniusPage }));
+const loadOrderGeniusPage = () => {
+  const page = import("./pages/OrderGeniusPage");
+  // The page can resolve the country scope while the grid runtime is in flight.
+  void import("./components/OrderGeniusGrid").catch(() => undefined);
+  return page.then(m => ({ default: m.OrderGeniusPage }));
+};
 const loadDataManagementPage = () => import("./pages/DataManagementPage").then(m => ({ default: m.DataManagementPage }));
 
 // The router and menu share these imports. No page component is mounted on hover.
 export const pageImports: Record<string, LoadPage> = {
   "market/overview": () => import("./pages/MarketOverviewPage").then(m => ({ default: m.MarketOverviewPage })),
-  "market/swiss-regions": () => import("./pages/SwissRegionsPage"),
+  "market/swiss-regions": () => {
+    const page = import("./pages/SwissRegionsPage");
+    void import("./pages/SwissBusinessMap").catch(() => undefined);
+    return page;
+  },
   "market/segments": () => import("./pages/MarketSegmentsPage").then(m => ({ default: m.MarketSegmentsPage })),
   "market/ranking/brand": () => import("./pages/MarketBrandRankingPage").then(m => ({ default: m.MarketBrandRankingPage })),
   "market/ranking/model": () => import("./pages/MarketModelRankingPage").then(m => ({ default: m.MarketModelRankingPage })),
@@ -27,7 +36,11 @@ export const pageImports: Record<string, LoadPage> = {
   "product/order-genius": loadOrderGeniusPage,
   "product/order-genius/material-assets": () => import("./pages/MaterialAssetsPage").then(m => ({ default: m.MaterialAssetsPage })),
   "product/order-genius/cbu": () => import("./pages/OrderGeniusCbuPage").then(m => ({ default: m.OrderGeniusCbuPage })),
-  "product/order-genius/vehicle-allocation": () => import("./pages/OrderGeniusVehicleAllocationPage").then(m => ({ default: m.OrderGeniusVehicleAllocationPage })),
+  "product/order-genius/vehicle-allocation": () => {
+    const page = import("./pages/OrderGeniusVehicleAllocationPage");
+    void import("./components/VehicleAllocationPivotGrid").catch(() => undefined);
+    return page.then(m => ({ default: m.OrderGeniusVehicleAllocationPage }));
+  },
   "product/lease-comparison": () => import("./pages/LeaseComparisonPage").then(m => ({ default: m.LeaseComparisonPage })),
   "product/pricing": () => import("./pages/PositioningPricingPage").then(m => ({ default: m.PositioningPricingPage })),
   "product/compare": () => import("./pages/VersionComparisonPage").then(m => ({ default: m.VersionComparisonPage })),

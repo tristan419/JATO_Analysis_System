@@ -192,6 +192,21 @@ describe("Candidate auth bootstrap", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Sign in" }).disabled).toBe(false);
   });
 
+  it("opens the same-origin Viewer destination without reloading the document", async () => {
+    useOrigin("www.ojeur.cloud", "", "", "/login");
+    render(<MemoryRouter initialEntries={["/login?redirect=/market/overview"]}>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/market/overview" element={<div>Public overview</div>} />
+        </Routes>
+      </AuthProvider>
+    </MemoryRouter>);
+    fireEvent.click(screen.getByRole("link", { name: "Continue as Viewer" }));
+    expect(await screen.findByText("Public overview")).toBeTruthy();
+    expect(fetchAuthEndpoint).not.toHaveBeenCalled();
+  });
+
   it("keeps Google login visible on the Active origin", () => {
     useOrigin("www.ojeur.cloud", "");
 

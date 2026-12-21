@@ -161,6 +161,17 @@ describe("quantity save → PI readiness", () => {
     expect(vi.mocked(api.getOrderGeniusMatrixBatch).mock.calls[0][0].countries).toEqual(["CH"]);
   });
 
+  it("keeps countries on an identical profile refresh and reloads a changed scope", async () => {
+    const page = render(<OrderGeniusPage />);
+    await waitFor(() => expect(api.getOrderGeniusMatrixBatch).toHaveBeenCalledTimes(1));
+    authState.user.secondaryCountries = [];
+    page.rerender(<MemoryRouter><OrderGeniusPage /></MemoryRouter>);
+    expect(api.getOrderGeniusCountries).toHaveBeenCalledTimes(1);
+    authState.user.secondaryCountries = ["SE"];
+    page.rerender(<MemoryRouter><OrderGeniusPage /></MemoryRouter>);
+    await waitFor(() => expect(api.getOrderGeniusCountries).toHaveBeenCalledTimes(2));
+  });
+
   it("requests PI batches while the allocation plan is pending, but keeps creation unavailable", async () => {
     const allocation = deferred<VehicleAllocationPlan>();
     vi.mocked(api.getVehicleAllocationOrderMatrixPlan).mockReturnValue(allocation.promise);
