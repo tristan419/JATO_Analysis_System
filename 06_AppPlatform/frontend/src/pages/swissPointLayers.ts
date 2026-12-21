@@ -51,6 +51,13 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
       "fill-color": ["step", ["get", "count"], "#8bc6ee", 2, "#3c98dc", 5, "#1664b5", 10, "#123e88"],
       "fill-opacity": 0.64, "fill-outline-color": "#104688",
     } });
+    view.addLayer({ id: "site-grid-labels", type: "symbol", source,
+      layout: {
+        visibility: "none", "text-field": ["to-string", ["get", "count"]],
+        "text-font": ["Noto Sans Bold"], "text-size": 16,
+      },
+      paint: { "text-color": "#102c48", "text-halo-color": "#fff", "text-halo-width": 2 },
+    });
   } else {
     const radius: ExpressionSpecification = ["step", ["coalesce", ["get", "point_count"], 1], 6, 2, 15, 10, 18, 50, 21, 100, 24];
     if (mode === "cluster") {
@@ -113,6 +120,7 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
     popup?.remove();
     view.off("click", target, click);
     if (!view.getSource(source)) return;
+    if (mode === "grid") view.removeLayer("site-grid-labels");
     if (mode === "cluster") {
       view.removeLayer("site-labels");
       view.removeLayer("site-rings");

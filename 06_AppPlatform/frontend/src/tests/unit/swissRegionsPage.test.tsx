@@ -53,6 +53,14 @@ it("opens the verified national network, deduplicates addresses and links canton
   }
   fireEvent.click(screen.getByText("重置视图"));
   expect(screen.getByText("201 个点")).toBeTruthy();
+  fireEvent.click(screen.getByText("网格"));
+  const labels = screen.getByLabelText<HTMLInputElement>("显示数字");
+  expect(labels.checked).toBe(false);
+  fireEvent.click(labels);
+  fireEvent.click(screen.getByText("聚合"));
+  expect(screen.queryByLabelText("显示数字")).toBeNull();
+  fireEvent.click(screen.getByText("网格"));
+  expect(screen.getByLabelText<HTMLInputElement>("显示数字").checked).toBe(true);
   expect(fetch).not.toHaveBeenCalled();
 });
 

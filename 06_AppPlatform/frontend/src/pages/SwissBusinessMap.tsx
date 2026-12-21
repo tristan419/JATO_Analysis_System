@@ -189,6 +189,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [term, setTerm] = useState("");
   const [networkMode, setNetworkMode] = useState<PointMode>("cluster");
   const [gridMetres, setGridMetres] = useState(20000);
+  const [gridNumbers, setGridNumbers] = useState(false);
   const [focus, setFocus] = useState<Business>();
   const display = network ? networkMode : mode;
   const gridSize = network ? gridMetres : metres;
@@ -356,6 +357,13 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     const remove = drawSiteLayer(view, display, sites, gridSize, nationwide ? locateSales : choose);
     return () => { if (map.current === view) remove(); };
   }, [ready, showCantons, sites, display, gridSize, nationwide, picking]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (ready && display === "grid" && view?.getLayer("site-grid-labels")) {
+      view.setLayoutProperty("site-grid-labels", "visibility", gridNumbers ? "visible" : "none");
+    }
+  }, [ready, display, sites, gridSize, nationwide, picking, showCantons, gridNumbers]);
 
   function placeButton(place: Business, index: number, distanceLabel?: string): ReactElement {
     return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
@@ -544,7 +552,9 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
         </div>
         {sites.length === 0 && !busy ? <small>无可显示点位</small>
           : display === "heat" ? <small>点位密度　低 <i /> 高</small>
-          : display === "grid" ? <small className="swiss-grid-key">每格点数 <span>1</span><span>2–4</span><span>5–9</span><span>10+</span> · 点击查看</small>
+          : display === "grid" ? <small className="swiss-grid-key">每格点数 <span>1</span><span>2–4</span><span>5–9</span><span>10+</span>
+            <label><input type="checkbox" checked={gridNumbers} onChange={e => setGridNumbers(e.target.checked)} />显示数字</label>
+          </small>
           : display === "cluster" ? <small>数字为点位数 · 点击聚合点放大</small> : null}
       </div>}
       {layer?.selected && ready && <button className="swiss-nearby" type="button" aria-pressed={picking}

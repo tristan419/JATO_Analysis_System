@@ -85,6 +85,8 @@
 .swiss-grid-key span:nth-child(2)::before { background: #3c98dc; }
 .swiss-grid-key span:nth-child(3)::before { background: #1664b5; }
 .swiss-grid-key span:nth-child(4)::before { background: #123e88; }
+.swiss-grid-key label { margin-left: auto; display: flex; align-items: center; gap: 3px; cursor: pointer; color: #164d8e; }
+.swiss-grid-key input { margin: 0; accent-color: #155cb6; }
 .swiss-modes i { width: 100px; height: 7px; border-radius: 6px; background: linear-gradient(90deg,#2477d4,#00b598,#ffe275,#ff913a,#cc2840); }
 .swiss-cell-hits { display: grid; max-height: 220px; overflow-y: auto; margin: 8px 10px 0 0; }
 .swiss-cell-hits button { text-align: left; padding: 7px; color: #114b99; background: white; border: 0; cursor: pointer; }
