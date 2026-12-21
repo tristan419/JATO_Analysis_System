@@ -1,8 +1,10 @@
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
 from app import main
-from app.api.routes import analysis
+from app.api.routes import advanced_analysis, analysis, market_scan
 from app.services.query_service import DashboardOverviewQueryResult
 
 
@@ -27,6 +29,34 @@ def test_page_response_negotiation(monkeypatch, encoding):
         assert int(response.headers["content-length"]) < len(response.content) // 5
     else:
         assert "content-encoding" not in response.headers
+
+
+@pytest.mark.parametrize("method,path", [
+    ("GET", "/market-scan/swiss-regions"),
+    ("POST", "/market-scan/swiss-regions/query"),
+    ("POST", "/market-scan/hero-product-deck"),
+    ("POST", "/advanced-analysis/transfer-mart"),
+    ("POST", "/advanced-analysis/competitor-set"),
+])
+def test_analysis_reads_preserve_payload_and_cache_policy(monkeypatch, method, path):
+    monkeypatch.setattr(main, "AUTH_REQUIRED", False)
+    monkeypatch.setitem(main.app.dependency_overrides, market_scan.get_db_session, lambda: None)
+    monkeypatch.setitem(main.app.dependency_overrides, market_scan.get_authenticated_user,
+                        lambda: SimpleNamespace(name="test", role="viewer"))
+    monkeypatch.setattr(market_scan, "validate_country_access", lambda *_: None)
+    payload = {"rows": ["Zürich · 瑞士"] * 1000}
+    monkeypatch.setattr(market_scan, "read_swiss_regions", lambda *args, **kwargs: payload)
+    monkeypatch.setattr(market_scan, "query_hero_product_deck", lambda **kwargs: payload)
+    monkeypatch.setattr(advanced_analysis, "compute_transfer_mart", lambda **kwargs: payload)
+    monkeypatch.setattr(advanced_analysis, "compute_competitor_set", lambda **kwargs: payload)
+    client = TestClient(main.app)
+    for encoding in ("gzip", "gzip;q=0"):
+        response = client.request(method, "/v1" + path, headers={"Accept-Encoding": encoding},
+                                  json={} if method == "POST" else None)
+        assert response.status_code == 200
+        assert response.json() == payload
+        assert response.headers["cache-control"] == ("private, no-store" if "swiss-regions" in path else "no-store")
+        assert response.headers.get("content-encoding") == ("gzip" if encoding == "gzip" else None)
 
 
 def test_small_and_unrelated_responses_stay_uncompressed(monkeypatch):

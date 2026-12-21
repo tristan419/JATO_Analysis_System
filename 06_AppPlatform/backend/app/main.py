@@ -67,16 +67,23 @@ async def lifespan(_app: FastAPI):
 
 class PageDataGZip(GZipMiddleware):
     # Only bulk JSON reads. Leave authentication, exports and MCP streams alone.
-    paths = frozenset({
+    post_paths = frozenset({
         f"{API_PREFIX}/analysis/overview",
         f"{API_PREFIX}/market-scan/deck",
+        f"{API_PREFIX}/market-scan/hero-product-deck",
+        f"{API_PREFIX}/market-scan/swiss-regions/query",
+        f"{API_PREFIX}/advanced-analysis/transfer-mart",
+        f"{API_PREFIX}/advanced-analysis/competitor-set",
         f"{API_PREFIX}/market-scan/positioning-pricing-deck",
         f"{API_PREFIX}/market-scan/version-comparison-deck",
         f"{API_PREFIX}/order-genius/matrix/batch",
     })
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in self.paths:
+        if scope["type"] == "http" and (
+            (scope["method"] == "POST" and scope["path"] in self.post_paths)
+            or (scope["method"] == "GET" and scope["path"] == f"{API_PREFIX}/market-scan/swiss-regions")
+        ):
             # Starlette checks for a substring, which also matches gzip;q=0.
             encodings = Headers(scope=scope).get("accept-encoding", "")
             if any(token.strip() == "gzip" for token in encodings.split(",")):
