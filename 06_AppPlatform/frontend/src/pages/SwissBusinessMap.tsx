@@ -1,8 +1,33 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
-import { Map as StreetMap, NavigationControl, Marker, Popup, type MapLayerMouseEvent } from "maplibre-gl";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
-import { develier, locate, nearby, nearbyStreet, type Business, type Point } from "./swissBusinesses";
+import { SwissPopulation } from "./SwissPopulation";
+import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type NearbyResult, type Point } from "./swissBusinesses";
+
+const accessLabels = { yes: "标注公开", customers: "仅限顾客", unknown: "待核实" };
+function stationAccess({ access, accessConditional }: Business): keyof typeof accessLabels {
+  return !accessConditional && (access === "yes" || access === "customers") ? access : "unknown";
+}
+
+function ChargingSummary({ stations, choose }: { stations: Business[]; choose: (place: Business) => void }): ReactElement {
+  const counts = { yes: 0, customers: 0, unknown: 0 };
+  for (const station of stations) counts[stationAccess(station)]++;
+  const open = stations.filter(place => stationAccess(place) === "yes"); // nearby() sorts by distance.
+  const highPower = open.filter(place => place.maxSocketKw != null && place.maxSocketKw >= 150);
+  const unknown = open.filter(place => place.maxSocketKw == null).length;
+  const nearest = open[0], nearestHigh = highPower[0];
+  return <div className="swiss-controls">
+    <span className="swiss-legend">本次记录：标注公开 {counts.yes} · 仅限顾客 {counts.customers} · 待核实 {counts.unknown}</span>
+    {open.length > 0 && <span className="swiss-legend">公开站中：单接口 ≥150 kW {highPower.length} 条 · 功率未知 {unknown} 条</span>}
+    {nearest?.distanceM != null && <button className="btn" type="button" onClick={() => choose(nearest)}>
+      定位最近公开站{nearest === nearestHigh && "（≥150 kW）"} · 直线约 {Math.round(nearest.distanceM)} 米
+    </button>}
+    {nearestHigh?.distanceM != null && nearestHigh !== nearest && <button className="btn" type="button" onClick={() => choose(nearestHigh)}>
+      定位最近 ≥150 kW 公开站 · 直线约 {Math.round(nearestHigh.distanceM)} 米
+    </button>}
+  </div>;
+}
 
 function BusinessCard({ place, children }: { place: Business; children: ReactElement | null }): ReactElement {
   const [street, setStreet] = useState("");
@@ -13,11 +38,14 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
     return () => controller.abort();
   }, [place]);
   const coords = `${place.lat.toFixed(6)}, ${place.lon.toFixed(6)}`;
-  const search = encodeURIComponent(place.address ? `${place.name}, ${place.address}, Switzerland` : coords);
+  const search = encodeURIComponent(place.address && !place.charging ? `${place.name}, ${place.address}, Switzerland` : coords);
   return <section className="swiss-detail" aria-label="商家详情">
-    <small>{place.source ? "公开商家" : "本页添加的网点"}</small>
+    <small>{place.charging ? "充电站 · OpenStreetMap" : place.source ? "公开商家" : "本页添加的网点"}</small>
     <h2>{place.name}</h2>
     {place.brand && <p>公开标注品牌：{place.brand}</p>}
+    {place.charging && <p>使用条件：{accessLabels[stationAccess(place)]} · {place.access || "未标注，请现场确认"}
+      {place.accessConditional && " · " + place.accessConditional}</p>}
+    {place.charging && <p>单接口最高标注：{place.maxSocketKw == null ? "未知" : place.maxSocketKw + " kW"}</p>}
     <p>{place.address || "暂无公开地址 · " + coords}</p>
     {street && <p>附近街道：{street} <small>· swisstopo</small></p>}
     {place.phone && <a href={"tel:" + place.phone.replace(/[^0-9+]/g, "")}>{place.phone}</a>}
@@ -31,28 +59,125 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
   </section>;
 }
 
-type CantonLayer = { counts: Record<string, number>; selected: string; select: (code: string) => void };
+type CantonLayer = {
+  counts: Record<string, number>; selected: string; name: string;
+  select: (code: string) => void; showShops: () => void;
+};
+type MapPlace = Business & { canton?: string };
 
-export default function SwissBusinessMap({ dealers, layer, cantonLink, children }: {
-  dealers: Business[]; layer: CantonLayer | null; children: ReactElement;
+type ShopGroup = { key: string; label: string; places: Business[] };
+const unbranded = "未标注品牌";
+type SearchOrigin = Point & { name?: string };
+type ShopView = {
+  shop: Business; origin: SearchOrigin; result: NearbyResult; shopFilter: string; trial: boolean;
+  camera?: { center: [number, number]; zoom: number };
+};
+
+function gapDistance(metres: number): string {
+  return metres < 1000 ? Math.round(metres) + " 米" : (metres / 1000).toFixed(1) + " km";
+}
+
+type SalesGap = { place: Business; metres: number };
+function SalesCities({ places, gaps, choose }: {
+  places: Business[]; gaps: SalesGap[] | null; choose: (place: Business) => void;
+}): ReactElement {
+  const cities = new Map<string, { name: string; count: number; farthest?: SalesGap }>();
+  let missing = 0;
+  for (const { city } of places) {
+    if (!city) { missing++; continue; }
+    const key = city.toLowerCase();
+    const row = cities.get(key) ?? { name: city, count: 0 };
+    row.count++;
+    cities.set(key, row);
+  }
+  // Sales are already ordered by descending distance to the nearest local pin.
+  for (const gap of gaps ?? []) {
+    const row = cities.get(gap.place.city?.toLowerCase() ?? "");
+    if (row && !row.farthest) row.farthest = gap;
+  }
+  const rows = [...cities.values()].sort((a, b) => (b.farthest?.metres ?? 0) - (a.farthest?.metres ?? 0) || b.count - a.count);
+  return <details className="swiss-tools" aria-label="销售点城市分布">
+    <summary>销售样本 · {rows.length} 个城市 · {missing} 条未标注城市</summary>
+    <span>按本次 3 km 内的 OSM 地址分组，非全市覆盖率。{gaps && "点击定位距本页最近网点最远的销售点（直线）。"}</span>
+    {rows.map(({ name, count, farthest }) => farthest
+      ? <button type="button" key={name} onClick={() => choose(farthest.place)}>{name} · {count} 条 · 最远 {gapDistance(farthest.metres)}</button>
+      : <div key={name}>{name} · {count} 条</div>)}
+  </details>;
+}
+
+function groupShops(shops: Business[]): ShopGroup[] {
+  const sales = shops.filter(place => place.service === "汽车销售");
+  const brands = new Map<string, ShopGroup>();
+  for (const place of sales) {
+    const labels = place.brand?.split(/[;,]/).map(s => s.trim()).filter(Boolean) ?? [];
+    for (const label of labels.length ? labels : [unbranded]) {
+      const key = "brand:" + label.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+      const group: ShopGroup = brands.get(key) ?? { key, label, places: [] };
+      if (!group.places.includes(place)) group.places.push(place);
+      brands.set(key, group);
+    }
+  }
+  return [
+    { key: "sales", label: "汽车销售", places: sales },
+    { key: "repair", label: "汽车维修", places: shops.filter(place => place.service === "汽车维修") },
+    ...Array.from(brands.values()).sort((a, b) => b.places.length - a.places.length || a.label.localeCompare(b.label)),
+  ];
+}
+
+export default function SwissBusinessMap({ dealers, layer, cantonLink, children, validPins }: {
+  dealers: MapPlace[]; layer: CantonLayer | null; children: ReactElement;
+  validPins: boolean;
   cantonLink: (point: Point) => ReactElement | null;
 }): ReactElement {
   const showCantons = layer !== null;
   const [ready, setReady] = useState(false);
   const canvas = useRef<HTMLDivElement>(null);
   const map = useRef<StreetMap | null>(null);
+  const streetCamera = useRef<ShopView["camera"]>(undefined);
+  const [picking, setPicking] = useState(false);
+  const focusCode = picking && layer?.selected;
   const [mapError, setMapError] = useState(false);
   const [query, setQuery] = useState("");
-  const [origin, setOrigin] = useState<Point>(develier);
-  const [shops, setShops] = useState<Business[]>([]);
-  const [selected, setSelected] = useState<Business | null>(develier);
-  const [message, setMessage] = useState("");
+  const [origin, setOrigin] = useState<SearchOrigin>(develier);
+  const [charging, setCharging] = useState(false);
+  const [shopView, setShopView] = useState<ShopView | null>(null);
+  const [result, setResult] = useState<NearbyResult | null>(null);
+  const shops = result?.places;
+  const [shopFilter, setShopFilter] = useState("");
+  const [streetPlace, setSelected] = useState<Business | null>(develier);
+  const [cantonPin, setCantonPin] = useState<MapPlace | null>(null);
+  const selected = showCantons && cantonPin ? cantonPin : streetPlace;
+  const [trial, setTrial] = useState(false);
+  const [message, setMessage] = useState<string | { retry: string | SearchOrigin }>("");
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
-  const local = Math.hypot((origin.lat - develier.lat) * 111, (origin.lon - develier.lon) * 76) <= 3;
-  const nearbyPlaces = local ? [develier, ...shops] : shops;
-  const places = [...dealers, ...nearbyPlaces];
-  const active = places.find(p => p.source === selected?.source && p.name === selected?.name && p.lat === selected.lat && p.lon === selected.lon);
+  const local = !charging && distanceM(origin, develier.lat, develier.lon) <= nearbyRadiusM;
+  const groups = useMemo(() => !charging && shops?.length ? groupShops(shops) : [], [charging, shops]);
+  const filtered = groups.find(group => group.key === shopFilter);
+  const nearbyPlaces = filtered?.places ?? (local ? [develier, ...(shops ?? [])] : shops ?? []);
+  const salesByGap = !showCantons && validPins && dealers.length && filtered?.places.length && filtered.key !== "repair"
+    ? nearbyPlaces.map(place => {
+        let nearest = "", metres = Infinity;
+        for (const dealer of dealers) {
+          const distance = distanceM(place, dealer.lat, dealer.lon);
+          if (distance < metres) {
+            metres = distance;
+            nearest = dealer.name;
+          }
+        }
+        return { place, nearest, metres };
+      }).sort((a, b) => b.metres - a.metres)
+    : null;
+  const selectCanton = layer?.select;
+  const places: MapPlace[] = layer ? dealers : [...dealers, ...nearbyPlaces];
+  const active = places.find(p => p.source === selected?.source && p.name === selected?.name
+    && p.lat === selected.lat && p.lon === selected.lon
+    && (!layer || (p.canton ?? "") === layer.selected));
+  const cantonAction = !layer && active ? cantonLink(active) : null;
+  const publicShop = cantonAction && active?.source && !active.charging ? active : null;
+  const trialSite = trial && validPins ? publicShop : null;
+  const brand = !layer && !trialSite && filtered?.key.startsWith("brand:") && filtered.label !== unbranded
+    ? filtered : undefined;
 
   useEffect(() => {
     if (!canvas.current) return;
@@ -76,11 +201,53 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
 
   useEffect(() => {
     const view = map.current;
-    if (!view || !showCantons) return;
-    const street = { center: view.getCenter(), zoom: view.getZoom() };
-    view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
-    return () => { if (map.current === view) view.jumpTo(street); };
+    if (!showCantons) { setCantonPin(null); setPicking(false); return; }
+    if (!view) return;
+    streetCamera.current = { center: view.getCenter().toArray(), zoom: view.getZoom() };
+    return () => { if (map.current === view && streetCamera.current) view.jumpTo(streetCamera.current); };
   }, [showCantons]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !showCantons) return;
+    const shape = geo.features.find(f => f.properties.code === focusCode)?.geometry as
+      GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined;
+    if (!shape) {
+      setPicking(false);
+      view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
+      return;
+    }
+    const bounds = new LngLatBounds();
+    const polygons = shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
+    for (const [outer] of polygons) {
+      for (const [lng, lat] of outer) bounds.extend([lng, lat]);
+    }
+    view.fitBounds(bounds, { padding: 48, duration: 0 });
+  }, [focusCode, showCantons]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !ready || showCantons) return;
+    const dot = document.createElement("span");
+    dot.className = "swiss-origin";
+    const anchor = new Marker({ element: dot }).setLngLat([origin.lon, origin.lat]).addTo(view);
+    dot.setAttribute("aria-hidden", "true");
+    view.addSource("nearby", { type: "geojson", data: { type: "LineString", coordinates: nearbyBoundary(origin) } });
+    view.addLayer({ id: "nearby", type: "line", source: "nearby",
+      paint: { "line-color": "#185fbd", "line-width": 2, "line-dasharray": [4, 3] } });
+    return () => {
+      anchor.remove();
+      if (map.current !== view) return;
+      view.removeLayer("nearby");
+      view.removeSource("nearby");
+    };
+  }, [ready, showCantons, origin]);
+
+  function showSearchArea(): void {
+    const bounds = new LngLatBounds();
+    for (const point of nearbyBoundary(origin)) bounds.extend(point);
+    map.current?.fitBounds(bounds, { padding: 72, duration: 0 });
+  }
 
   useEffect(() => {
     const view = map.current;
@@ -110,21 +277,34 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
     view.setPaintProperty("borders", "line-width", ["case", ["==", ["get", "code"], selected], 3, 0.7]);
     const click = (event: MapLayerMouseEvent): void => {
       const code = event.features?.[0]?.properties?.code;
+      if (picking) {
+        if (code !== selected) return;
+        const { lng, lat } = event.lngLat;
+        streetCamera.current = { center: [lng, lat], zoom: 13.7 };
+        setQuery("");
+        void find({ lat, lon: lng, name: `${layer.name} 州选点` }, false);
+        layer.showShops();
+        return;
+      }
       if (typeof code === "string") select(code === selected ? "" : code);
     };
     view.on("click", "cantons", click);
     return () => { view.off("click", "cantons", click); };
-  }, [ready, layer]);
+  }, [ready, layer, picking]);
 
   function choose(place: Business): void {
+    setTrial(false);
     setSelected(place);
     map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 15.5) });
   }
 
-  function placeButton(place: Business, index: number): ReactElement {
+  function placeButton(place: Business, index: number, distanceLabel?: string): ReactElement {
     return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
       <strong>{place.name}</strong>
-      {(place.service || place.brand) && <span>{[place.service, place.brand].filter(Boolean).join(" · ")}</span>}
+      {distanceLabel && <span>{distanceLabel}</span>}
+      {place.charging && place.distanceM != null && <span>距查询中心约 {Math.round(place.distanceM)} 米</span>}
+      {(place.service || place.brand) && <span>{[place.service, place.brand, place.charging && accessLabels[stationAccess(place)],
+        place.maxSocketKw && place.maxSocketKw + " kW"].filter(Boolean).join(" · ")}</span>}
       <span>{place.address || "暂无公开地址"}</span>
     </button>;
   }
@@ -132,46 +312,81 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
   useEffect(() => {
     const view = map.current;
     if (!view) return;
-    const markers = (showCantons ? dealers : places).map(place => {
+    const markers = places.map(place => {
       const pin = document.createElement("button");
       pin.className = "swiss-pin";
       pin.dataset.local = String(!place.source);
       pin.title = place.name;
-      pin.setAttribute("aria-label", "定位 " + place.name);
       pin.setAttribute("aria-pressed", String(place === active));
       pin.onclick = event => {
         event.stopPropagation();
-        if (showCantons) setSelected(place);
-        else choose(place);
+        if (selectCanton) {
+          setCantonPin(place);
+          selectCanton(place.canton ?? "");
+        } else choose(place);
       };
-      return new Marker({ element: pin, anchor: "bottom" }).setLngLat([place.lon, place.lat]).addTo(view);
+      const marker = new Marker({ element: pin, anchor: "bottom" }).setLngLat([place.lon, place.lat]).addTo(view);
+      // MapLibre assigns a generic name in addTo.
+      pin.setAttribute("aria-label", "定位 " + place.name);
+      return marker;
     });
-    const popup = !active || (showCantons && active.source) ? null : new Popup({ closeButton: false, closeOnClick: false, offset: 38, anchor: "bottom",
+    const popup = !active ? null : new Popup({ closeButton: false, closeOnClick: false, offset: 38, anchor: "bottom",
       focusAfterOpen: false, className: "swiss-popup", maxWidth: "240px" })
       .setLngLat([active.lon, active.lat]).setText(active.name + "\n" + (active.address || "暂无公开地址")).addTo(view);
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
-  }, [dealers, shops, active, local, showCantons]);
+  }, [dealers, shops, active, local, selectCanton, shopFilter]);
 
-  async function find(target: string | Point): Promise<void> {
+  function checkCharging(shop: Business): void {
+    const view = map.current;
+    if (result) setShopView({
+      shop, origin, result, shopFilter, trial,
+      camera: view ? { center: view.getCenter().toArray(), zoom: view.getZoom() } : undefined,
+    });
+    void find(shop, true);
+  }
+
+  function returnToShop(): void {
+    if (!shopView) { void find(origin, false); return; }
+    search.current?.abort();
+    search.current = null;
+    setBusy(false);
+    setCharging(false);
+    setOrigin(shopView.origin);
+    setResult(shopView.result);
+    setShopFilter(shopView.shopFilter);
+    setSelected(shopView.shop);
+    setMessage("");
+    setTrial(shopView.trial);
+    if (shopView.camera) map.current?.jumpTo(shopView.camera);
+    setShopView(null);
+  }
+
+  async function find(target: string | SearchOrigin, stations = charging): Promise<void> {
     search.current?.abort();
     const controller = new AbortController();
     search.current = controller;
     const timer = window.setTimeout(() => controller.abort(), 18000);
+    let retry = target;
     setBusy(true);
     setMessage("");
     try {
       const point = typeof target === "string" ? await locate(target, controller.signal) : target;
-      if (!point) { setMessage("没有找到该地点，请尝试城市、邮编或完整地址。"); return; }
-      setOrigin(point);
-      setShops([]);
-      setSelected(point === develier ? develier : null);
-      if (typeof target === "string") map.current?.jumpTo({ center: [point.lon, point.lat], zoom: 13.7 });
-      const results = await nearby(point, controller.signal);
-      setShops(results);
-      if (!results.length) setMessage("该区域暂无公开汽车商家记录。");
-      else if (results.length === 100) setMessage("仅显示前 100 家公开商家。");
+      if (search.current !== controller) return;
+      if (!point) { setMessage("没有找到该地点，仍显示原位置。请尝试城市、邮编或完整地址。"); return; }
+      if (charging && point !== origin) setShopView(null);
+      setCharging(stations);
+      setTrial(false);
+      retry = typeof target === "string" ? { ...point, name: `搜索「${target}」` } : point;
+      setOrigin(retry);
+      setShopFilter("");
+      setResult(null);
+      setSelected(!stations && point === develier ? develier : null);
+      if (typeof target === "string" || stations !== charging) map.current?.jumpTo({ center: [point.lon, point.lat], zoom: stations ? 12 : 13.7 });
+      const results = await nearby(point, controller.signal, stations);
+      if (search.current !== controller) return;
+      setResult(results);
     } catch {
-      if (search.current === controller) setMessage("在线查询暂不可用，请重试。仍可查看已知网点。");
+      if (search.current === controller) setMessage({ retry });
     } finally {
       window.clearTimeout(timer);
       if (search.current === controller) setBusy(false);
@@ -183,16 +398,29 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
     return () => { search.current?.abort(); search.current = null; };
   }, []);
 
+  const dealerRows = !layer && dealers.length > 0 && <>
+    <h2>本页网点 · 不限距离 ({dealers.length})</h2>
+    {dealers.map((place, index) => placeButton(place, index))}
+  </>;
   return <section className="swiss-live" aria-label="瑞士商家地图">
     <div className="swiss-streets">
       <div className="swiss-canvas" ref={canvas} aria-label="在线街道底图" />
+      {layer?.selected && ready && <button className="swiss-nearby" type="button" aria-pressed={picking}
+        onClick={() => setPicking(!picking)}>
+        {picking ? `点击 ${layer.name} 州内地点查周边 3 km 商家 · 取消` : `在 ${layer.name} 州选点查商家`}
+      </button>}
       {!layer && ready && <button className="swiss-nearby" onClick={() => {
         const c = map.current?.getCenter();
-        if (c) void find({ lat: c.lat, lon: c.lng });
+        if (c) {
+          setQuery("");
+          void find({ lat: c.lat, lon: c.lng });
+        }
       }}>搜索此区域</button>}
       {mapError && <p role="alert">在线底图加载受限，仍可使用列表。</p>}
     </div>
     <aside className={layer ? "swiss-list" : "swiss-places"}>
+      {!validPins ? <p role="status">请修正无效或无法匹配瑞士州界的坐标，再估算人口覆盖。</p>
+        : dealers.length || trialSite ? <SwissPopulation dealers={dealers} trial={trialSite} brand={brand} /> : null}
       {layer ? children : <>
         <form className="swiss-search" onSubmit={event => {
           event.preventDefault();
@@ -202,17 +430,61 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children 
             placeholder="城市、邮编或街道地址" maxLength={150} required />
           <button>搜索地点</button>
         </form>
-        {active && <BusinessCard key={active.source ?? "local"} place={active}>{cantonLink(active)}</BusinessCard>}
-        {busy && <span role="status">查找附近商家…</span>}
-        {message && <span role="status">{message}</span>}
-        <div className="swiss-hits">
-          {dealers.length > 0 && <h2>本页网点 · 不限距离 ({dealers.length})</h2>}
-          {dealers.map(placeButton)}
-          <h2>周边 3 km · 公开商家 ({nearbyPlaces.length})</h2>
-          {nearbyPlaces.map(placeButton)}
+        <div className="swiss-switch" role="group" aria-label="搜索类别">
+          <button aria-pressed={!charging} disabled={!charging} onClick={returnToShop}>{shopView ? "返回原门店" : "汽车商家"}</button>
+          <button aria-pressed={charging} disabled={charging} onClick={() => void find(origin, true)}>充电站</button>
+          {!busy && shops && !message && <button onClick={() => void find(origin)}>刷新结果</button>}
+        </div>
+        {groups.length > 0 && <div className="swiss-controls">
+          <select aria-label="商家类型与销售品牌" value={shopFilter} onChange={e => {
+            setTrial(false);
+            setShopFilter(e.target.value);
+          }}>
+            <option value="">全部汽车商家</option>
+            {groups.slice(0, 2).map(group => <option key={group.key} value={group.key}>{group.label} ({group.places.length})</option>)}
+            <optgroup label="汽车销售 · 按品牌">
+              {groups.slice(2).map(group => <option key={group.key} value={group.key}>{group.label} ({group.places.length})</option>)}
+            </optgroup>
+          </select>
+          {filtered && <span className="swiss-legend">按 OSM 标注筛选，多品牌店可重复出现在各品牌中。非授权店名录。</span>}
+        </div>}
+        {active && <BusinessCard key={active.source ?? "local"} place={active}>
+          <>
+            {cantonAction}
+            {publicShop && <button type="button" onClick={() => checkCharging(publicShop)}>查本店附近充电站</button>}
+            {publicShop && validPins && <button type="button" aria-pressed={trial} onClick={() => setTrial(!trial)}>
+              {trial ? "退出试算" : "在此试算人口覆盖"}
+            </button>}
+          </>
+        </BusinessCard>}
+        <div className="swiss-legend">
+          <span>直线距离起点：{origin.name ?? `${origin.lat.toFixed(4)}, ${origin.lon.toFixed(4)}`}</span>
+          {ready && <button type="button" onClick={showSearchArea}>回看 3 km 范围</button>}
+        </div>
+        {charging && shops && shops.length > 0 && <ChargingSummary stations={shops} choose={choose} />}
+        {busy && <span role="status">{charging ? "查找附近充电站…" : "查找附近商家…"}</span>}
+        {typeof message !== "string" ? <div className="swiss-legend" role="status">
+          <span>{typeof message.retry === "string" ? `定位「${message.retry}」失败，仍显示原位置。` : "在线查询暂不可用，仍可查看已知网点。"}</span>
+          <button type="button" onClick={() => void find(message.retry)}>
+            {typeof message.retry === "string" ? "重试定位" : charging ? "重试充电站查询" : "重试商家查询"}
+          </button>
+        </div> : message ? <span role="status">{message}</span>
+          : !busy && !result?.capped && shops?.length === 0 && <span role="status">{charging ? "该区域暂无充电站记录，不代表没有充电设施。" : "该区域暂无公开汽车商家记录。"}</span>}
+        {result?.capped && <span role="status">OSM 已返回 100 条，达到查询上限。筛选后的结果可能不完整。</span>}
+        <div className="swiss-hits" key={salesByGap ? "gap:" + shopFilter : shopFilter}>
+          {!salesByGap && dealerRows}
+          <h2>周边 3 km · {charging ? "充电站记录" : filtered?.label ?? "公开商家"}{shops && ` (${nearbyPlaces.length})`}</h2>
+          {filtered && filtered.key !== "repair" && nearbyPlaces.length > 0 &&
+            <SalesCities places={nearbyPlaces} gaps={salesByGap} choose={choose} />}
+          {salesByGap ? <>
+            <span>距本页最近网点由远到近 · 仅本次搜索结果，非行车距离</span>
+            {salesByGap.map(({ place, nearest, metres }, index) => placeButton(place, index,
+              `最近网点：${nearest} · 直线约 ${gapDistance(metres)}`))}
+            {dealerRows}
+          </> : nearbyPlaces.map((place, index) => placeButton(place, index))}
         </div>
         <div className="swiss-legend">
-          <span>蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&amp;J 授权门店。</span>
+          <span>{charging ? "蓝色为充电站记录，按直线距离排序，非枪数。仅计带单位的接口功率标注，不代表实际充电功率、免费或实时可用。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
         </div>
       </>}

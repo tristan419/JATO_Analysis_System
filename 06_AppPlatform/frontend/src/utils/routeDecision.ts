@@ -318,7 +318,7 @@ export function shouldSkipSmartRoute(location: RouteLocationLike): boolean {
   if (!location.hostname || !currentRouteTarget(location.hostname)) return true;
   if (location.pathname === "/route-diagnostics") return true;
   const params = new URLSearchParams(location.search);
-  return params.has("token") || params.has("code") || params.has("state");
+  return params.has("token") || params.has("code") || params.has("state") || params.get("route") === "stay";
 }
 
 export function makeInitialProbe(target: RouteTarget): ProbeResult {

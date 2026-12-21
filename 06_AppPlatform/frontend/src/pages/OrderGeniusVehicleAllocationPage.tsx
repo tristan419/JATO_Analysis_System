@@ -5,6 +5,7 @@ import { isAdminRole } from "../utils/pageNavigation";
 import { CommandSelect, type CommandSelectOption } from "../components/CommandSelect";
 import { LoadingActionButton } from "../components/LoadingActionButton";
 import { LoadingSurface } from "../components/LoadingSurface";
+import { TaskFilm } from "../components/TaskFilm";
 import {
   VehicleImportDigestPanel,
   VehicleStatusBoard,
@@ -880,6 +881,9 @@ export function OrderGeniusVehicleAllocationPage() {
 
   return (
     <div className="vehicle-allocation-page" ref={pageRef}>
+      {importBusy && <TaskFilm clip="flyby" label="Processing vehicle data…" />}
+      {exporting && <TaskFilm clip="afterhours" label="Exporting Excel…" />}
+      {cocBusy && <TaskFilm clip="afterhours" label="Preparing COC documents…" />}
       <OrderingBrandNotice user={user} />
       <div className="va-header">
         <div>

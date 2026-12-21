@@ -36,6 +36,11 @@ def _aggregate(rows: Iterator[Sequence[object]]) -> Months:
     if not labels or any(columns.count(name) != 1 for name in dimensions):
         raise HTTPException(422, "Data Export 需要唯一的 Countries、Region level 1、Vehicle/Volumes type 和月度列。")
     country, region, vehicle = (columns.index(name) for name in dimensions)
+    # Fuel type "electric" also includes plugins. Only count explicit BEV passenger rows.
+    powertrain = next(
+        (columns.index(name) for name in ("动总规整", "Powertrain type") if columns.count(name) == 1),
+        None,
+    )
     indexes = [(columns.index(label), datetime.strptime(label, "%Y %b").strftime("%Y-%m")) for label in labels]
     if len({key for _, key in indexes}) != len(indexes):
         raise HTTPException(422, "月度列重复，请检查 Data Export。")
@@ -52,14 +57,22 @@ def _aggregate(rows: Iterator[Sequence[object]]) -> Months:
         kind = VEHICLES.get(str(row[vehicle]).strip())
         if not code or not kind:
             raise HTTPException(422, f"第 {line} 行地区或车辆类别无法识别。")
+        bev = (
+            kind == "cars" and powertrain is not None and powertrain < len(row)
+            and str(row[powertrain]).strip().upper() == "BEV"
+        )
         for index, key in indexes:
             value = row[index]
             if value is None or value == "":
                 continue
             if type(value) not in (float, int) or value < 0 or not float(value).is_integer():
                 raise HTTPException(422, f"第 {line} 行 {key} 上牌量不是非负整数。")
-            counts = months.setdefault(key, {}).setdefault(kind, {})
+            month = months.setdefault(key, {})
+            counts = month.setdefault(kind, {})
             counts[code] = counts.get(code, 0) + int(value)
+            if bev:
+                electric = month.setdefault("bev", {})
+                electric[code] = electric.get(code, 0) + int(value)
     if not months:
         raise HTTPException(422, "Data Export 没有月度上牌数据。")
     return months

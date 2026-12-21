@@ -15,6 +15,7 @@ import {
   buildMarketScanSlideFitAssessment,
   reconcileMarketScanPeriodSelection,
   resetMarketScanActiveSlideLayout,
+  selectMarketScanViews,
   toggleMarketScanFuelSelection,
   toggleMarketScanSlideEditModeState,
   updateMarketScanActiveSlideLayout,
@@ -314,6 +315,45 @@ function makeDeck(): MarketScanDeckResponse {
     },
   };
 }
+
+describe("Market Scan comparison reuse", () => {
+  it("restores only the same recent overview on remount, without reviving other tabs or refreshing its age", () => {
+    const initial = selectMarketScanViews(null, "CH", 0);
+    const overview = makeDeck();
+    initial.active.views.overview = overview;
+    initial.active.views.suvA = makeDeck();
+    const back = selectMarketScanViews(null, "CH", 10_000, initial.active);
+    expect(back.active.views.overview).toBe(overview);
+    expect(back.active.views.suvA).toBeUndefined();
+    expect(back.active.startedAt).toBe(0);
+    expect(selectMarketScanViews(null, "NL", 10_000, initial.active).active.views.overview).toBeUndefined();
+    expect(selectMarketScanViews(null, "CH", 60_000, back.active).active.views.overview).toBeUndefined();
+    expect(selectMarketScanViews(null, "CH", 10_000).active.views.overview).toBeUndefined();
+  });
+
+  it("restores only loaded views for a recent return, without extending their lifetime", () => {
+    const ch = selectMarketScanViews(null, "CH", 0);
+    const overview = makeDeck();
+    ch.active.views.overview = overview;
+    const nl = selectMarketScanViews(ch, "NL", 1000);
+    expect(nl.active.views.overview).toBeUndefined();
+    const back = selectMarketScanViews(nl, "CH", 30_000);
+    expect(back.active.views.overview).toBe(overview);
+    expect(back.active.views.suvA).toBeUndefined();
+    const again = selectMarketScanViews(back, "NL", 50_000);
+    expect(selectMarketScanViews(again, "CH", 60_000).active.views.overview).toBeUndefined();
+  });
+
+  it("preserves current tabs but drops the older comparison on a third request key", () => {
+    const ch = selectMarketScanViews(null, "CH", 0);
+    ch.active.views.suvA = makeDeck();
+    expect(selectMarketScanViews(ch, "CH", 500)).toBe(ch);
+    const nl = selectMarketScanViews(ch, "NL", 1000);
+    const changed = selectMarketScanViews(nl, "CH:BEV", 2000);
+    expect(changed.active.views.suvA).toBeUndefined();
+    expect(selectMarketScanViews(changed, "CH", 3000).active.views.suvA).toBeUndefined();
+  });
+});
 
 describe("toggleMarketScanSlideEditModeState", () => {
   it("forces the export drawer open when entering edit mode", () => {

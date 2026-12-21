@@ -73,6 +73,33 @@
       .opening-sound { cursor: pointer; }
       .bootstrap-loading.is-intro .access-label { display: none; }
       .bootstrap-loading.is-intro .boot-label { display: inline; }
+      .film-dock {
+        position: fixed; inset: auto 24px 24px auto; z-index: 40;
+        width: clamp(280px, 18vw, 440px); pointer-events: none;
+        color: #fff; font: 500 12px/1.4 "Helvetica Neue", Helvetica, Arial, sans-serif;
+      }
+      /* Leave the dashboard export trigger accessible below the film. */
+      .bootstrap-loading.film-dock {
+        right: clamp(16px, 2vw, 28px); bottom: 76px; overflow: visible; background: none;
+      }
+      .film-dock:has(.is-playing), .film-dock.is-finished { display: block; }
+      .film-dock .opening-frame {
+        width: 100%; overflow: hidden; transform-origin: top left;
+        border-radius: 12px; background: #020806; box-shadow: 0 8px 32px #07192440;
+      }
+      .film-dock .opening-status { display: none; }
+      .film-dock :is(.opening-sound,.opening-skip) {
+        pointer-events: auto; padding: 5px 10px; bottom: auto; top: 10px; right: 10px;
+      }
+      .film-dock .opening-skip { left: auto; }
+      .film-dock .opening-sound { left: 10px; right: auto; }
+      .film-dock.is-finished { animation: film-exit 820ms ease-in forwards; }
+      .film-dock.is-finished .opening-brand::before,
+      .film-dock.is-finished .opening-brand::after { animation-duration: 1s; }
+      @keyframes film-exit {
+        0%, 60% { opacity: 1; }
+        100% { opacity: 0; transform: translateY(6px); }
+      }
       @media (prefers-reduced-motion: reduce) {
         .opening-frame, .ojeur-beam::before { animation: none; }
         .opening-brand::before, .opening-brand::after { display: none; }

@@ -1,10 +1,12 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type ReactElement,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
@@ -30,6 +32,7 @@ import { DeckSubpageNav } from "../components/DeckSubpageNav";
 import { DebouncedNumberInput, DeckExportDrawer, DeckFloatingDrawer } from "../components/deckControls";
 import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { LoadingSurface } from "../components/LoadingSurface";
+import { TaskFilm } from "../components/TaskFilm";
 import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
 import { SlideLayoutEditor } from "../components/SlideLayoutEditor";
 import {
@@ -57,6 +60,8 @@ import {
   buildMarketScanSlideFitAssessment,
   reconcileMarketScanPeriodSelection,
   resetMarketScanActiveSlideLayout,
+  selectMarketScanViews,
+  type MarketScanViewCache,
   toggleMarketScanSlideEditModeState,
   updateMarketScanActiveSlideLayout,
 } from "../utils/marketScanPageState";
@@ -2391,19 +2396,116 @@ export function DrilldownSection({
   );
 }
 
+type ScanTrend = RankingTrendTarget & { brandPeers?: string[] };
+
+// Keep each mounted canvas independent of tab order and the other tab's response.
+const MarketScanTab = memo(function MarketScanTab({
+  pageKey, deck: d, salesMode, periodSelection, customRangeActive, customRangeLabel,
+  showDataLabels, exportSettings, rankingLimit, setTrendDrawer,
+}: {
+  pageKey: MarketScanPageKey;
+  deck: MarketScanDeckResponse;
+  salesMode: MarketScanSalesMode;
+  periodSelection: MarketScanPeriodRange | null;
+  customRangeActive: boolean;
+  customRangeLabel?: string;
+  showDataLabels: boolean;
+  exportSettings: ExportSettings;
+  rankingLimit: number;
+  setTrendDrawer: (target: ScanTrend) => void;
+}): ReactElement | null {
+  const resolvedTimeRange = periodSelection ?? d.metadata.selectedTimeRange ?? null;
+  if (pageKey === "overview") {
+    if (!d.results.overview?.trend) return null;
+    return (
+      <OverviewSection
+        labels={d.metadata.labels}
+        page={d.results.overview}
+        fuelOrder={d.metadata.selectedFuelTypes}
+        salesMode={salesMode}
+        customRangeActive={customRangeActive}
+        timeRange={resolvedTimeRange}
+        showDataLabels={showDataLabels}
+        exportSettings={exportSettings}
+        compact
+        onBrandClick={(brand, sourceTable, brandPeers) => setTrendDrawer({
+          brandPeers, targetPeriod: d.metadata.resolvedPeriod,
+          brand, sourceTable, country: d.metadata.selectedCountry, fuelTypes: d.metadata.selectedFuelTypes,
+        })}
+      />
+    );
+  }
+  if (pageKey === "origin") {
+    if (!d.results.origin?.trend) return null;
+    return (
+      <OriginSection
+        page={d.results.origin}
+        salesMode={salesMode}
+        customRangeActive={customRangeActive}
+        timeRange={resolvedTimeRange}
+        showDataLabels={showDataLabels}
+        exportSettings={exportSettings}
+        compact
+      />
+    );
+  }
+  if (pageKey === "segment") {
+    if (!d.results.segment?.matrix) return null;
+    return (
+      <SegmentSection
+        page={d.results.segment}
+        salesMode={salesMode}
+        customRangeActive={customRangeActive}
+        timeRange={resolvedTimeRange}
+        showDataLabels={showDataLabels}
+        labelDigits={Math.max(0, Math.min(4, exportSettings.decimalPlaces ?? 1))}
+        exportSettings={exportSettings}
+        compact
+      />
+    );
+  }
+  const page = d.results[pageKey];
+  if (!page?.monthTotalRanking) return null;
+  return (
+    <DrilldownSection
+      page={page}
+      fuelOrder={d.metadata.selectedFuelTypes}
+      salesMode={salesMode}
+      customRangeActive={customRangeActive}
+      customRangeLabel={customRangeLabel}
+      showDataLabels={showDataLabels}
+      exportSettings={exportSettings}
+      compact
+      rankingLimit={rankingLimit}
+      onModelClick={(model, peers, panelFuel, origin) => setTrendDrawer({
+        model, peers, panelFuel, origin,
+        sourceTable: "monthly_model_ranking",
+        country: d.metadata.selectedCountry,
+        targetPeriod: d.metadata.resolvedPeriod,
+        fuelTypes: d.metadata.selectedFuelTypes,
+        ...(pageKey === "bodyType" ? { bodyType: page.segment } : { segment: page.segment }),
+      })}
+    />
+  );
+});
+
 function searchDrilldownOptions(options: { value: string; label: string }[], query: string): { value: string; label: string }[] {
   const q = query.trim().toLowerCase();
   if (!q) return options;
   return options.filter((s) => optionMatchesCompactSearch(s, query));
 }
 
+// Keep one response, not the mounted charts. A new auth context cannot read the old session's entry.
+const recentOverview = new WeakMap<ReturnType<typeof useAuth>, MarketScanViewCache["active"]>();
+
 export function MarketScanPage({
-  initialActivePage,
+  initialActivePage = "overview",
 }: {
   initialActivePage?: MarketScanPageKey;
 } = {}) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user } = useAuth();
+  const auth = useAuth();
+  const { user } = auth;
   const marketScanLabelModeOptions = useMemo(
     () => buildExportLabelModeOptions({ showValue: true, showSeries: false }),
     [],
@@ -2444,7 +2546,7 @@ export function MarketScanPage({
       localStorage.setItem("ms_color_overrides", JSON.stringify(exportSettings.seriesColors));
     }
   }, [exportSettings.seriesColors]);
-  const [trendDrawer, setTrendDrawer] = useState<(RankingTrendTarget & { brandPeers?: string[] }) | null>(null);
+  const [trendDrawer, setTrendDrawer] = useState<ScanTrend | null>(null);
   const [slideEditMode, setSlideEditMode] = useState(false);
   const [slideLayouts, setSlideLayouts] = useState<Record<MarketScanPageKey, SlideLayoutSettings>>(
     () => readStoredSlideLayouts(
@@ -2456,14 +2558,8 @@ export function MarketScanPage({
     () => resolveDefaultMarketScanCountry(user?.primaryCountry),
     [user?.primaryCountry],
   );
-  const [activePage, setActivePage] = useState<MarketScanPageKey>(
-    () => {
-      const urlPage = searchParams.get("activePage");
-      if (isMarketScanPageKey(urlPage)) return urlPage;
-      try { const saved = sessionStorage.getItem("ms_activePage"); if (isMarketScanPageKey(saved)) return saved; } catch { /* ignore */ }
-      return initialActivePage || "overview";
-    },
-  );
+  const requestedPage = searchParams.get("activePage");
+  const activePage = isMarketScanPageKey(requestedPage) ? requestedPage : initialActivePage;
   const [selectedCountry, setSelectedCountry] = useState<string | null>(
     () => {
       const urlCountry = searchParams.get("country");
@@ -2521,8 +2617,7 @@ export function MarketScanPage({
   useEffect(() => {
     setRenderedTabs((prev) => prev.at(-1) === activePage ? prev : [...prev.slice(-1), activePage]);
   }, [activePage]);
-  const deckCache = useRef<Partial<Record<MarketScanPageKey, MarketScanDeckResponse>>>({});
-  const deckCacheKey = useRef("");
+  const deckCache = useRef<MarketScanViewCache | null>(null);
   const lastRequestedPageRef = useRef<MarketScanPageKey>(activePage);
   const slideRef = useRef<HTMLDivElement | null>(null);
   const drilldownPickerRef = useRef<HTMLDivElement | null>(null);
@@ -2533,19 +2628,20 @@ export function MarketScanPage({
     ? periodSelection.end
     : null;
   const selectedTimeRange = isCustomTimeRange(periodSelection) ? periodSelection : null;
-  const activeRequestKey = [
+  const activeRequestKey = JSON.stringify([
+    user?.username, user?.role, user?.primaryCountry, user?.secondaryCountries, user?.brands,
     currentCountry,
-    selectedFuelTypes.slice().sort().join(","),
-    selectedPeriod || "_",
-    JSON.stringify(selectedTimeRange),
-    selectedDrilldownSegments.slice().sort().join(",") || "_",
-    selectedBodyTypes.slice().sort().join(",") || "_",
+    selectedFuelTypes,
+    selectedPeriod,
+    selectedTimeRange,
+    selectedDrilldownSegments,
+    selectedBodyTypes,
     rankingLimit,
     reloadToken,
-  ].join("|");
+  ]);
 
   // Sync filter state back to URL search params
-  const syncUrlParams = useCallback(() => {
+  const syncUrlParams = useCallback((page: MarketScanPageKey) => {
     const params = new URLSearchParams();
     if (selectedCountry) params.set("country", selectedCountry);
     if (periodSelection) {
@@ -2556,7 +2652,7 @@ export function MarketScanPage({
         params.set("period", periodSelection.end);
       }
     }
-    if (activePage !== "overview") params.set("activePage", activePage);
+    if (page !== initialActivePage) params.set("activePage", page);
     if (salesMode !== DEFAULT_MARKET_SCAN_SALES_MODE) params.set("salesMode", salesMode);
     const dsSorted = selectedDrilldownSegments.slice().sort().join(",");
     if (dsSorted !== "SUV A0") params.set("drilldownSegments", dsSorted);
@@ -2566,13 +2662,12 @@ export function MarketScanPage({
     const ft = selectedFuelTypes.slice().sort().join(",");
     const defaultFt = DEFAULT_FUEL_TYPES.slice().sort().join(",");
     if (ft !== defaultFt) params.set("fuelTypes", selectedFuelTypes.join(","));
-    setSearchParams(params, { replace: true });
-    try { sessionStorage.setItem("ms_activePage", activePage); } catch { /* ignore */ }
-  }, [activePage, periodSelection, rankingLimit, salesMode, selectedBodyTypes, selectedCountry, selectedDrilldownSegments, selectedFuelTypes, setSearchParams]);
+    if (params.toString() !== searchParams.toString()) setSearchParams(params, { replace: true });
+  }, [initialActivePage, periodSelection, rankingLimit, salesMode, selectedBodyTypes, selectedCountry, selectedDrilldownSegments, selectedFuelTypes, searchParams, setSearchParams]);
 
   useEffect(() => {
-    syncUrlParams();
-  }, [syncUrlParams]);
+    syncUrlParams(activePage);
+  }, [activePage, syncUrlParams]);
 
   // Defer Plotly preload to idle time — avoids blocking first-screen JS parse
   useEffect(() => {
@@ -2625,12 +2720,11 @@ export function MarketScanPage({
     );
     lastRequestedPageRef.current = activePage;
 
-    // Fast path: use per-view cache if params haven't changed
-    if (deckCacheKey.current !== activeRequestKey) {
-      deckCache.current = {};
-      deckCacheKey.current = activeRequestKey;
-    }
-    const cachedView = deckCache.current[activePage];
+    if (reloadToken) recentOverview.delete(auth);
+    deckCache.current = selectMarketScanViews(deckCache.current, activeRequestKey, Date.now(), recentOverview.get(auth));
+    const { active } = deckCache.current;
+    const { views } = active;
+    const cachedView = views[activePage];
     setRequestError(null);
     if (cachedView) {
       setDeck(cachedView);
@@ -2659,7 +2753,10 @@ export function MarketScanPage({
     }, signal)
       .then((response) => {
         if (signal.aborted) return;
-        deckCache.current[activePage] = response;
+        views[activePage] = response;
+        if (activePage === "overview" && !reloadToken) {
+          recentOverview.set(auth, { ...active, views: { overview: response } });
+        }
         setDeck(response);
       })
       .catch((reason: Error) => {
@@ -2674,7 +2771,8 @@ export function MarketScanPage({
       });
 
     return () => controller.abort();
-  }, [activePage, activeRequestKey, currentCountry, selectedBodyTypes, selectedDrilldownSegments, selectedFuelTypes, selectedPeriod, selectedTimeRange]);
+    // Auth identity isolates the return cache; only the scope fields in activeRequestKey affect the query.
+  }, [activePage, activeRequestKey, currentCountry, reloadToken, selectedBodyTypes, selectedDrilldownSegments, selectedFuelTypes, selectedPeriod, selectedTimeRange]);
 
   useEffect(() => {
     if (!deck) {
@@ -2735,13 +2833,12 @@ export function MarketScanPage({
     ? selectedFuelTypes
     : (deck?.metadata.selectedFuelTypes ?? DEFAULT_FUEL_TYPES);
   const showDataLabels = exportSettings.dataLabelMode !== "off";
-  const labelDigits = Math.max(0, Math.min(4, exportSettings.decimalPlaces ?? 1));
   const heroMetrics = deck ? buildHeroMetrics(deck, activePage, salesMode, customRangeActive) : [];
   usePageTransition(activePage, ".market-scan-slide-content", 140);
   const narrative = deck ? pageNarrative(deck, activePage) : "按国家、月份与动力组合切换市场扫描页。";
   const activeTab = TAB_ITEMS.find((item) => item.key === activePage) ?? TAB_ITEMS[0];
   const refreshingActiveView = deck !== null
-    && (deckCacheKey.current !== activeRequestKey || !deckCache.current[activePage])
+    && (deckCache.current?.active.key !== activeRequestKey || !deckCache.current.active.views[activePage])
     && requestError?.requestKey !== activeRequestKey;
   const previewWidth = normalizeMarketScanExportDimension(exportSettings.exportWidth, 1920, 400);
   const previewHeight = normalizeMarketScanExportDimension(exportSettings.exportHeight, 1080, 300);
@@ -2815,92 +2912,6 @@ export function MarketScanPage({
       setControlToolsOpen(false);
     }
   }
-
-  // Opening or editing a trend must not rebuild Plotly data for the two canvases.
-  const tabContents = useMemo(() => renderedTabs.map((pageKey) => {
-    const d = deckCache.current[pageKey] ?? deck;
-    if (!d) return null;
-    const viewLoaded = (() => {
-      const ov = d.results.overview as unknown as Record<string, unknown> | undefined;
-      const ori = d.results.origin as unknown as Record<string, unknown> | undefined;
-      const seg = d.results.segment as unknown as Record<string, unknown> | undefined;
-      const dd = d.results[pageKey] as unknown as Record<string, unknown> | undefined;
-      if (pageKey === "overview") return ov?.trend != null;
-      if (pageKey === "origin") return ori?.trend != null;
-      if (pageKey === "segment") return seg?.matrix != null;
-      return dd?.monthTotalRanking != null;
-    })();
-    if (!viewLoaded) return null;
-    if (pageKey === "overview") {
-      return (
-        <OverviewSection
-          labels={d.metadata.labels}
-          page={d.results.overview}
-          fuelOrder={d.metadata.selectedFuelTypes}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          timeRange={resolvedTimeRange}
-          showDataLabels={showDataLabels}
-          exportSettings={exportSettings}
-          compact
-          onBrandClick={(brand, sourceTable, brandPeers) => setTrendDrawer({
-            brandPeers, targetPeriod: d.metadata.resolvedPeriod,
-            brand, sourceTable, country: d.metadata.selectedCountry, fuelTypes: d.metadata.selectedFuelTypes,
-          })}
-        />
-      );
-    }
-    if (pageKey === "origin") {
-      return (
-        <OriginSection
-          page={d.results.origin}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          timeRange={resolvedTimeRange}
-          showDataLabels={showDataLabels}
-          exportSettings={exportSettings}
-          compact
-        />
-      );
-    }
-    if (pageKey === "segment") {
-      return (
-        <SegmentSection
-          page={d.results.segment}
-          salesMode={salesMode}
-          customRangeActive={customRangeActive}
-          timeRange={resolvedTimeRange}
-          showDataLabels={showDataLabels}
-          labelDigits={labelDigits}
-          exportSettings={exportSettings}
-          compact
-        />
-      );
-    }
-    const page = d.results[pageKey];
-    return (
-      <DrilldownSection
-        page={page}
-        fuelOrder={d.metadata.selectedFuelTypes}
-        salesMode={salesMode}
-        customRangeActive={customRangeActive}
-        customRangeLabel={customRangeLabel}
-        showDataLabels={showDataLabels}
-        exportSettings={exportSettings}
-        compact
-        rankingLimit={rankingLimit}
-        onModelClick={(model, peers, panelFuel, origin) => setTrendDrawer({
-          model, peers, panelFuel, origin,
-          sourceTable: "monthly_model_ranking",
-          country: d.metadata.selectedCountry,
-          targetPeriod: d.metadata.resolvedPeriod,
-          fuelTypes: d.metadata.selectedFuelTypes,
-          ...(pageKey === "bodyType" ? { bodyType: page.segment } : { segment: page.segment }),
-        })}
-      />
-    );
-  }), [renderedTabs, deck, salesMode, customRangeActive, resolvedTimeRange, customRangeLabel,
-    showDataLabels, labelDigits, exportSettings, rankingLimit]);
 
   async function handleExportSlide() {
     if (!slideRef.current || !deck) {
@@ -3245,7 +3256,7 @@ export function MarketScanPage({
                     setSelectedDrilldownSegments(["SUV A0"]);
                     setSelectedBodyTypes([]);
                     setRankingLimit(MIN_MARKET_SCAN_RANKING_LIMIT);
-                    setActivePage("overview");
+                    setSearchParams(initialActivePage === "overview" ? {} : { activePage: "overview" }, { replace: true });
                   }}
                 >
                   Reset
@@ -3258,7 +3269,7 @@ export function MarketScanPage({
         <DeckSubpageNav
           items={TAB_ITEMS}
           activeKey={activePage}
-          onSelect={setActivePage}
+          onSelect={syncUrlParams}
           ariaLabel="Market Scan Pages"
           tabsClassName="market-scan-tab-strip"
         />
@@ -3284,6 +3295,8 @@ export function MarketScanPage({
           ]}
         />
 
+        {!deck && loading && <TaskFilm clip="twin-run" label="Preparing Market Scan…" />}
+        {exportingSlide && <TaskFilm clip="apex" label="Exporting slide…" />}
         {deck || loading ? (
           <div className="market-scan-content" aria-busy={refreshingActiveView}>
             <div className="market-scan-slide-shell-actions" style={deck ? undefined : { visibility: "hidden" }}>
@@ -3346,9 +3359,20 @@ export function MarketScanPage({
                   ) : null}
                   <div className="market-scan-slide-content">
                     <div className="market-scan-slide-tab-cache">
-                      {renderedTabs.map((key, index) => (
+                      {renderedTabs.map((key) => (
                         <div key={key} className={`market-scan-slide-tab-cache-item${key === activePage ? " is-active" : ""}`}>
-                          {tabContents[index]}
+                          <MarketScanTab
+                            pageKey={key}
+                            deck={deckCache.current?.active.views[key] ?? deck}
+                            periodSelection={periodSelection}
+                            salesMode={salesMode}
+                            customRangeActive={customRangeActive}
+                            customRangeLabel={customRangeLabel}
+                            showDataLabels={showDataLabels}
+                            exportSettings={exportSettings}
+                            rankingLimit={rankingLimit}
+                            setTrendDrawer={setTrendDrawer}
+                          />
                         </div>
                       ))}
                     </div>

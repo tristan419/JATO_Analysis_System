@@ -1,14 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
+import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
+import { gridPoint, populationReach } from "../../pages/SwissPopulation";
+import population from "../../assets/swiss-population-2021.json";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
 
-const { user, request } = vi.hoisted(() => ({
+const { user, request, session } = vi.hoisted(() => ({
+  session: { signedIn: true },
   user: { username: "tester", role: "viewer", primaryCountry: "DE", secondaryCountries: ["CH"] },
   request: vi.fn(),
 }));
-vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user }) }));
+vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user, token: session.signedIn ? "test" : null }) }));
 vi.mock("../../api/core", () => ({ request }));
 vi.mock("maplibre-gl", () => ({
   Map: class { constructor() { throw new Error("WebGL unavailable"); } },
@@ -20,8 +25,82 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   request.mockReset();
+  session.signedIn = true;
   user.role = "viewer";
   user.secondaryCountries = ["CH"];
+});
+
+it("matches the EPSG:9820 example and counts grid centres in overlapping circles just once", () => {
+  const west = { lat: 50, lon: 5 };
+  const east = { lat: 50, lon: 5.014 };
+  expect(gridPoint(west).x).toBeCloseTo(3962.79945, 4);
+  expect(gridPoint(west).y).toBeCloseTo(2999.71885, 4);
+  const row = { "2999": [3962, 30, 3963, 20, 3964, 10, 3970, 5] };
+  expect(populationReach(row, [west], 1, [east])).toEqual({ reached: 50, total: 65, extra: 10, overlap: 20 });
+  expect(populationReach(row, [west, west], 1, [west])).toEqual({ reached: 50, total: 65, extra: 0, overlap: 50 });
+  expect(populationReach(row, [west], 1, [east, west, east])).toEqual({ reached: 50, total: 65, extra: 10, overlap: 50 });
+  expect(populationReach(row, [east], 1).reached).toBe(30);
+  expect(populationReach(row, [west, east, west], 1).reached).toBe(60);
+  expect(populationReach(population, [west], 1)).toMatchObject({ reached: 0, total: 8_738_823 });
+});
+
+it("previews a public location only on demand and never adds it to the dealer list", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 1, lat: 47.36, lon: 7.31,
+    tags: { name: "Garage B", shop: "car", "addr:full": "Rue du Test 3" },
+  }] })).mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 2, lat: 47.36, lon: 7.31,
+    tags: { name: "Test charger", amenity: "charging_station", "addr:full": "Rue du Test 4" },
+  }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const input = screen.getByLabelText(/每行一个门店/);
+  await screen.findByText("Garage B");
+  fireEvent.click(screen.getByText("在此试算人口覆盖"));
+  await screen.findByText(/仅此地点/);
+  expect(screen.queryByText(/新增 .*人 · 重叠/)).toBeNull();
+  fireEvent.click(screen.getByText("Garage B"));
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  const list = "Local,47.36,7.31";
+  fireEvent.change(input, { target: { value: list } });
+  fireEvent.click(screen.getByText("在此试算人口覆盖"));
+  await screen.findByText(/新增 0 人 · 重叠 [1-9]/);
+  expect(screen.getByText("选址试算 · Garage B")).toBeTruthy();
+  expect(screen.getByDisplayValue(list)).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("退出试算"));
+  expect(screen.getByText("本页网点 · 瑞士人口覆盖估算")).toBeTruthy();
+  fireEvent.click(screen.getByText("Local"));
+  expect(screen.queryByText("在此试算人口覆盖")).toBeNull();
+  expect(screen.queryByText("查本店附近充电站")).toBeNull();
+  fireEvent.click(screen.getByText("充电站"));
+  fireEvent.click(await screen.findByText("Test charger"));
+  expect(screen.queryByText("在此试算人口覆盖")).toBeNull();
+  expect(screen.queryByText("查本店附近充电站")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("estimates reach for valid hand-entered pins only, separately from registrations and shops", async () => {
+  render(<SwissRegionsPage />);
+  const input = screen.getByLabelText(/每行一个门店/);
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  const pin = "Zürich,47.3769,8.5417";
+  fireEvent.change(input, { target: { value: pin } });
+  const value = await screen.findByText(/人 · \d+\.\d+%/);
+  const count = () => Number(value.textContent?.split(" ")[0].replaceAll(",", ""));
+  const initial = count();
+  expect(initial).toBeGreaterThan(0);
+  fireEvent.change(input, { target: { value: pin + "\n" + pin } });
+  expect(count()).toBe(initial);
+  fireEvent.click(screen.getByText("10 km"));
+  expect(count()).toBeLessThan(initial);
+  fireEvent.click(screen.getByText("30 km"));
+  expect(count()).toBeGreaterThan(initial);
+  for (const other of ["broken", "Outside,47.14,9.52"]) {
+    fireEvent.change(input, { target: { value: pin + "\n" + other } });
+    expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  }
+  expect(request).not.toHaveBeenCalled();
 });
 
 it("shows 26 real cantons, keeps non-canton volumes separate, and updates locally", async () => {
@@ -37,6 +116,8 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
   expect(container.querySelectorAll(".swiss-ranking button").length).toBe(26);
   fireEvent.click(screen.getByLabelText("Zürich · 7"));
   expect(screen.getByText("Zürich · 7")).toBeTruthy();
+  // Without a working map the report is still usable, but there is no point picker.
+  expect(screen.queryByText(/州选点查商家/)).toBeNull();
   fireEvent.click(screen.getByText("全部车辆"));
   expect(screen.getByText(/合计仅含已提供的数据/)).toBeTruthy();
   expect(screen.getByText("Zürich · 9")).toBeTruthy();
@@ -57,10 +138,35 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it("counts a canton once for local pins, excludes public shops and non-Swiss totals, and highlights a gap", async () => {
-  const cars = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
+const zeros = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
+
+it("keeps the selected canton in the ranking viewport when the segment reorders it", async () => {
   request.mockResolvedValueOnce({ months: {
-    "2026-11": { cars: { ...cars, JU: 30, BE: 20, ZH: 50, FL: 3, unknown: 7 } },
+    "2026-11": { cars: { JU: 100, ZH: 50 }, bev: { JU: 1, ZH: 40 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const row = await screen.findByLabelText("Jura · 100");
+  const list = row.parentElement!;
+  vi.spyOn(list, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 300, 80));
+  const bounds = vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 100, 300, 50));
+  fireEvent.click(row);
+  expect(list.scrollTop).toBe(0);
+  bounds.mockReturnValue(new DOMRect(0, 150, 300, 50));
+  const bev = screen.getByText("BEV 乘用车");
+  bev.focus();
+  fireEvent.click(bev);
+  expect(list.scrollTop).toBe(20);
+  expect(document.activeElement).toBe(bev);
+  bounds.mockReturnValue(new DOMRect(0, 80, 300, 50));
+  fireEvent.click(screen.getByText("乘用车"));
+  expect(list.scrollTop).toBe(0);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("counts a canton once for local pins, excludes public shops and non-Swiss totals, and highlights a gap", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-11": { cars: { ...zeros, JU: 30, BE: 20, ZH: 50, FL: 3, unknown: 7 } },
     "2026-10": { cars: { ZH: 12 } },
   } });
   render(<SwissRegionsPage />);
@@ -75,7 +181,8 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   fireEvent.change(input, { target: { value: pins } });
   expect(screen.getByText("本页网点所在州 · 2/26")).toBeTruthy();
   expect(screen.getByText("所在州上牌 70 辆，占瑞士 70.0%")).toBeTruthy();
-  fireEvent.click(screen.getByText("未标点州上牌最高：Jura · 30"));
+  fireEvent.click(screen.getByText(/未标点州上牌前 1 名/));
+  fireEvent.click(screen.getByText("1. Jura · 30 辆 · 30.0%"));
   expect(screen.getByLabelText("Jura · 30").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText(/占比将达 100.0%（增加 30.0 个百分点）/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Zürich · 50 · 有标点"));
@@ -85,20 +192,361 @@ it("counts a canton once for local pins, excludes public shops and non-Swiss tot
   fireEvent.change(input, { target: { value: pins + "\nOutside,47.14,9.52" } });
   expect(screen.queryByText(/占比将达/)).toBeNull();
   expect(screen.getByText(/1 行无法唯一匹配/)).toBeTruthy();
-  expect(screen.queryByText(/未标点州上牌最高/)).toBeNull();
+  expect(screen.queryByText(/未标点州上牌前/)).toBeNull();
   fireEvent.change(input, { target: { value: pins } });
   fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-10" } });
   expect(screen.getByText(/暂不计算占比/)).toBeTruthy();
   expect(screen.queryByText(/占比将达/)).toBeNull();
-  expect(screen.queryByText(/未标点州上牌最高/)).toBeNull();
+  expect(screen.queryByText(/未标点州上牌前/)).toBeNull();
   fireEvent.click(screen.getByText("商家地图"));
   expect(screen.getByLabelText("商家详情").textContent).toContain("Route de Delémont 63");
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+it("ranks canton demand without a dealer list and switches scope only for valid pins", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { bev: { ...zeros, VD: 5, ZH: 80 } },
+    "2025-02": { bev: { ...zeros, BE: 50, VD: 10 } },
+    "2026-01": { bev: { ...zeros, VD: 60, ZH: 90 } },
+    "2026-02": { bev: { ...zeros, BE: 60, VD: 10, ZH: 20, FL: 300, unknown: 500 } },
+    "2026-04": { bev: { ...zeros, BE: 15 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const month = await screen.findByLabelText("上牌月份");
+  fireEvent.change(month, { target: { value: "2026-02" } });
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.click(screen.getByText(/当月 · 瑞士各州上牌前 3 名/));
+  expect(screen.getByText("1. Bern · 60 辆 · 66.7%")).toBeTruthy();
+  expect(screen.queryByLabelText("本页网点与上牌")).toBeNull();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  expect(screen.getByText("1. Zürich · 110 辆 · 45.8%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("按同比净增排名"));
+  fireEvent.click(screen.getByText("1. Vaud · 15 → 70 辆 · +55"));
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  const input = screen.getByLabelText(/每行一个门店/);
+  fireEvent.change(input, { target: { value: "A,46.52,6.63" } });
+  expect(screen.getByText(/未标点州上牌净增前 2 名/)).toBeTruthy();
+  expect(screen.getByText("1. Zürich · 80 → 110 辆 · +30")).toBeTruthy();
+  fireEvent.change(input, { target: { value: "" } });
+  expect(screen.getByText(/瑞士各州上牌净增前 3 名/)).toBeTruthy();
+  fireEvent.change(month, { target: { value: "2026-04" } });
+  expect(screen.getByText(/26 州本期或去年同期不完整/)).toBeTruthy();
+  expect(screen.queryByText(/^1\./)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("ranks up to three unpinned cantons by the current segment, excluding FL and unknown", async () => {
+  request.mockResolvedValueOnce({ months: { "2026-11": {
+    cars: { ...zeros, ZH: 100, BE: 60, JU: 50, VD: 40, AG: 30 },
+    bev: { ...zeros, ZH: 50, BE: 5, JU: 10, VD: 15, AG: 20, FL: 40, unknown: 10 },
+  } } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  await screen.findByLabelText("Zürich · 100");
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  fireEvent.click(screen.getByText(/未标点州上牌前 3 名/));
+  expect(screen.getByText("1. Bern · 60 辆 · 21.4%")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText("1. Aargau · 20 辆 · 20.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("2. Vaud · 15 辆 · 15.0%"));
+  expect(screen.getByLabelText("Vaud · 15").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("3. Jura · 10 辆 · 10.0%")).toBeTruthy();
+  expect(screen.queryByText(/4\. Bern/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("ranks unpinned BEV demand over complete months without changing the monthly layer", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { bev: { ...zeros, ZH: 20, VD: 80, FL: 100 } },
+    "2026-02": { bev: { ...zeros, ZH: 30, BE: 60, VD: 10, unknown: 100 } },
+    "2026-04": { bev: { ...zeros, ZH: 30, BE: 60 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const period = await screen.findByLabelText("上牌月份");
+  fireEvent.change(period, { target: { value: "2026-02" } });
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  fireEvent.click(screen.getByText(/未标点州上牌前 2 名/));
+  expect(screen.getByText("1. Bern · 60 辆 · 60.0%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.click(screen.getByText("1. Vaud · 90 辆 · 45.0%"));
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText(/1–2 月累计 · 未标点州/)).toBeTruthy();
+  fireEvent.change(period, { target: { value: "2026-04" } });
+  expect(screen.getByText(/26 州数据不完整，暂不排名/)).toBeTruthy();
+  expect(screen.queryByText(/1\. Bern/)).toBeNull();
+  fireEvent.change(period, { target: { value: "2026-01" } });
+  expect(screen.queryByLabelText("按年初至今累计排名")).toBeNull();
+  expect(screen.getByText("1. Vaud · 80 辆 · 80.0%")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("ranks positive year-on-year unit gains by matched period, not base size or percentage", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { bev: { ...zeros, VD: 70, BE: 1, AG: 10 } },
+    "2025-02": { bev: { ...zeros, BE: 58, AG: 11 } },
+    "2025-03": { bev: { ...zeros, ZH: 2, BE: 3 } },
+    "2025-04": { bev: { VD: 4 } },
+    "2026-01": { bev: { ...zeros, VD: 70, BE: 25, AG: 1 } },
+    "2026-02": { bev: { ...zeros, ZH: 90, BE: 60, VD: 10, AG: 8, FL: 999, unknown: 888 } },
+    "2026-03": { bev: { ...zeros, BE: 2, ZH: 95 } },
+    "2026-04": { bev: { ...zeros, VD: 30 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  const month = await screen.findByLabelText("上牌月份");
+  fireEvent.change(month, { target: { value: "2026-02" } });
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  fireEvent.click(screen.getByText(/未标点州上牌前 3 名/));
+  fireEvent.click(screen.getByLabelText("按同比净增排名"));
+  fireEvent.click(screen.getByText("1. Vaud · 0 → 10 辆 · +10"));
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("2. Bern · 58 → 60 辆 · +2")).toBeTruthy();
+  expect(screen.queryByText(/^3\./)).toBeNull();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  expect(screen.getByText("1. Bern · 59 → 85 辆 · +26")).toBeTruthy();
+  expect(screen.getByText("2. Vaud · 70 → 80 辆 · +10")).toBeTruthy();
+  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(month, { target: { value: "2026-04" } });
+  expect(screen.getByText(/本期或去年同期不完整/)).toBeTruthy();
+  expect(screen.queryByText(/^1\./)).toBeNull();
+  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.change(month, { target: { value: "2026-03" } });
+  expect(screen.getByText("未标点州本期无同比净增。")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("按同比净增排名"));
+  expect(screen.getByText(/1\. Bern · 2 辆/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("compares BEV registrations without adding them twice or treating missing records as zero", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-11": {
+      cars: { ...zeros, JU: 20, ZH: 80 }, lcv: { ...zeros, JU: 5 },
+      bev: { ...zeros, JU: 5, ZH: 45, FL: 2, unknown: 3 },
+    },
+    "2026-10": { cars: { JU: 20 } },
+    "2026-02": { cars: { JU: 30 }, bev: { JU: 10 } },
+    "2026-01": { cars: { JU: 10 }, bev: { JU: 0 } },
+    "2025-12": { cars: { JU: 50 }, bev: { JU: 45 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText(/本州乘用车中 BEV 占 25.0%/)).toBeTruthy();
+  expect(screen.getByText(/年初至今：缺月/)).toBeTruthy();
+  expect(screen.getByText(/本州占瑞士 BEV 乘用车上牌的 10.0%/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
+  expect(screen.getByText(/所在州 BEV 乘用车上牌 45 辆，占瑞士 BEV 乘用车 90.0%/)).toBeTruthy();
+  fireEvent.click(screen.getByText("全部车辆"));
+  expect(screen.getByLabelText("Jura · 25")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-10" } });
+  expect(screen.getByText(/本月没有 BEV/)).toBeTruthy();
+  expect(screen.getByLabelText("Jura · —")).toBeTruthy();
+  expect(screen.queryByText(/本州乘用车中 BEV/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-02" } });
+  expect(screen.getByText(/年初至今：25.0%（10 \/ 40）/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.queryByText(/年初至今/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("compares BEV shares in points using matched canton totals rather than averaging monthly rates", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-02": { cars: { JU: 30, BE: 0 }, bev: { JU: 6, BE: 0 } },
+    "2026-01": { cars: { JU: 10, BE: 20 }, bev: { JU: 8, BE: 4 } },
+    "2025-02": { cars: { JU: 20, BE: 10 }, bev: { JU: 6, BE: 2 } },
+    "2025-01": { cars: { JU: 80 }, bev: { JU: 0, BE: 0 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("本月同比 -10.0 个百分点 · 去年同期 30.0%")).toBeTruthy();
+  expect(screen.getByText("年初至今：35.0%（14 / 40）")).toBeTruthy();
+  expect(screen.getByText("累计同比 +29.0 个百分点 · 去年同期 6.0%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Bern · 0"));
+  expect(screen.getByText("本月乘用车为零，不计算 BEV 占比")).toBeTruthy();
+  expect(screen.getByText("年初至今：20.0%（4 / 20）")).toBeTruthy();
+  expect(screen.getByText("累计同比：去年同期数据不完整")).toBeTruthy();
+  expect(screen.queryByText(/个百分点/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("Jura · 6"));
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.getByText("本月同比 +80.0 个百分点 · 去年同期 0.0%")).toBeTruthy();
+  expect(screen.queryByText(/累计同比/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("uses only the 26 cantons for nationwide volumes, growth and weighted BEV mix before selecting a canton", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { cars: { ...zeros, JU: 100 }, bev: { ...zeros, JU: 10 } },
+    "2025-02": { cars: { ...zeros, ZH: 100 }, bev: { ...zeros, ZH: 20 } },
+    "2026-01": { cars: { ...zeros, JU: 30, ZH: 90 }, bev: { ...zeros, JU: 10, ZH: 10 } },
+    "2026-02": { cars: { ...zeros, JU: 20, ZH: 60, FL: 100, unknown: 50 },
+      bev: { ...zeros, ZH: 30, FL: 100, unknown: 50 }, lcv: { JU: 400 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("州级上牌"));
+  expect(await screen.findByText("2025-02：100 辆 · -20 辆 · 同比 -20.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText("2025-02：20 辆 · +10 辆 · 同比 +50.0%")).toBeTruthy();
+  expect(screen.getByText("1–2 月累计：50 辆 · 去年同期：30 辆 · +20 辆 · 同比 +66.7%")).toBeTruthy();
+  expect(screen.getByText("全国乘用车中 BEV 占 37.5%（30 / 80）")).toBeTruthy();
+  expect(screen.getByText("本月同比 +17.5 个百分点 · 去年同期 20.0%")).toBeTruthy();
+  expect(screen.getByText("年初至今：25.0%（50 / 200）")).toBeTruthy();
+  expect(screen.getByText("累计同比 +10.0 个百分点 · 去年同期 15.0%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Jura · 0"));
+  expect(screen.queryByText(/全国乘用车中/)).toBeNull();
+  expect(screen.getByText(/本州乘用车中 BEV 占 0.0%/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Jura · 0"));
+  expect(screen.getByText(/全国乘用车中/)).toBeTruthy();
+  fireEvent.click(screen.getByText("全部车辆"));
+  expect(screen.getByText("瑞士 26 州数据不完整，暂不计算全国趋势。")).toBeTruthy();
+  expect(screen.queryByText(/同比/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("keeps zero nationwide baselines distinct from missing canton-months", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-02": { cars: zeros, bev: zeros },
+    "2026-01": { cars: zeros, bev: { JU: 0 } },
+    "2026-02": { cars: { ...zeros, JU: 12 }, bev: { ...zeros, JU: 3 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("州级上牌"));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("2025-02：0 辆 · +3 辆 · 去年为零，不计算增幅")).toBeTruthy();
+  expect(screen.getByText("本月同比：去年同期乘用车为零，不可比")).toBeTruthy();
+  expect(screen.getByText("1–2 月累计：缺月，暂不计算")).toBeTruthy();
+  expect(screen.queryByText(/累计同比/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.getByText("瑞士 26 州数据不完整，暂不计算全国趋势。")).toBeTruthy();
+  expect(screen.queryByText(/全国乘用车中/)).toBeNull();
+});
+
+it("compares monthly and cumulative canton BEV mix with matched 26-canton totals on both views", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { cars: { ...zeros, JU: 30, ZH: 90 }, bev: { ...zeros, JU: 10, ZH: 10 } },
+    "2026-02": {
+      cars: { ...zeros, JU: 20, ZH: 60, FL: 100, unknown: 50 },
+      bev: { ...zeros, ZH: 30, FL: 100, unknown: 50 }, lcv: { JU: 400 },
+    },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("本州 BEV 需求"));
+  const month = "本月瑞士 26 州 37.5% · 本州低 37.5 个百分点";
+  expect(await screen.findByText(month)).toBeTruthy();
+  fireEvent.click(screen.getByText("查看 Jura 州上牌"));
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText(month)).toBeTruthy();
+  expect(screen.getByText("累计瑞士 26 州 25.0% · 本州低 5.0 个百分点")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  expect(screen.getByText("本月瑞士 26 州 16.7% · 本州高 16.7 个百分点")).toBeTruthy();
+  expect(screen.queryByText(/累计瑞士/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("withholds only the affected Swiss benchmark when a canton is missing in an earlier month", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { cars: { ...zeros, JU: 10 }, bev: { JU: 2 } },
+    "2026-02": { cars: { ...zeros, JU: 10 }, bev: { ...zeros } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("查看 Jura 州上牌"));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("本月瑞士 26 州 0.0% · 本州持平")).toBeTruthy();
+  expect(screen.getByText("累计瑞士 26 州数据不完整，暂不对比")).toBeTruthy();
+  expect(screen.getByText("年初至今：10.0%（2 / 20）")).toBeTruthy();
+});
+
+it("keeps zero passenger baselines unavailable and rounds only the final change in BEV share", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-01": { cars: { JU: 30, BE: 10, VD: 10000 }, bev: { JU: 10, BE: 2, VD: 1999 } },
+    "2025-01": { cars: { JU: 6, BE: 0, VD: 10000 }, bev: { JU: 1, BE: 0, VD: 2000 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  fireEvent.click(await screen.findByText("BEV 乘用车"));
+  expect(screen.getByText("本月同比 +16.7 个百分点 · 去年同期 16.7%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Bern · 2"));
+  expect(screen.getByText("本月同比：去年同期乘用车为零，不可比")).toBeTruthy();
+  expect(screen.queryByText(/个百分点/)).toBeNull();
+  fireEvent.click(screen.getByLabelText("Vaud · 1,999"));
+  expect(screen.getByText("本月同比 0.0 个百分点 · 去年同期 20.0%")).toBeTruthy();
+});
+
+it("compares the selected canton with the same month last year only for complete vehicle totals", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-11": { cars: { JU: 30, BE: 7 }, bev: { JU: 5 }, lcv: { JU: 0, BE: 2 } },
+    "2026-10": { cars: { JU: 100 } },
+    "2025-11": { cars: { JU: 20, BE: 5 }, bev: { JU: 0 }, lcv: { JU: 20 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  await screen.findByText("2025-11：20 辆 · +10 辆 · 同比 +50.0%");
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText("2025-11：0 辆 · +5 辆 · 去年为零，不计算增幅")).toBeTruthy();
+  fireEvent.click(screen.getByText("轻型商用车"));
+  expect(screen.getByText("2025-11：20 辆 · -20 辆 · 同比 -100.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("全部车辆"));
+  expect(screen.getByText("2025-11：40 辆 · -10 辆 · 同比 -25.0%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Bern · 9"));
+  expect(screen.getByText(/同比：当月或去年同期数据不完整/)).toBeTruthy();
+  fireEvent.click(screen.getByText("乘用车"));
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-10" } });
+  expect(screen.getByText(/同比：当月或去年同期数据不完整/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("compares matched year-to-date windows by canton without counting BEV twice or filling gaps", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2026-04": { cars: { JU: 50 } },
+    "2026-02": { cars: { JU: 30, BE: 9 }, bev: { JU: 10 }, lcv: { JU: 0, BE: 1 } },
+    "2026-01": { cars: { JU: 10, BE: 1 }, bev: { JU: 0 }, lcv: { JU: 5 } },
+    "2025-12": { cars: { JU: 500 } },
+    "2025-02": { cars: { JU: 20, BE: 6 }, bev: { JU: 0 }, lcv: { JU: 8 } },
+    "2025-01": { cars: { JU: 12 }, bev: { JU: 0 }, lcv: { JU: 2 } },
+  } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "查看 Jura 州上牌" }));
+  await screen.findByText("1–4 月累计：缺月，暂不计算");
+  const month = screen.getByLabelText("上牌月份");
+  fireEvent.change(month, { target: { value: "2026-02" } });
+  expect(screen.getByText("1–2 月累计：40 辆 · 去年同期：32 辆 · +8 辆 · 同比 +25.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("BEV 乘用车"));
+  expect(screen.getByText("1–2 月累计：10 辆 · 去年同期：0 辆 · +10 辆 · 去年为零，不计算增幅")).toBeTruthy();
+  fireEvent.click(screen.getByText("轻型商用车"));
+  expect(screen.getByText("1–2 月累计：5 辆 · 去年同期：10 辆 · -5 辆 · 同比 -50.0%")).toBeTruthy();
+  fireEvent.click(screen.getByText("全部车辆"));
+  expect(screen.getByText("1–2 月累计：45 辆 · 去年同期：42 辆 · +3 辆 · 同比 +7.1%")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Bern · 10"));
+  expect(screen.getByText("1–2 月累计：缺月，暂不计算")).toBeTruthy();
+  fireEvent.click(screen.getByText("乘用车"));
+  expect(screen.getByText("1–2 月累计：10 辆 · 去年同期数据不完整")).toBeTruthy();
+  fireEvent.change(month, { target: { value: "2026-01" } });
+  expect(screen.queryByText(/月累计：/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("offers anonymous visitors a sign-in link back to SwissDeck without fetching the report", () => {
+  session.signedIn = false;
+  user.secondaryCountries = [];
+  render(<MemoryRouter><SwissRegionsPage /></MemoryRouter>);
+  const link = screen.getByRole<HTMLAnchorElement>("link", { name: "Sign in to SwissDeck" });
+  const target = new URL(link.href);
+  expect(target.pathname).toBe("/login");
+  expect(target.searchParams.get("redirect")).toBe("/market/swiss-regions");
+  expect(request).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 it("requires CH or administrator access on navigation and direct entry", () => {
   user.secondaryCountries = [];
   render(<SwissRegionsPage />);
+  expect(screen.queryByRole("link", { name: "Sign in to SwissDeck" })).toBeNull();
+  expect(screen.getByText(/contact your administrator/i)).toBeTruthy();
   expect(request).not.toHaveBeenCalled();
   expect(screen.queryByText("商家地图")).toBeNull();
   expect(JSON.stringify(filterMenuByRole(MEGA_MENU_ITEMS, "viewer", ["DE"]))).not.toContain("/market/swiss-regions");
@@ -128,6 +576,422 @@ it("opens businesses by default and keeps addresses usable without WebGL or mont
   expect(screen.getByLabelText("商家详情").textContent).toContain("Rue 3, Develier");
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls[0][0]).not.toContain("Local");
+});
+
+it("shows canton BEV demand on request without losing the shop, filter or selected report month", async () => {
+  request.mockResolvedValueOnce({ months: {
+    "2025-01": { cars: { JU: 100 }, bev: { JU: 20 } },
+    "2025-02": { cars: { JU: 80 }, bev: { JU: 10 } },
+    "2026-01": { cars: { JU: 80 }, bev: { JU: 0 } },
+    "2026-02": { cars: { JU: 100, ZH: 40 }, bev: { JU: 30 } },
+  } });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 1, lat: 47.36, lon: 7.31,
+    tags: { name: "Garage A", brand: "Toyota", shop: "car", "addr:full": "Test 1" },
+  }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  fireEvent.click(screen.getByText("Garage A"));
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("本州 BEV 需求"));
+  const demand = await screen.findByText(/Jura · 2026-02 · BEV 上牌 30 辆/);
+  const card = screen.getByLabelText("商家详情");
+  expect(card.contains(demand)).toBe(true);
+  expect(card.textContent).toContain("本州乘用车中 BEV 占 30.0%");
+  expect(card.textContent).toContain("同比 +200.0%");
+  expect(card.textContent).toContain("1–2 月累计：30 辆");
+  expect(card.textContent).toContain("非门店销量");
+  expect(screen.getByDisplayValue("Toyota (1)")).toBe(filter);
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Zürich site,47.3769,8.5417" } });
+  fireEvent.click(screen.getByText("Zürich site"));
+  expect(screen.getByText(/Zürich · 2026-02 · BEV 上牌无记录/)).toBeTruthy();
+  expect(screen.queryByText(/同比 \+200.0%/)).toBeNull();
+  fireEvent.click(screen.getByText("Garage A"));
+  fireEvent.click(screen.getByText("查看 Jura 州上牌"));
+  fireEvent.change(screen.getByLabelText("上牌月份"), { target: { value: "2026-01" } });
+  fireEvent.click(screen.getByText("商家地图"));
+  expect(screen.getByText(/Jura · 2026-01 · BEV 上牌 0 辆/)).toBeTruthy();
+  expect(screen.getByLabelText("商家详情").textContent).toContain("本州乘用车中 BEV 占 0.0%");
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the shop usable when the canton report fails and retries on reopening", async () => {
+  request.mockRejectedValueOnce(new Error("Report unavailable")).mockResolvedValueOnce({ months: {} });
+  render(<SwissRegionsPage />);
+  const toggle = await screen.findByText("本州 BEV 需求");
+  fireEvent.click(toggle);
+  expect(await screen.findByText(/Report unavailable/)).toBeTruthy();
+  expect(screen.getByText("导航 ↗")).toBeTruthy();
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  expect(await screen.findByText(/尚未发布瑞士分州月报/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("filters sales by mapped brands without counting workshops, repeated tags or local pins as sales", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { name: "Multi", shop: "car", brand: "Toyota; Škoda; TOYOTA", "addr:full": "Test 1" },
+    { name: "Second", shop: "car", brand: "Skoda,Volkswagen" },
+    { name: "Service", shop: "car_repair", brand: "Toyota" },
+    { name: "Unknown", shop: "car" },
+  ].map((tags, id) => ({ type: "node", id, lat: 47.36, lon: 7.31, tags })) }))
+    .mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.4,8.5" } });
+  expect(screen.getByText("汽车销售 (3)")).toBeTruthy();
+  expect(screen.getByText("汽车维修 (1)")).toBeTruthy();
+  expect(screen.getByText("Toyota (1)")).toBeTruthy();
+  expect(screen.getByText("未标注品牌 (1)")).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "brand:skoda" } });
+  expect(screen.getByText("周边 3 km · Škoda (2)")).toBeTruthy();
+  expect(screen.getByText("Local")).toBeTruthy();
+  expect(screen.queryByText("Service")).toBeNull();
+  expect(screen.queryByText("Unknown")).toBeNull();
+  fireEvent.click(screen.getByText("Multi"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Multi");
+  fireEvent.change(filter, { target: { value: "repair" } });
+  expect(screen.queryByLabelText("商家详情")).toBeNull();
+  expect(screen.getByText("Service")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText(/不代表没有充电设施/);
+  expect(screen.queryByLabelText("商家类型与销售品牌")).toBeNull();
+});
+
+it("compares just the selected sales brand sample without adding its residents to the local network", async () => {
+  const site = { lat: 47.36, lon: 7.31 };
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { name: "A", shop: "car", brand: "Toyota;Kia" }, { name: "B", shop: "car", brand: "Toyota" },
+    { name: "C", shop: "car_repair", brand: "Toyota" }, { name: "D", shop: "car" },
+  ].map((tags, id) => ({ type: "node", id, ...site, tags: { ...tags, "addr:full": "Test 1" } })) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  const pins = screen.getByLabelText(/每行一个门店/);
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  fireEvent.change(pins, { target: { value: "Remote,47.3769,8.5417" } });
+  const sample = await screen.findByLabelText("品牌样本人口对比");
+  const count = (radius: number) => populationReach(population, [site], radius).reached.toLocaleString("en-US");
+  expect(sample.textContent).toContain("Toyota · 2 条销售记录");
+  expect(sample.textContent).toContain("仅样本覆盖 " + count(20) + " 人");
+  expect(sample.textContent).toContain("双方重叠 0 人");
+  expect(sample.textContent).toContain("占样本 0.0%");
+  const local = populationReach(population, [{ lat: 47.3769, lon: 8.5417 }], 20);
+  expect(screen.getByText(local.reached.toLocaleString("en-US") + " 人 · " + (100 * local.reached / local.total).toFixed(2) + "%")).toBeTruthy();
+  fireEvent.click(screen.getByText("10 km"));
+  expect(sample.textContent).toContain("仅样本覆盖 " + count(10) + " 人");
+  fireEvent.change(pins, { target: { value: "Here,47.36,7.31" } });
+  expect(sample.textContent).toContain("双方重叠 " + count(10) + " 人");
+  expect(sample.textContent).toContain("仅样本覆盖 0 人");
+  expect(sample.textContent).toContain("占样本 100.0%");
+  fireEvent.click(screen.getByText("A"));
+  fireEvent.click(screen.getByText("在此试算人口覆盖"));
+  expect(screen.queryByLabelText("品牌样本人口对比")).toBeNull();
+  fireEvent.click(screen.getByText("退出试算"));
+  expect(screen.getByLabelText("品牌样本人口对比")).toBeTruthy();
+  for (const value of ["brand:未标注品牌", "repair", "sales", ""]) {
+    fireEvent.change(filter, { target: { value } });
+    expect(screen.queryByLabelText("品牌样本人口对比")).toBeNull();
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("orders the selected sales sample by nearest local pin, recalculating privately and ignoring workshops", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { name: "Near", shop: "car" }, { name: "Far", shop: "car" }, { name: "Workshop", shop: "car_repair" },
+  ].map((tags, id) => ({ type: "node", id, lat: 47.36 + id * 0.01, lon: 7.31,
+    tags: { ...tags, brand: "Toyota", "addr:full": "Test 1" } })) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  const pins = screen.getByLabelText(/每行一个门店/);
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  expect(screen.queryByText(/最近网点：/)).toBeNull();
+  fireEvent.change(pins, { target: { value: "West,47.36,7.31\nEast,47.4,8.5" } });
+  expect(screen.getByText("最近网点：West · 直线约 1.1 km").closest("button")?.textContent).toContain("Far");
+  expect(screen.getByText("最近网点：West · 直线约 0 米")).toBeTruthy();
+  expect(screen.getByText("Far").compareDocumentPosition(screen.getByText("Near")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("Near").compareDocumentPosition(screen.getByText("West")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(pins, { target: { value: "North,47.37,7.31" } });
+  expect(screen.getByText("最近网点：North · 直线约 0 米").closest("button")?.textContent).toContain("Far");
+  expect(screen.getByText("Near").compareDocumentPosition(screen.getByText("Far")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.change(filter, { target: { value: "repair" } });
+  expect(screen.queryByText(/最近网点：/)).toBeNull();
+  fireEvent.change(filter, { target: { value: "sales" } });
+  expect(screen.getAllByText(/最近网点：/)).toHaveLength(2);
+  fireEvent.change(pins, { target: { value: "North,47.37,7.31\nBad,47.14,9.52" } });
+  expect(screen.queryByText(/最近网点：/)).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("groups the current sales sample by tagged city and locates each city's widest gap", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    ["Near", "Bern", "Toyota;Kia"], ["Far", " BERN ", "Toyota"], ["Another", "Köniz", "Kia"],
+    ["Missing", "", "Toyota"], ["Service", "Bern", "Toyota"],
+  ].map(([name, city, brand], id) => ({ type: "node", id, lat: 46.95 + id * 0.005, lon: 7.44,
+    tags: { name, brand, shop: id === 4 ? "car_repair" : "car", "addr:city": city, "addr:full": "Rue 1, Bern" } })) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  fireEvent.change(filter, { target: { value: "sales" } });
+  const cities = () => screen.getByLabelText("销售点城市分布");
+  expect(cities().textContent).toContain("2 个城市 · 1 条未标注城市");
+  expect(cities().textContent).toContain("Bern · 2 条");
+  expect(cities().querySelector("button")).toBeNull();
+  fireEvent.change(filter, { target: { value: "brand:toyota" } });
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,46.95,7.44" } });
+  expect(cities().textContent).toContain("1 个城市 · 1 条未标注城市");
+  fireEvent.click(screen.getByText("Bern · 2 条 · 最远 557 米"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Far");
+  fireEvent.change(filter, { target: { value: "repair" } });
+  expect(screen.queryByLabelText("销售点城市分布")).toBeNull();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("discloses the raw OSM limit even when filtering removes some or all records", async () => {
+  const elements = Array.from({ length: 100 }, (_, id) => ({ type: "node", id, lat: 47.36, lon: 7.31,
+    tags: { name: "Test " + id, shop: "car", amenity: "charging_station", access: "private" } }));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(Response.json({ elements: [...elements.slice(1), {}] }))
+    .mockResolvedValueOnce(Response.json({ elements })));
+  render(<SwissRegionsPage />);
+  await screen.findByText("汽车销售 (99)");
+  expect(screen.getByText(/OSM 已返回 100 条/)).toBeTruthy();
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("周边 3 km · 充电站记录 (0)");
+  expect(screen.getByText(/OSM 已返回 100 条/)).toBeTruthy();
+  expect(screen.queryByText(/该区域暂无充电站记录/)).toBeNull();
+});
+
+it("draws a closed 3 km search boundary using the same distance scale as the results", () => {
+  for (const origin of [{ lat: 46.1, lon: 6.2 }, { lat: 47.7, lon: 9.2 }]) {
+    const ring = nearbyBoundary(origin);
+    expect(ring.length).toBeGreaterThan(20);
+    expect(ring[0]).toEqual(ring.at(-1));
+    for (const [lon, lat] of ring) expect(distanceM(origin, lat, lon)).toBeCloseTo(3000, 1);
+  }
+});
+
+it("uses the selected public shop as the charging origin until a new location is searched", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [
+    { type: "node", id: 1, lat: 47.36, lon: 7.33, tags: { name: "Garage B", shop: "car", "addr:full": "Rue 2" } },
+  ] })).mockResolvedValueOnce(Response.json({ elements: [
+    { type: "node", id: 2, lat: 47.361, lon: 7.33, tags: { name: "Station B", amenity: "charging_station", "addr:full": "Rue 3" } },
+  ] })).mockResolvedValueOnce(Response.json({ results: [{ attrs: { lat: 46.95, lon: 7.44 } }] }))
+    .mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("Garage B"));
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("查本店附近充电站"));
+  fireEvent.click(await screen.findByText("Station B"));
+  expect(new URL(fetch.mock.calls[1][0]).searchParams.get("data")).toContain("around:3000,47.3600,7.3300");
+  expect(screen.getByText("直线距离起点：Garage B")).toBeTruthy();
+  expect(screen.getByText("返回原门店")).toBeTruthy();
+  expect(screen.getByText("距查询中心约 111 米")).toBeTruthy();
+  expect(screen.getByText("本次记录：标注公开 0 · 仅限顾客 0 · 待核实 1")).toBeTruthy();
+  expect(screen.queryByText(/定位最近公开站/)).toBeNull();
+  fireEvent.change(screen.getByLabelText("城市、邮编或地址"), { target: { value: "Bern" } });
+  fireEvent.click(screen.getByText("搜索地点"));
+  await screen.findByText(/不代表没有充电设施/);
+  expect(screen.queryByText("直线距离起点：Garage B")).toBeNull();
+  expect(screen.getByText("直线距离起点：搜索「Bern」")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("城市、邮编或地址"), { target: { value: "Basel" } });
+  expect(screen.getByText("直线距离起点：搜索「Bern」")).toBeTruthy();
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(screen.queryByText("返回原门店")).toBeNull();
+  expect(screen.queryByText(/本次记录：标注公开/)).toBeNull();
+  expect(new URL(fetch.mock.calls[3][0]).searchParams.get("data")).toContain("around:3000,46.9500,7.4400");
+});
+
+it("returns to the same filtered shop without searching again, including while a station request is pending", async () => {
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>(resolve => { finish = resolve; });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: ["Toyota", "Volvo"].map((brand, id) => ({
+    type: "node", id, lat: 47.36, lon: 7.33, tags: { shop: "car", name: brand + " dealer", brand, "addr:full": "Rue 2" },
+  })) })).mockResolvedValueOnce(Response.json({ elements: [{
+    type: "node", id: 9, lat: 47.361, lon: 7.33, tags: { amenity: "charging_station", name: "Station", "addr:full": "Rue 3" },
+  }] })).mockReturnValueOnce(pending).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  fireEvent.change(await screen.findByLabelText("商家类型与销售品牌"), { target: { value: "brand:toyota" } });
+  fireEvent.click(screen.getByText("Toyota dealer"));
+  fireEvent.click(screen.getByText("查本店附近充电站"));
+  fireEvent.click(await screen.findByText("Station"));
+  fireEvent.click(screen.getByText("返回原门店"));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(screen.getByDisplayValue("Toyota (1)")).toBeTruthy();
+  expect(screen.queryByText("Volvo dealer")).toBeNull();
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Toyota dealer");
+  fireEvent.click(screen.getByText("查本店附近充电站"));
+  fireEvent.click(screen.getByText("返回原门店"));
+  expect(fetch.mock.calls[2][1].signal.aborted).toBe(true);
+  await act(async () => { finish(Response.json({ elements: [] })); await pending; });
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Toyota dealer");
+  expect(screen.queryByText(/查找附近充电站/)).toBeNull();
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText(/不代表没有充电设施/);
+  expect(new URL(fetch.mock.calls[3][0]).searchParams.get("data")).toContain("around:3000,47.3609,7.3072");
+});
+
+it("locates the closest explicitly public station, not the nearest restricted or uncertain record", async () => {
+  const elements = ["yes", "customers", "yes", "yes", "permissive", "no", "private"].map((access, id) => ({
+    type: "node", id, lat: [47.38, 47.361, 47.362, 47.363, 47.361, 47.361, 47.361][id], lon: 7.307206,
+    tags: { amenity: "charging_station", name: "Station " + id, access, "addr:full": "Rue 1",
+      "access:conditional": id === 2 ? "private @ (Mo-Fr)" : undefined },
+  }));
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockResolvedValueOnce(Response.json({ elements })).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("本次记录：标注公开 2 · 仅限顾客 1 · 待核实 2");
+  expect(screen.getByText("Station 1").closest("button")?.textContent).toContain("仅限顾客");
+  fireEvent.click(screen.getByText("Station 2"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("private @ (Mo-Fr)");
+  fireEvent.click(screen.getByText("定位最近公开站 · 直线约 232 米"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Station 3");
+  expect(screen.getByText("来源 ↗").getAttribute("href")).toMatch(/node\/3$/);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("汽车商家"));
+  await screen.findByText(/暂无公开汽车商家记录/);
+  expect(screen.queryByText(/定位最近公开站/)).toBeNull();
+});
+
+it("locates the nearest public 150 kW connector without adding sockets, using site totals or guessing missing power", async () => {
+  const elements = [
+    { "socket:type2:output": "80 kW", "socket:chademo:output": "80 kW", "charging_station:output": "500 kW" },
+    { "socket:type2_combo:output": "300 kW", access: "customers" },
+    { "socket:type2_combo:output": "350 kW", "access:conditional": "no @ (Su)" },
+    { "socket:type2_combo:output": "50 kW;150000 W" },
+    { "socket:type2_combo:output": "0.35 MW" },
+    { "socket:type2:output": "0 kW;250 kWh;150 A;unknown" },
+    { "charging_station:output": "600 kW", "socket:type2:output": "350" },
+    { "socket:type2_combo:output": "350 kW", motorcar: "no", bicycle: "yes" },
+    { "socket:type2_combo:output": "350 kW", motor_vehicle: "private" },
+    { "socket:type2_combo:output": "350 kW", motorcar: "customers" },
+    { "socket:type2_combo:output": "350 kW", "motorcar:conditional": "no @ (Su)" },
+    { "socket:type2_combo:output": "350 kW", access: "customers", motorcar: "yes" },
+    { "socket:type2_combo:output": "350 kW", access: "", motorcar: "yes" },
+  ].map((tags, id) => ({ type: "node", id, lat: 47.361 + id / 1000, lon: 7.307206,
+    tags: { name: "Charger " + id, amenity: "charging_station", access: "yes", "addr:full": "Route 1", ...tags } }));
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] })).mockResolvedValueOnce(Response.json({ elements }))
+    .mockResolvedValueOnce(Response.json({ elements: elements.slice(3) }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("公开站中：单接口 ≥150 kW 2 条 · 功率未知 2 条");
+  expect(screen.queryByText("Charger 7")).toBeNull();
+  expect(screen.queryByText("Charger 8")).toBeNull();
+  expect(screen.getByText("Charger 9").closest("button")?.textContent).toContain("仅限顾客");
+  expect(screen.getByText("Charger 10").closest("button")?.textContent).toContain("待核实");
+  expect(screen.getByText("Charger 11").closest("button")?.textContent).toContain("仅限顾客");
+  expect(screen.getByText("Charger 12").closest("button")?.textContent).toContain("待核实");
+  expect(screen.getByText("Charger 0").closest("button")?.textContent).toContain("80 kW");
+  expect(screen.getByText("Charger 4").closest("button")?.textContent).toContain("350 kW");
+  fireEvent.click(screen.getByRole("button", { name: /定位最近 ≥150 kW 公开站/ }));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("Charger 3");
+  expect(screen.getByLabelText("商家详情").textContent).toContain("单接口最高标注：150 kW");
+  fireEvent.click(screen.getByText("Charger 6"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("单接口最高标注：未知");
+  fireEvent.click(screen.getByText("充电站"));
+  expect(fetch).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByText("刷新结果"));
+  await screen.findByText(/定位最近公开站（≥150 kW）/);
+  expect(screen.getAllByRole("button", { name: /定位最近/ })).toHaveLength(1);
+});
+
+it("loads chargers on demand, sorts by distance and keeps private pins separate", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockResolvedValueOnce(Response.json({ elements: [
+      { type: "way", id: 1, center: { lat: 47.38, lon: 7.31 }, tags: { amenity: "charging_station", brand: "Far" } },
+      { type: "node", id: 2, lat: 47.361, lon: 7.307, tags: { amenity: "charging_station", operator: "Near", "addr:full": "Rue 1" } },
+      { type: "node", id: 3, lat: 47.361, lon: 7.307, tags: { amenity: "charging_station", name: "Private", access: "private" } },
+    ] })).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.4,8.5,Private address" } });
+  fireEvent.click(screen.getByText("充电站"));
+  await screen.findByText("周边 3 km · 充电站记录 (2)");
+  const query = new URL(fetch.mock.calls[1][0]).searchParams.get("data");
+  expect(query).toContain('["amenity"="charging_station"]');
+  expect(query).not.toMatch(/Local|Private|47\.4000/);
+  expect(screen.getByText("Near").compareDocumentPosition(screen.getByText("Far")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByText("Private")).toBeNull();
+  expect(screen.getByText("Local")).toBeTruthy();
+  fireEvent.click(screen.getByText("Near"));
+  expect(screen.getByLabelText("商家详情").textContent).toContain("未标注，请现场确认");
+  expect(screen.getByText("来源 ↗").getAttribute("href")).toMatch(/node\/2$/);
+  fireEvent.click(screen.getByText("汽车商家"));
+  await screen.findByText(/暂无公开汽车商家记录/);
+  expect(screen.queryByText("Near")).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("retries only the failed lookup stage and keeps the original centre despite unsent input", async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockRejectedValueOnce(new Error("geocoder offline"))
+    .mockResolvedValueOnce(Response.json({ results: [{ attrs: { lat: 46.95, lon: 7.44 } }] }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ elements: [{
+      type: "node", id: 7, lat: 46.95, lon: 7.44, tags: { shop: "car", name: "Garage", brand: "Toyota", "addr:full": "Rue 1" },
+    }] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  const input = screen.getByLabelText("城市、邮编或地址");
+  fireEvent.change(input, { target: { value: "Bern" } });
+  fireEvent.click(screen.getByText("搜索地点"));
+  fireEvent.click(await screen.findByText("重试定位"));
+  expect(fetch.mock.calls[2][0]).toBe(fetch.mock.calls[1][0]);
+  await screen.findByText("重试商家查询");
+  fireEvent.change(input, { target: { value: "Zürich" } });
+  fireEvent.click(screen.getByText("重试商家查询"));
+  fireEvent.change(await screen.findByLabelText("商家类型与销售品牌"), { target: { value: "brand:toyota" } });
+  fireEvent.click(screen.getByText("汽车商家"));
+  expect(screen.getByDisplayValue("Toyota (1)")).toBeTruthy();
+  expect(screen.getByText("直线距离起点：搜索「Bern」")).toBeTruthy();
+  expect(fetch.mock.calls[4][0]).toBe(fetch.mock.calls[3][0]);
+  expect(fetch).toHaveBeenCalledTimes(5);
+});
+
+it("distinguishes a failed charging lookup from an empty result and ignores stale station responses", async () => {
+  let finish!: (response: Response) => void;
+  const late = new Promise<Response>(resolve => { finish = resolve; });
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(Response.json({ elements: [] }))
+    .mockReturnValueOnce(late).mockResolvedValueOnce(Response.json({ elements: [] }));
+  vi.stubGlobal("fetch", fetch);
+  render(<SwissRegionsPage />);
+  await screen.findByText(/暂无公开汽车商家记录/);
+  const stations = screen.getByRole("button", { name: "充电站" });
+  fireEvent.click(stations);
+  await screen.findByText(/在线查询暂不可用/);
+  expect(screen.queryByText(/充电站记录 \(0\)/)).toBeNull();
+  fireEvent.click(screen.getByText("重试充电站查询"));
+  await screen.findByText(/充电站记录 \(0\)/);
+  expect(screen.getByText(/不代表没有充电设施/)).toBeTruthy();
+  fireEvent.click(screen.getByText("刷新结果"));
+  fireEvent.click(stations);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  fireEvent.click(screen.getByText("汽车商家"));
+  await screen.findByText(/暂无公开汽车商家记录/);
+  await act(async () => {
+    finish(Response.json({ elements: [{ type: "node", id: 1, lat: 47.36, lon: 7.31,
+      tags: { name: "Late", amenity: "charging_station" } }] }));
+    await late;
+  });
+  expect(screen.getByText("周边 3 km · 公开商家 (1)")).toBeTruthy();
 });
 
 it("uses only a nearby street for public shops with no address and never looks up local pins", async () => {
