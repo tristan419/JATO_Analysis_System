@@ -475,12 +475,15 @@ export interface VehicleImportParsedRowsPayload {
   removeVins?: boolean;
 }
 
+export type VehicleBackfillConfirmation = "confirmHistorical" | "confirmHistoricalSurcharge" | "confirmUndatedDefaultFob";
+
 export interface VehicleBackfillPreview {
   sheets: string[];
   sheet?: string | null;
   importId?: string | null;
   piCodes?: string[];
   warnings?: string[];
+  requiredConfirmations?: Partial<Record<VehicleBackfillConfirmation, string[]>>;
   lines?: {
     materialCode: string;
     skipped: number;

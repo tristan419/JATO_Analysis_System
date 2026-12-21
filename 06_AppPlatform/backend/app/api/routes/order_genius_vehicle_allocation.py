@@ -1142,6 +1142,7 @@ def preview_import(
                 json.dump({"owner": user.name, "rows": rows, "backfill": plan}, handle)
         return {"sheets": sheets, "sheet": backfill_sheet or next(iter(sheets), None),
                 "importId": import_id if len(plan["skipVins"]) != len(rows) else None,
+                "requiredConfirmations": plan["requiredConfirmations"],
                 "lines": plan["lines"], "piCodes": sorted({target[1] for target in plan["targets"].values()}),
                 "warnings": list(dict.fromkeys(row["logisticsWarning"] for row in rows if row.get("logisticsWarning")))}
     preview = _store_import_preview(session, user, rows, import_id, _clean(pi_code.upper()) if pi_code else None,
@@ -1198,6 +1199,7 @@ def apply_import(
     import_id: str,
     session: Session = Depends(get_db_session),
     user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
+    confirmations: dict | None = None,
 ) -> dict:
     json_path = IMPORT_SESSION_DIR / f"{import_id}.json"
     xlsx_path = IMPORT_SESSION_DIR / f"{import_id}.xlsx"
@@ -1217,7 +1219,7 @@ def apply_import(
         if payload.get("owner") != user.name:
             raise HTTPException(403, "Preview belongs to another user. Upload again")
         _validate_country(session, user, backfill["country"])
-        result = apply_order_backfill(session, rows, backfill, user.name, ordering_brands(session, user))
+        result = apply_order_backfill(session, rows, backfill, user.name, ordering_brands(session, user), confirmations)
     elif vin_preview:
         if payload.get("owner") != user.name:
             raise HTTPException(403, "Preview belongs to another user. Upload again / 此预览属于其他账号，请重新上传")

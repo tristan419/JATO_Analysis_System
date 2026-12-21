@@ -149,12 +149,46 @@ def test_model_shares_keep_all_competitors_and_split_powertrains_without_double_
         swiss.read_swiss_regions(selected, share_period=period, share_canton="FL")
 
 
+def test_candidate_swiss_sandbox_does_not_unlock_national_updates(tmp_path, monkeypatch):
+    sandbox = tmp_path / "candidate" / "swiss_regions"
+    monkeypatch.setattr(swiss, "CANDIDATE_ROOT", sandbox)
+    monkeypatch.setattr(swiss, "ROOT", sandbox)
+    monkeypatch.setenv("APP_RELEASE_ROLE", "candidate")
+    monkeypatch.setenv("APP_JATO_MONTHLY_ENABLED", "false")
+    monkeypatch.setenv("APP_RELEASE_SLOT", "8000")
+    app = FastAPI()
+    app.include_router(msrp_monthly_update.swiss_router)
+    app.include_router(msrp_monthly_update.router)
+    user = UserContext("admin", "tester")
+    app.dependency_overrides[get_authenticated_user] = lambda: user
+    client = TestClient(app)
+    files = {"file": ("regions.xlsx", b"synthetic")}
+    preview = "/msrp/swiss-regions/preview"
+    assert client.post(preview, files=files).status_code == 423
+    monkeypatch.setenv("APP_RELEASE_SLOT", "8001")
+    assert client.post("/msrp/monthly-update-jobs", files=files).status_code == 423
+    user = UserContext("editor", "tester")
+    assert client.post(preview, files=files).status_code == 403
+    user = UserContext("admin", "tester")
+    months = {"2026-11": {"cars": {"ZH": 5}}}
+    monkeypatch.setattr(swiss, "digest_swiss_regions", lambda _, detail: months)
+    batch = client.post(preview, files=files).json()
+    assert swiss.read_swiss_regions()["months"] == {}
+    result = client.post("/msrp/swiss-regions/publish", data={"preview_id": batch["id"]})
+    assert result.json()["months"] == months
+    assert (sandbox / "registrations.json").is_file()
+    monkeypatch.setattr(swiss, "ROOT", tmp_path / "active")
+    assert swiss.read_swiss_regions()["months"] == {}
+    assert client.post(preview, files=files).status_code == 423
+
+
 def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch):
     monkeypatch.setattr(swiss, "ROOT", tmp_path / "swiss_regions")
     monkeypatch.setattr(swiss.monthly, "MONTHLY_UPDATE_JOB_ROOT", tmp_path / "national")
     app = FastAPI()
     app.include_router(market_scan.router)
     app.include_router(msrp_monthly_update.router)
+    app.include_router(msrp_monthly_update.swiss_router)
     user = UserContext("viewer", "tester")
     db = Mock()
     account = SimpleNamespace(primary_country_code="DE", secondary_country_codes=[])

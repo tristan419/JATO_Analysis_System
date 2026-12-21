@@ -1,5 +1,6 @@
 """Swiss registrations have a different grain; never write to national JATO artifacts."""
 
+import os
 from collections.abc import Iterator, Sequence
 from contextlib import closing
 from datetime import datetime
@@ -30,7 +31,20 @@ REGIONS = {
     "Furstentum Liechtenstein": "FL", "?": "unknown", "": "unknown",
 }
 VEHICLES = {"Cars registrations": "cars", "Light Commercial Vehicles registrations": "lcv"}
-ROOT = monthly.MONTHLY_UPDATE_JOB_ROOT.parent / "swiss_regions"
+# The preview service can only persist its own files in its systemd CacheDirectory.
+CANDIDATE_ROOT = Path("/var/cache/jato-candidate/swiss_regions")
+ROOT = (CANDIDATE_ROOT if os.getenv(monthly.RELEASE_ROLE_ENV, "").strip().lower() == "candidate"
+        else monthly.MONTHLY_UPDATE_JOB_ROOT.parent / "swiss_regions")
+
+
+def require_swiss_update() -> None:
+    if ROOT == CANDIDATE_ROOT:
+        if os.getenv("APP_RELEASE_SLOT") != "8001" or os.getenv(monthly.RELEASE_ROLE_ENV) != "candidate":
+            raise HTTPException(423, "Swiss regional imports require an isolated Candidate slot.")
+        return
+    monthly.require_jato_monthly_enabled()
+
+
 Months = dict[str, dict[str, dict[str, int]]]
 FILTERS = {
     "body_type": "Body type", "segment": "细分市场（按车长）", "origin": "车系",

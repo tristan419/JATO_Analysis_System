@@ -619,9 +619,12 @@ async function uploadVinFile() {
 }
 
 describe("PI-scoped BOM + VIN import", () => {
-  it("restores a missing order without selecting a PI and invalidates preview when the date changes", async () => {
+  it.each([false, true])("restores a missing order and resets confirmations on date change (historical: %s)", async historical => {
     testRole.value = "editor";
     const review = vi.spyOn(api, "previewVehicleOrderBackfill").mockResolvedValue({
+      requiredConfirmations: historical ? {
+        confirmHistorical: ["BOM-ONE"], confirmHistoricalSurcharge: ["BOM-ONE"], confirmUndatedDefaultFob: ["BOM-ONE"],
+      } : {},
       importId: "restore-1", sheets: [], lines: [{ materialCode: "BOM-ONE", selected: 1, generated: 0,
         addQuantity: 2, newUnits: 3, skipped: 0, reuse: 0, fobEur: 18000 }],
     });
@@ -639,13 +642,28 @@ describe("PI-scoped BOM + VIN import", () => {
     fireEvent.click(screen.getByText(/Preview order changes/));
     expect(await screen.findByText("1 → 3")).toBeTruthy();
     expect(review).toHaveBeenCalledWith(file, "CH", "2026-09-22", "");
+    if (historical) {
+      fireEvent.click(screen.getByLabelText(/materials stay Historical.*BOM-ONE/));
+      expect(screen.getByText(/Confirm order changes/).hasAttribute("disabled")).toBe(true);
+    }
     fireEvent.change(date, { target: { value: "2026-09-23" } });
     expect(screen.queryByText(/Confirm order changes/)).toBeNull();
     expect(save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText(/Preview order changes/));
-    fireEvent.click(await screen.findByText(/Confirm order changes/));
+    const apply = await screen.findByText(/Confirm order changes/);
+    if (historical) {
+      for (const label of [/colour surcharge differences.*BOM-ONE/, /undated default FOB.*BOM-ONE/, /materials stay Historical.*BOM-ONE/]) {
+        expect(apply.hasAttribute("disabled")).toBe(true);
+        fireEvent.click(screen.getByLabelText(label));
+      }
+    }
+    expect(apply.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(apply);
     await waitFor(() => expect(api.getVehicleAllocationPi).toHaveBeenCalledWith(PI));
-    expect(save).toHaveBeenCalledWith("restore-1");
+    if (historical) expect(save).toHaveBeenCalledWith("restore-1", {
+      confirmHistorical: true, confirmHistoricalSurcharge: true, confirmUndatedDefaultFob: true,
+    });
+    else expect(save).toHaveBeenCalledWith("restore-1");
   });
 
   it("counts identical date issues across BOMs but keeps separate voyages and source dates distinct", async () => {

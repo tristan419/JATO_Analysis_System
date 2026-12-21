@@ -33,7 +33,9 @@ from app.services.jato_monthly_update_service import (
     run_jato_monthly_update_cleanup,
     upload_jato_monthly_update_chunk,
 )
-from app.services.swiss_regions import preview_swiss_regions, publish_swiss_regions
+from app.services.swiss_regions import preview_swiss_regions, publish_swiss_regions, require_swiss_update
+
+swiss_router = APIRouter(prefix="/msrp", tags=["msrp"], dependencies=[Depends(require_swiss_update)])
 
 router = APIRouter(
     prefix="/msrp",
@@ -86,7 +88,7 @@ def _swiss_admin(user: UserContext = Depends(get_authenticated_user)) -> UserCon
     return user
 
 
-@router.post("/swiss-regions/preview")
+@swiss_router.post("/swiss-regions/preview")
 def preview_swiss_registrations(
     file: UploadFile = File(...),
     user: UserContext = Depends(_swiss_admin),
@@ -94,7 +96,7 @@ def preview_swiss_registrations(
     return preview_swiss_regions(file, user.name)
 
 
-@router.post("/swiss-regions/publish")
+@swiss_router.post("/swiss-regions/publish")
 def publish_swiss_registrations(
     preview_id: str = Form(...),
     user: UserContext = Depends(_swiss_admin),

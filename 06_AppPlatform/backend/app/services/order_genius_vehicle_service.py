@@ -190,17 +190,11 @@ def update_pi_line(session: Session, pi_line_code: str, payload: dict[str, Any],
     return result
 
 
-def _validate_historical_backfill_request(
+def _historical_backfill_review(
     session: Session,
     default_country: str,
     line_items: list[dict[str, Any]],
-    year: int,
-    month: int,
-    requested_order_date: date | None,
-    include_historical: bool,
-    confirm_historical: bool,
-    confirm_historical_surcharge: bool,
-) -> set[str]:
+) -> tuple[set[str], bool]:
     historical_codes: set[str] = set()
     surcharge_review_required = False
     for item in line_items:
@@ -233,6 +227,21 @@ def _validate_historical_backfill_request(
                     or round(saved_amount, 2) != round(float(current_amount), 2)
                 ):
                     surcharge_review_required = True
+    return historical_codes, surcharge_review_required
+
+
+def _validate_historical_backfill_request(
+    session: Session,
+    default_country: str,
+    line_items: list[dict[str, Any]],
+    year: int,
+    month: int,
+    requested_order_date: date | None,
+    include_historical: bool,
+    confirm_historical: bool,
+    confirm_historical_surcharge: bool,
+) -> set[str]:
+    historical_codes, surcharge_review_required = _historical_backfill_review(session, default_country, line_items)
     if not historical_codes:
         return historical_codes
     if (year, month) > (date.today().year, date.today().month):
@@ -744,6 +753,7 @@ def plan_order_backfill(session: Session, rows: list[dict], country: str, order_
         elif not vehicle.vin and placed in (None, order_date):
             slots.setdefault(vehicle.material_code, []).append((vehicle, placed))
     lines, targets = [], {}
+    required: dict[str, list[str]] = {}
     for code, file_vins in by_material.items():
         sku = og_repo.get_current_baseline_sku_by_code(session, code)
         if not sku or (allowed_brands is not None and (sku.brand or "").upper() not in allowed_brands):
@@ -766,10 +776,19 @@ def plan_order_backfill(session: Session, rows: list[dict], country: str, order_
         if new_units:
             if generated != existing.get("generatedVehicleCount", 0) or generated > selected:
                 raise HTTPException(409, f"{code}: check the existing PI and selection totals first")
-            _validate_historical_backfill_request(session, country, [{"materialCode": code, "quantity": new_units}],
-                                                  year, month, order_date, False, False, False)
-            pricing_date = _resolve_pi_pricing_date(session, country, code, year, month, order_date)
-            price = _line_payload_from_material(session, country, code, {}, pricing_date=pricing_date).get("fobEur")
+            historical, surcharge = _historical_backfill_review(
+                session, country, [{"materialCode": code, "quantity": new_units}])
+            pricing_date = _resolve_pi_pricing_date(session, country, code, year, month, order_date,
+                                                    historical_backfill=bool(historical))
+            quote = _line_payload_from_material(session, country, code, {}, pricing_date=pricing_date,
+                                                historical_backfill=bool(historical), preview_only=True)
+            if historical:
+                required.setdefault("confirmHistorical", []).append(code)
+            if surcharge:
+                required.setdefault("confirmHistoricalSurcharge", []).append(code)
+            if quote.get("undatedDefaultFob"):
+                required.setdefault("confirmUndatedDefaultFob", []).append(code)
+            price = quote.get("fobEur")
             if not price or price <= 0:
                 raise HTTPException(409, f"{code}: no valid country price on the order date")
         lines.append({"materialCode": code, "skipped": len(file_vins) - len(pending),
@@ -778,22 +797,27 @@ def plan_order_backfill(session: Session, rows: list[dict], country: str, order_
                       "addQuantity": max(0, generated + new_units - selected) if new_units else 0,
                       "version": cells[code].row_version if cells[code] else 0})
     return {"country": country, "orderDate": order_date.isoformat(), "lines": lines,
-            "targets": targets, "skipVins": sorted(occupied)}
+            "targets": targets, "skipVins": sorted(occupied), "requiredConfirmations": required}
 
 
 def apply_order_backfill(session: Session, rows: list[dict], plan: dict, username: str,
-                         allowed_brands: set[str] | None) -> dict:
+                         allowed_brands: set[str] | None, confirmations: dict | None = None) -> dict:
     country, placed = plan["country"], date.fromisoformat(plan["orderDate"])
     try:
         with session.begin_nested():
             if plan_order_backfill(session, rows, country, placed, allowed_brands, lock=True) != plan:
                 raise HTTPException(409, "Order, price or VIN changed. Preview again.")
+            required = plan["requiredConfirmations"]
+            for key, materials in required.items():
+                if not confirmations or confirmations.get(key) is not True:
+                    raise HTTPException(409, f"Review and confirm {key}: {', '.join(materials)}")
             items = []
             for line in plan["lines"]:
                 code = line["materialCode"]
                 if line["addQuantity"]:
                     update_quantity_cell(session, country, placed.year, placed.month, code,
-                                         line["selected"] + line["addQuantity"], username, line["version"])
+                                         line["selected"] + line["addQuantity"], username, line["version"],
+                                         include_historical=code in required.get("confirmHistorical", []))
                 if line["newUnits"]:
                     items.append({"materialCode": code, "quantity": line["newUnits"]})
             codes = sorted({slot[1] for slot in plan["targets"].values()})
@@ -801,6 +825,8 @@ def apply_order_backfill(session: Session, rows: list[dict], plan: dict, usernam
                 generated = generate_from_order_matrix(session, {
                     "countryCode": country, "orderYear": placed.year, "orderMonth": placed.month,
                     "orderDate": placed.isoformat(), "lineItems": items, "remark": "Restored from VIN import",
+                    "includeHistorical": "confirmHistorical" in required,
+                    **{key: True for key in required},
                 }, username, allowed_brands)
                 codes.append(generated["piCode"])
                 prices = {line["materialCode"]: line["fobEur"] for line in plan["lines"] if line["newUnits"]}
@@ -1579,6 +1605,7 @@ def _line_payload_from_material(
     pricing_date: date | None = None,
     historical_backfill: bool = False,
     confirm_undated_default: bool = False,
+    preview_only: bool = False,
 ) -> dict:
     payload = dict(item)
     if not material_code:
@@ -1624,7 +1651,9 @@ def _line_payload_from_material(
             payload["fobEur"] = dated_fob
             return _apply_historical_price_override(payload, item, historical_backfill)
     if fob:
-        if historical_backfill and not confirm_undated_default:
+        if historical_backfill and preview_only:
+            payload["undatedDefaultFob"] = True
+        elif historical_backfill and not confirm_undated_default:
             raise HTTPException(
                 status_code=409,
                 detail=(
