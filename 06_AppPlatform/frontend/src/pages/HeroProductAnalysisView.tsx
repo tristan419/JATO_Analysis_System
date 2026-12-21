@@ -876,7 +876,8 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
   const deckRequestPayload = useMemo(() => ({
     countries: requestSelectedCountries,
     price_country: priceCountry || undefined,
-    tracking_country: currentTrackingCountry || undefined,
+    // The server defaults to the price country. Echoing that default would fetch the deck twice.
+    tracking_country: trackingCountry || undefined,
     target_period: period || undefined,
     sales_mode: salesMode,
     segment: "SUV A0",
@@ -890,7 +891,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
     country_rank_scope: "selected" as const,
     top_models: requestTopModels,
     hero_models: requestHeroModels,
-  }), [countryLimit, currentTrackingCountry, period, priceCountry, priceSource, requestHeroModels, requestSelectedCountries, requestTopModels, salesMode, selectedFuelTypes, topN]);
+  }), [countryLimit, period, priceCountry, priceSource, requestHeroModels, requestSelectedCountries, requestTopModels, salesMode, selectedFuelTypes, topN, trackingCountry]);
   const deckRequestKey = useMemo(() => JSON.stringify(deckRequestPayload), [deckRequestPayload]);
   const refreshDeck = useCallback(() => {
     deckCache.current.clear();

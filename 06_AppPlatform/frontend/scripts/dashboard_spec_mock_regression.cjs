@@ -632,6 +632,34 @@ async function main() {
     await firstScanView(() => openScan('/market/overview?activePage=origin'), 'origin');
     await firstScanView(() => openScan('/market/overview'), 'overview');
 
+    const trackingRequests = [];
+    const countries = [{ value: '西班牙', label: 'Spain' }, { value: '瑞士', label: 'Switzerland' }];
+    await page.route('**/v1/market-scan/hero-product-deck', route => {
+      const { tracking_country } = route.request().postDataJSON();
+      trackingRequests.push(tracking_country);
+      const selection = countries.find(country => country.value === tracking_country) ?? countries[0];
+      const benchmark = { ranking: [], productRows: [] };
+      return route.fulfill({ json: {
+        metadata: {
+          availableCountries: countries, selectedPriceCountry: countries[0], selectedTrackingCountry: selection,
+          availablePeriods: [{ value: '2026-10', label: 'Oct' }], resolvedPeriod: '2026-10',
+          selectedSegment: 'SUV A0', selectedFuelType: 'BEV',
+          labels: { marketScopeLabel: selection.label, currentMonthShort: 'Oct' },
+        },
+        pages: { benchmark, benchmarkWithChannel: benchmark },
+      } });
+    });
+    await openScan('/market/advanced-analysis?mode=hero-product');
+    const hero = page.locator('.hero-product-hero');
+    await hero.getByText('Spain', { exact: true }).waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.deepEqual(trackingRequests, [undefined], 'Default country must not refetch the deck');
+    await page.getByRole('button', { name: /Hero Product 控制/ }).click();
+    await page.locator('label.market-scan-field').filter({ hasText: 'Track Country' }).locator('select').selectOption('瑞士');
+    await hero.getByText('Switzerland', { exact: true }).waitFor();
+    await page.waitForLoadState('networkidle');
+    assert.deepEqual(trackingRequests, [undefined, '瑞士']);
+
     console.log(JSON.stringify({
       status: 'ok',
       counters,
@@ -649,6 +677,7 @@ async function main() {
         'shared_filter_boot_not_repeated_on_route_switch',
         'not_found_route_renders_shell',
         'market_scan_link_and_tab_determine_first_request',
+        'hero_product_default_and_explicit_country_each_load_once',
       ],
     }, null, 2));
   } catch (error) {

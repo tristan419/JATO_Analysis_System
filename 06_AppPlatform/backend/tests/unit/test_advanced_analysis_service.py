@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pandas as pd
 import pytest
 
@@ -13,6 +15,39 @@ def clear_advanced_analysis_cache(monkeypatch: pytest.MonkeyPatch):
     yield
     advanced_analysis_service._WARMUP_RUN = False
     advanced_analysis_service.clear_advanced_analysis_cache()
+
+
+@pytest.mark.parametrize("country", ["CH", None, "AT"])
+def test_profile_options_match_monthly_fact_without_expansion(tmp_path, monkeypatch, country):
+    pytest.importorskip("duckdb")
+    service = advanced_analysis_service
+    source = pd.DataFrame(
+        [
+            ["CH", "SUV", "A", "Zero", "BEV", " AWD ", "fleet", None, 0],
+            ["CH", "SUV", "A", "Zero", "BEV", " AWD ", "fleet", 5, 6],
+            ["CH", "SUV", "B", "Only zero", "ICE", "fwd", "retail", 0, None],
+            ["CH", "Sedan", "C", "Missing", "PHEV", None, None, None, None],
+            ["DE", "Van", "D", "Other country", "HEV", None, None, 4, 2],
+        ],
+        columns=["country", "segment", "make", "model", "powertrain", "drive", "reg", "2026Jan", "2026Feb"],
+    )
+    path = tmp_path / "sales.parquet"
+    source.to_parquet(path, index=False)
+    columns = SimpleNamespace(
+        country_value="country", segment="segment", make="make", model="model", powertrain="powertrain",
+        drive_type="drive", registration_type="reg", origin=None, body_type=None, month_columns=["2026Jan", "2026Feb"],
+    )
+    monkeypatch.setattr(service, "_get_columns", lambda: columns)
+    monkeypatch.setattr(service.repo, "list_columns", lambda: list(source.columns))
+    monkeypatch.setattr(service.repo, "_resolve_dataset_path", lambda: path)
+    monkeypatch.setattr(service.repo, "current_dataset_token", lambda: "profile-test")
+    monthly = service.build_fact_sales_monthly(country=country)
+    compact = service.build_fact_sales_monthly(country=country, profile_only=True)
+    assert "sales" not in compact and "period" not in compact
+    assert len(compact) == {"CH": 2, None: 3, "AT": 0}[country]
+    result = service.list_profile_filter_options(country=country)
+    monkeypatch.setattr(service, "build_fact_sales_monthly", lambda **_: monthly)
+    assert result == service.list_profile_filter_options(country=country, cache_scope="reference")
 
 
 def test_mutable_analysis_cache_is_separate_from_active_summaries(
