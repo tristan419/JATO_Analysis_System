@@ -38,7 +38,7 @@ import { isAdminRole } from "../utils/pageNavigation";
 import { useAccountCountryOptions } from "../hooks/useAccountCountryOptions";
 import { useResolvedCountry } from "../hooks/useResolvedCountry";
 import { formatCountryCodeTooltip } from "../utils/jatoCountries";
-import { compareProductModels } from "../utils/orderGeniusProductSort";
+import { compareProductModels, sortBomVersions } from "../utils/orderGeniusProductSort";
 import {
   buildBomEditScopeKey,
   orderGeniusPowertrainColor as ptColor,
@@ -6625,7 +6625,7 @@ export function BomAdminPanel({
   const sortedVersionEntriesByModelKey = useMemo(() => {
     const result = new Map<string, [string, any[]][]>();
     for (const [modelKey, modelGroup] of modelGroups.entries()) {
-      result.set(modelKey, [...modelGroup.versions.entries()].sort(([a], [b]) => a.localeCompare(b)));
+      result.set(modelKey, sortBomVersions(modelGroup.versions));
     }
     return result;
   }, [modelGroups]);

@@ -256,6 +256,42 @@ describe("BOM Admin A load continuity", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("shows entry, mid and high trims in order within the same model and powertrain", async () => {
+    const response = bomResponse("JAECOO7 ICE");
+    const items = ["Exclusive-AWD", "Luxury-FWD", "Select-FWD"].map((version, index) => ({
+      ...response.items[0], brand: "JAECOO", powertrain: "ICE", version,
+      sourceFileName: "BOM", sourceSheetName: "JAECOO7 ICE", sourceRowNumber: [25, 14, 3][index],
+      materialCode: `CODE${index}`, bomTemplate: `T5**000${index}`,
+    }));
+    vi.spyOn(api, "getBomAdmin").mockResolvedValue({ ...response, items });
+    render(<BomAdminPanel isAdmin={true} />);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: /JAECOO7 ICE/ }));
+    expect(screen.getAllByText(/colour-SKUs ·/).map(el => el.textContent?.split(" ·")[0]))
+      .toEqual(["Select-FWD", "Luxury-FWD", "Exclusive-AWD"]);
+  });
+
+  it("orders unfamiliar trims by comparable market prices without weighting colours or mixing countries", async () => {
+    const response = bomResponse("Nova");
+    const items = [
+      // CH reverses the SE/CZ order by a large amount; NL lists only Zen.
+      { version: "Air", fobByCountry: { SE: { finalFobEur: 18000 }, CZ: { baseFobEur: 12000 }, CH: { baseFobEur: 10000 } } },
+      { version: "Orbit", fobByCountry: { SE: { finalFobEur: 15000 }, CZ: { baseFobEur: 11000 }, CH: { baseFobEur: 26000 } } },
+      { version: "Zen", colourTier: "dual", fobByCountry: { SE: { finalFobEur: 15800, colourSurchargeEur: 1000 }, NL: { baseFobEur: 40000 } } },
+      { version: "Zen", fobByCountry: { SE: { baseFobEur: 16000 } } },
+      { version: "V10", fobByCountry: { SE: { baseFobEur: 0 } } },
+      { version: "V2", fobByCountry: { SE: { status: "conflict", baseFobEur: 1 } } },
+    ].map((item, index) => ({
+      ...response.items[0], ...item, brand: "NEW", materialCode: `N${index}`, bomTemplate: `N**${index}`,
+    }));
+    vi.spyOn(api, "getBomAdmin").mockResolvedValue({ ...response, items });
+    render(<BomAdminPanel isAdmin={true} />);
+    await act(async () => { await Promise.resolve(); });
+    fireEvent.click(screen.getByRole("button", { name: /NEW Nova/ }));
+    expect(screen.getAllByText(/colour-SKUs ·/).map(el => el.textContent?.split(" ·")[0]))
+      .toEqual(["Zen", "Orbit", "Air", "V2", "V10"]);
+  });
+
   it("orders versions and BOM templates within a model independently of response order", async () => {
     const items = [
       { version: "Zulu", bomTemplate: "T5**0001" },
