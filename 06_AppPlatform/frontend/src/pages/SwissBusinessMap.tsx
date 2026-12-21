@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
-import sales from "../assets/swiss-sales-network.json";
+import { network as sales, salesSites } from "./swissSales";
 import { SwissPopulation, type Candidate } from "./SwissPopulation";
 import { drawSiteLayer, pointModes, type PointMode } from "./swissPointLayers";
 import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type NearbyResult, type Point } from "./swissBusinesses";
@@ -64,14 +64,10 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
 type CantonLayer = {
   counts: Record<string, number>; selected: string; name: string;
   select: (code: string) => void; showShops: () => void;
-  network?: { makes?: string[]; setMakes: (makes: string[]) => void };
+  network?: { makes?: string[]; setMakes: (makes: string[]) => void; cantons: Record<string, string> };
 };
 type MapPlace = Business & { canton?: string };
 
-const brandNames = new Map(sales.brands.map(b => [b.make, b.name]));
-const addresses = sales.addresses.map(site => ({
-  ...site, brand: site.codes.map(code => brandNames.get(code)).join(" · "),
-}));
 
 type ShopGroup = { key: string; label: string; places: Business[] };
 const unbranded = "未标注品牌";
@@ -196,12 +192,9 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [focus, setFocus] = useState<Business>();
   const display = network ? networkMode : mode;
   const gridSize = network ? gridMetres : metres;
-  const matching = useMemo(() => addresses.filter(site => (!region || site.canton === region)
-    && (!makes?.length || site.codes.some(code => makes.includes(code)))
-    && (!sharedOnly || site.codes.length > 1)
-    && (site.name + " " + site.address).toLowerCase().includes(term.trim().toLowerCase())),
+  const matching = useMemo(() => salesSites(makes, region, term, sharedOnly),
     [region, makes, term, sharedOnly]);
-  const focused = matching.find(site => site === focus);
+  const focused = matching.find(site => site.address === focus?.address);
   const sites = network ? matching : source === "dealers" ? dealers : source === "candidates" ? shortlist : nearbyPlaces;
   const dots = (showCantons && !network) || display === "dots";
   const places: MapPlace[] = layer ? dealers : [...dealers, ...nearbyPlaces,
@@ -487,16 +480,30 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           )}>{name}</button>;
         })}
       </div>
+      <select aria-label="网点所在州" value={region} onChange={e => layer.select(e.target.value)}>
+        <option value="">瑞士全国 · 所有州</option>
+        {Object.entries(network.cantons).sort().map(([code, name]) =>
+          <option key={code} value={code}>{code} · {name}</option>)}
+      </select>
       <label><input type="checkbox" checked={sharedOnly} onChange={e => setSharedOnly(e.target.checked)} /> 仅多品牌共址</label>
       <label><input type="checkbox" checked={shade} onChange={e => setShade(e.target.checked)} /> 叠加州级上牌量</label>
       <div className="swiss-search"><input type="search" value={term} onChange={e => setTerm(e.target.value)}
         aria-label="搜索竞品门店" placeholder="门店名称、城市或邮编" /></div>
-      <div className="swiss-legend">按销售地址去重 · 其中 {matching.filter(s => s.codes.length > 1).length} 处共址
+      <div className="swiss-network-counts">
+        <span>品牌网点<b>{matching.reduce((n, site) => n + site.points, 0)}</b></span>
+        <span>独立地址<b>{matching.length}</b></span>
+        <span>{makes && makes.length > 1 ? "组内共址" : "共址地址"}<b>{matching.filter(s => s.shared).length}</b></span>
+      </div>
+      <div className="swiss-legend">
         {region && <button onClick={() => layer.select("")}>清除 {region} ×</button>}
       </div>
       {focused && <section className="swiss-detail" aria-label="网点详情">
-        <small>{focused.canton} · {focused.brand}</small>
         <h2>{focused.name}</h2><p>{focused.address}</p>
+        {focused.listings.map(item => {
+          const make = sales.brands.find(b => b.make === item.make);
+          return <p key={item.make}><a target="_blank" rel="noreferrer" href={make?.url}>{make?.name} ↗</a> · {item.name}</p>;
+        })}
+        {focused.multiplePins && <small>同址坐标有差异，选择单品牌查看对应定位。</small>}
         <div><button onClick={() => {
           streetCamera.current = { center: [focused.lon, focused.lat], zoom: 13.7 };
           setQuery("");
@@ -512,7 +519,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           <strong>{site.name}</strong><span>{site.canton} · {site.brand}</span><span>{site.address}</span>
         </button>)}
       </div>
-      <small>共址按全部已核实品牌计算。搜索及共址仅筛地图，非实时名录。<a href={sales.source} target="_blank" rel="noreferrer">来源 ↗</a></small>
+      <small>仅含以上五品牌销售网点，未核实品牌不计零。多选仅计组内共址，搜索及共址不改变上牌口径。<a href={sales.source} target="_blank" rel="noreferrer">快照来源 ↗</a></small>
     </aside>}
     <div className="swiss-streets" data-mode={display}>
       <div className="swiss-canvas" ref={canvas} aria-label="在线街道底图" />

@@ -1,4 +1,4 @@
-import { Popup, type GeoJSONSource, type Map as StreetMap, type MapLayerMouseEvent } from "maplibre-gl";
+import { Popup, type ExpressionSpecification, type GeoJSONSource, type Map as StreetMap, type MapLayerMouseEvent } from "maplibre-gl";
 import type { Business, Point } from "./swissBusinesses";
 
 export const pointModes = { dots: "散点", cluster: "聚合", heat: "热力图", grid: "网格" };
@@ -52,19 +52,25 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
       "fill-opacity": 0.64, "fill-outline-color": "#104688",
     } });
   } else {
+    const radius: ExpressionSpecification = ["step", ["coalesce", ["get", "point_count"], 1], 6, 2, 15, 10, 18, 50, 21, 100, 24];
+    if (mode === "cluster") {
+      view.addLayer({ id: "site-rings", type: "circle", source, filter: ["has", "point_count"],
+        paint: { "circle-radius": ["+", radius, 5], "circle-color": "#0d4479", "circle-opacity": 0.18 } });
+    }
     view.addLayer({ id: "site-points", type: "circle", source, paint: {
-      "circle-radius": mode === "heat" ? 4 : ["step", ["coalesce", ["get", "point_count"], 1], 6, 2, 15, 10, 19, 50, 24],
-      "circle-color": ["case", ["has", "point_count"], "#174888", "#1478b9"],
-      "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
+      "circle-radius": mode === "heat" ? 4 : radius,
+      "circle-color": ["step", ["coalesce", ["get", "point_count"], 1], "#1686ae", 2, "#0b716f", 5, "#1657a4", 10, "#142f58"],
+      "circle-stroke-color": "#fff", "circle-stroke-width": 1.8,
     } });
   }
   if (mode === "cluster" || mode === "grid") {
     view.addLayer({ id: "site-labels", type: "symbol", source,
       layout: {
         "text-field": ["to-string", ["coalesce", ["get", mode === "grid" ? "count" : "point_count"], ""]],
-        "text-font": ["Noto Sans Bold"], "text-size": 13, "text-allow-overlap": mode === "cluster",
+        "text-font": ["Noto Sans Bold"], "text-size": mode === "grid" ? 15 : 16, "text-allow-overlap": mode === "cluster",
       },
-      paint: { "text-color": "#fff", "text-halo-width": 1.5, "text-halo-color": "#174888" },
+      paint: mode === "grid" ? { "text-color": "#0b2949", "text-halo-width": 2.5, "text-halo-color": "#ffffff" }
+        : { "text-color": "#fff" },
     });
   }
 
@@ -106,6 +112,7 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
     view.off("click", target, click);
     if (!view.getSource(source)) return;
     if (mode === "cluster" || mode === "grid") view.removeLayer("site-labels");
+    if (mode === "cluster") view.removeLayer("site-rings");
     view.removeLayer(target);
     if (mode === "heat") view.removeLayer("site-density");
     view.removeSource(source);

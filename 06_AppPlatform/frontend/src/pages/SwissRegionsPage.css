@@ -48,6 +48,24 @@
 .swiss-brands button[aria-pressed=true] { color: white; background: #155cb6; border-color: #155cb6; }
 .swiss-network label { font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .swiss-network input { accent-color: #155cb6; }
+.swiss-network > select { padding: 8px; color: #20344b; background: white; border: 1px solid #d4dfec; border-radius: 8px; font: inherit; }
+.swiss-network-counts {
+  display: grid; grid-template-columns: repeat(3, 1fr); padding: 10px 0; background: #f1f6fa;
+  border-radius: 10px; text-align: center; font-size: 12px; color: #49617a;
+}
+.swiss-network-counts span + span { border-left: 1px solid #d3e2eb; }
+.swiss-network-counts b { display: block; margin-top: 3px; font: 650 22px/1.2 system-ui; font-variant-numeric: tabular-nums; color: #143656; }
+.swiss-network-counts span:last-child b { color: #00746d; }
+.swiss-verdict { display: grid; gap: 7px; font-size: 13px; line-height: 1.5; }
+.swiss-verdict button {
+  padding: 10px 12px; border: 0; border-radius: 8px; color: #005b53; background: #e4f5f1;
+  text-align: left; font: inherit; cursor: pointer;
+}
+.swiss-verdict button:hover { background: #cff0e8; }
+.swiss-verdict table { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+.swiss-verdict :is(td, th) { padding: 5px 2px; border-bottom: 1px solid #e6edf4; }
+.swiss-verdict th:first-child { text-align: left; }
+.swiss-verdict thead, .swiss-verdict small { color: #4a627a; font-size: 12px; }
 .swiss-network .swiss-detail h2 { font-size: 15px; }
 .swiss-network .swiss-detail { font-size: 13px; padding: 10px; }
 .swiss-canvas { width: 100%; height: 100%; }

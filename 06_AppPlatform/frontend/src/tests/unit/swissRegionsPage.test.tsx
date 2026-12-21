@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
 import { siteGrid } from "../../pages/swissPointLayers";
+import { salesSites } from "../../pages/swissSales";
 import { gridPoint, populationReach } from "../../pages/SwissPopulation";
 import population from "../../assets/swiss-population-2021.json";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
@@ -53,6 +54,32 @@ it("opens the verified national network, deduplicates addresses and links canton
   fireEvent.click(screen.getByText("重置视图"));
   expect(screen.getByText("201 个点")).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("distinguishes verified sales addresses from brand listings and preserves each brand's pin", () => {
+  const sites = salesSites([], "", "", false);
+  expect(sites).toHaveLength(201);
+  expect(sites.reduce((n, site) => n + site.points, 0)).toBe(288);
+  expect(sites.filter(site => site.shared)).toHaveLength(63);
+  expect(salesSites(["SKODA"], "", "", true)).toHaveLength(45);
+  expect(salesSites(["SKODA", "VOLKSWAGEN"], "", "", true)).toHaveLength(34);
+  expect(salesSites(["AUDI"], "ZG", "Alte Steinhauserstrasse 1", false)).toMatchObject([
+    { name: "Audi Center AMAG Zug", lat: 47.1861859, multiplePins: true, points: 1 },
+  ]);
+  expect(salesSites(["SKODA"], "ZG", "Audi Center", false)).toHaveLength(0);
+  expect(salesSites(["TOYOTA"], "", "", false)).toHaveLength(0);
+});
+
+it("shows the brand distribution gap and updates sales per site with the canton selector", async () => {
+  const months = { "2026-11": { cars: { ...zeros, ZH: 100 } } };
+  request.mockResolvedValueOnce({ months, options: { make: ["TESLA"] } })
+    .mockResolvedValueOnce({ byMake: { TESLA: months } });
+  render(<SwissRegionsPage />);
+  const verdict = await screen.findByLabelText("竞品网络结论");
+  expect(verdict.textContent).toContain("优先复核 Zürich");
+  fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "ZH" } });
+  expect(verdict.querySelector("tbody tr")?.lastChild?.textContent).toBe("50");
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it("ignores a cancelled report when switching from the network to a shop", async () => {
