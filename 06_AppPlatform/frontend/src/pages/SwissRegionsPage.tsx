@@ -120,6 +120,12 @@ function BrandComparison({ filters, available, period, vehicle, select }: {
   const first = rows[0], last = rows[rows.length - 1];
   const units = rows.reduce((sum, row) => sum + row.total, 0);
   const points = rows.reduce((sum, row) => sum + row.stores, 0);
+  const shared = network.sharedAddresses.map(({ makes, count }) => ({
+    makes: makes.filter(make => rows.some(row => row.make === make)), count,
+  })).filter(group => group.makes.length > 1);
+  const sharedCount = shared.reduce((sum, group) => sum + group.count, 0);
+  const addresses = points - shared.reduce((sum, group) => sum + group.count * (group.makes.length - 1), 0);
+  const showOverlap = !excludeAI && rows.length > 1;
   const omitted = (filters.make?.length ? filters.make : brands.map(b => b.make))
     .filter(make => !rows.some(row => row.make === make));
   return <details className="swiss-match">
@@ -131,12 +137,18 @@ function BrandComparison({ filters, available, period, vehicle, select }: {
           : <span>缺少完整累计数据，暂不排名。</span>}
     </summary>
     <label><input type="checkbox" checked={excludeAI} onChange={e => setExcludeAI(e.target.checked)} /> 排除 AI 州复核（仅影响本对比）</label>
+    {showOverlap && <div>
+      <strong>组内 {points} 个品牌网点 · {addresses} 个独立地址 · {sharedCount} 处多品牌共址</strong>
+      <small>{network.sharedAddressBasis}</small>
+    </div>}
     {rows.map(({ name, make, stores, total, presence, match, reach, peak, residents20km }) =>
       <div key={make}>
         <b>{name} · 匹配 {match.toFixed(1)}%</b>
         <span>{stores} 店 / {presence} 州 · 覆盖 {reach.toFixed(1)}% 上牌（共 {format(total)} 辆）</span>
         <span>单点上牌 {format(Math.round(total / stores))} 辆{!excludeAI && ` · 20 km 人口覆盖 ${(100 * residents20km / network.population).toFixed(1)}%`}</span>
         {rows.length > 1 && <span>组内网点 {(100 * stores / points).toFixed(1)}% · 上牌 {(100 * total / units).toFixed(1)}%</span>}
+        {showOverlap && <span>与组内其他品牌共址 {shared.reduce((sum, group) =>
+          sum + (group.makes.includes(make) ? group.count : 0), 0)} / {stores} 店</span>}
         {peak.gap >= 0.05 && <button type="button" onClick={() => select(make, peak.code)}>
           {names[peak.code]} · 上牌占比高出网点 {peak.gap.toFixed(1)} 个百分点 ↗
         </button>}

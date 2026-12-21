@@ -172,12 +172,26 @@ it("compares sales sites with complete brand YTD, excluding FL, unknown and inco
   expect(screen.getByText(/13 店 .*覆盖 50.0% .*100 辆/)).toBeTruthy();
   expect(screen.getByText(/单点上牌 8 辆 .*20 km 人口覆盖 60.8%/)).toBeTruthy();
   expect(screen.getByText(/组内网点 14.9% · 上牌 50.0%/)).toBeTruthy();
+  expect(screen.getByText(/87 个品牌网点 · 87 个独立地址 · 0 处多品牌共址/)).toBeTruthy();
   expect(screen.getByText(/未排名：AUDI/)).toBeTruthy();
   expect(screen.getByText(/Tesla 分布最接近/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText(/排除 AI 州复核/));
   expect(screen.getByText(/13 店 .*覆盖 100.0% .*50 辆/)).toBeTruthy();
   expect(screen.queryByText(/20 km 人口覆盖/)).toBeNull();
+  expect(screen.queryByText(/独立地址/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("counts a multi-brand address once and intersects co-location groups with the ranked brands", async () => {
+  const months = { "2026-01": { cars: { ...zeros, ZH: 50 } } };
+  const make = ["TESLA", "SKODA", "VOLKSWAGEN", "AUDI", "CUPRA"];
+  request.mockResolvedValueOnce({ months, options: { make } })
+    .mockResolvedValueOnce({ byMake: Object.fromEntries(make.map(code => [code, months])) });
+  render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("州级上牌"));
+  fireEvent.click(await screen.findByText(/品牌网络匹配/));
+  expect(screen.getByText(/288 个品牌网点 · 201 个独立地址 · 63 处多品牌共址/)).toBeTruthy();
+  expect(screen.getByText(/共址 45 \/ 74 店/)).toBeTruthy();
 });
 
 it("keeps the selected canton in the ranking viewport when the segment reorders it", async () => {

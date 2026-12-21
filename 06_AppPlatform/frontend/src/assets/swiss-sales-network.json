@@ -4,6 +4,20 @@
   "populationSource": "Eurostat GISCO Census 2021 V3 · CH 1 km grid · SwissPopulation.populationReach · 20 km union",
   "population": 8738823,
   "basis": "网点清单 · 销售=是，按品牌和地址去重。缺州的销售点按坐标与瑞士州界唯一匹配。仅为历史快照。",
+  "sharedAddressBasis": "以销售网点的完整地址去重，忽略大小写、空格、逗号、句点和连字符；同址不代表同一经销商、展厅或销售团队。",
+  "sharedAddresses": [
+    {"makes":["VOLKSWAGEN","SKODA"],"count":18},
+    {"makes":["AUDI","CUPRA","VOLKSWAGEN","SKODA"],"count":5},
+    {"makes":["AUDI","VOLKSWAGEN","SKODA"],"count":9},
+    {"makes":["CUPRA","SKODA"],"count":8},
+    {"makes":["AUDI","SKODA"],"count":2},
+    {"makes":["AUDI","CUPRA","SKODA"],"count":1},
+    {"makes":["CUPRA","VOLKSWAGEN","SKODA"],"count":2},
+    {"makes":["AUDI","VOLKSWAGEN"],"count":10},
+    {"makes":["AUDI","CUPRA","VOLKSWAGEN"],"count":2},
+    {"makes":["CUPRA","VOLKSWAGEN"],"count":1},
+    {"makes":["AUDI","CUPRA"],"count":5}
+  ],
   "brands": [
     {"make":"TESLA","name":"Tesla","sites":{"AG":1,"BE":1,"BS":1,"GE":2,"GR":1,"SG":1,"TI":1,"VD":2,"ZG":1,"ZH":2},"residents20km":5310646},
     {"make":"SKODA","name":"Škoda","sites":{"AG":6,"AI":1,"BE":9,"BL":2,"BS":1,"FR":4,"GE":1,"GL":1,"GR":2,"JU":1,"LU":4,"NE":2,"OW":1,"SG":6,"SH":1,"SO":2,"SZ":1,"TG":2,"TI":5,"UR":1,"VD":7,"VS":3,"ZG":1,"ZH":10},"residents20km":8596540},
