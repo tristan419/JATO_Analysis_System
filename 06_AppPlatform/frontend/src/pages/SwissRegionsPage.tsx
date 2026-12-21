@@ -4,14 +4,12 @@ import { Link } from "react-router-dom";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
 import { network } from "./swissSales";
-import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CollapsibleFilterSidebar } from "../components/CollapsibleFilterSidebar";
 import { SearchSelectFilter } from "../components/SearchSelectFilter";
 import { FILTER_ORDER, type FilterKey } from "../dashboardFilters";
 import { LoadingSurface } from "../components/LoadingSurface";
 import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
-import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { isAdminRole } from "../utils/pageNavigation";
 import { SwissMarketShare } from "./SwissMarketShare";
 import "./SwissRegionsPage.css";
@@ -29,7 +27,6 @@ const dimensions: { key: Dimension; label: string }[] = [
   ...FILTER_ORDER.filter((field): field is { key: Exclude<FilterKey, "country">; label: string } => field.key !== "country"),
   { key: "registration", label: "注册类型" },
 ];
-type Preview = { id: string; filename: string; added: string[]; replaced: string[] };
 
 const names: Record<string, string> = {
   AG: "Aargau", AI: "Appenzell Innerrhoden", AR: "Appenzell Ausserrhoden", BE: "Bern",
@@ -280,52 +277,6 @@ function cantonAt(point: [number, number]): string | undefined {
     return polygons.some(([outer, ...holes]) => inside(point, outer) && !holes.some(hole => inside(point, hole)));
   });
   return matches.length === 1 ? matches[0].properties.code : undefined;
-}
-
-function SwissUpdate({ onPublish }: { onPublish: (dataset: Dataset) => void }): ReactElement {
-  const sandbox = isCandidatePreviewOrigin(window.location);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [busy, setBusy] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
-  async function upload(file: File | Preview): Promise<void> {
-    setBusy(true);
-    setError("");
-    const body = new FormData();
-    try {
-      if (file instanceof File) {
-        body.append("file", file);
-        setPreview(await request<Preview>("/msrp/swiss-regions/preview", { method: "POST", body }));
-      } else {
-        body.append("preview_id", file.id);
-        onPublish(await request<Dataset>("/msrp/swiss-regions/publish", { method: "POST", body }));
-        setPreview(null);
-      }
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "瑞士分州数据更新失败");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return <details className="card swiss-tools">
-    <summary>瑞士分州月更 · {sandbox ? "仅在 Candidate 生效，不会同步至正式站" : "独立于全国 JATO"}</summary>
-    <label>上传含 Data Export 的瑞士分州完整月表
-      <input type="file" accept=".xlsx" disabled={busy} onChange={event => {
-        const file = event.target.files?.[0];
-        if (file) void upload(file);
-        event.target.value = "";
-      }} />
-    </label>
-    {busy && !preview && <p role="status">正在上传并解析月度数据，请保持页面打开…</p>}
-    {!preview && error && <p role="alert">{error}</p>}
-    {preview && <ConfirmDialog title={sandbox ? "仅更新 Candidate 瑞士分州月报？" : "发布瑞士分州月报？"} description={preview.filename}
-      cancelLabel="取消" confirmLabel={sandbox ? "确认更新 Candidate" : "确认发布"} loadingLabel="正在发布" submitting={busy}
-      error={error ? { title: "发布失败", message: error } : null}
-      onCancel={() => { setPreview(null); setError(""); }} onConfirm={() => void upload(preview)}>
-      <p>新增月份：{preview.added.join("、") || "无"}</p>
-      <p>整月替换：{preview.replaced.join("、") || "无"}</p>
-      <p>保留未列出的月份，不修改全国 JATO 数据。</p>
-    </ConfirmDialog>}
-  </details>;
 }
 
 export default function SwissRegionsPage(): ReactElement {
@@ -631,8 +582,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </label>
       {invalid > 0 && <p role="alert">{invalid} 行格式无效或超出地图范围，未显示。</p>}
     </details>
-    {registrations && admin && report && <SwissUpdate onPublish={next => {
-      setReport(next); setMonth(""); setFilters({}); setResult(undefined);
-    }} />}
+    {registrations && admin && <Link to="/data/jato-monthly-update?scope=swiss-regions">
+      瑞士分州月更 · JATO Monthly Update
+    </Link>}
   </section>;
 }

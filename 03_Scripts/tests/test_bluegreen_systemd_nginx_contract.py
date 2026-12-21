@@ -310,13 +310,16 @@ def test_candidate_public_gateway_uses_application_login_and_candidate_only() ->
     assert "listen 443 ssl;" in gateway
     assert "auth_basic" not in gateway
     assert "__CANDIDATE_AUTH_FILE__" not in gateway
-    assert (
-        "proxy_pass http://127.0.0.1:__CANDIDATE_PREVIEW_PORT__;"
-        in gateway
-    )
-    assert gateway.count("proxy_pass ") == 1
+    target = "proxy_pass http://127.0.0.1:__CANDIDATE_PREVIEW_PORT__;"
+    shared, upload = gateway.split("location = /v1/msrp/swiss-regions/preview {")
+    preview, remaining = upload.split("}", 1)
+    assert gateway.count("client_max_body_size") == 1
+    assert "client_max_body_size 128m;" in preview
+    assert gateway.count("proxy_pass ") == 2
+    assert target in preview and target in remaining
+    assert 'proxy_set_header Authorization "";' in shared
+    assert "proxy_set_header" not in upload
     assert "include " not in gateway
-    assert 'proxy_set_header Authorization "";' in gateway
     assert "proxy_set_header X-Forwarded-Proto https;" in gateway
     assert "127.0.0.1:8000" not in gateway
     assert "127.0.0.1:8001" not in gateway

@@ -56,7 +56,7 @@ FILTERS = {
 def _aggregate(rows: Iterator[Sequence[object]], detail: Path | None = None) -> Months:
     columns = [str(value).strip() for value in next(rows, [])]
     labels = monthly._detect_month_columns(columns)
-    dimensions = ("Countries", "Region level 1", "Vehicle/Volumes type")
+    dimensions = monthly.REGIONAL_REGISTRATION_COLUMNS
     if not labels or any(columns.count(name) != 1 for name in dimensions):
         raise HTTPException(422, "Data Export 需要唯一的 Countries、Region level 1、Vehicle/Volumes type 和月度列。")
     country, region, vehicle = (columns.index(name) for name in dimensions)

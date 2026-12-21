@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../../api/client";
-import { JatoMonthlyUpdatePage } from "../../pages/JatoMonthlyUpdatePage";
+import JatoMonthlyUpdateRoute, { JatoMonthlyUpdatePage } from "../../pages/JatoMonthlyUpdatePage";
 import type {
   JatoMonthlyUpdateBaselinePromotionResult,
   JatoMonthlyUpdateJob,
@@ -12,6 +13,13 @@ import type {
   JatoMonthlyUpdateActivityRecheck,
 } from "../../types";
 
+const { session, request } = vi.hoisted(() => ({
+  session: { role: "admin", candidate: false },
+  request: vi.fn(),
+}));
+vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: session }) }));
+vi.mock("../../api/core", () => ({ request }));
+vi.mock("../../utils/candidateRuntime", () => ({ isCandidatePreviewOrigin: () => session.candidate }));
 vi.mock("../../api/client", () => ({
   api: {
     listJatoMonthlyUpdateJobs: vi.fn(),
@@ -92,6 +100,70 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void; reje
   const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
   return { promise, resolve, reject };
 }
+
+describe("JATO monthly data scope", () => {
+  function open(scope = ""): void {
+    render(<MemoryRouter initialEntries={["/data/jato-monthly-update" + scope]}>
+      <Routes>
+        <Route path="/data/jato-monthly-update" element={<JatoMonthlyUpdateRoute />} />
+        <Route path="/market/swiss-regions" element={<p>SwissDeck</p>} />
+      </Routes>
+    </MemoryRouter>);
+  }
+  beforeEach(() => {
+    vi.resetAllMocks();
+    session.role = "admin";
+    session.candidate = false;
+  });
+  afterEach(cleanup);
+
+  it("defaults to national jobs and lets an administrator switch to the Swiss scope", async () => {
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 0, items: [] });
+    vi.mocked(api.getJatoMonthlyUpdateMaintenanceStatus).mockResolvedValue({ item: makeMaintenanceStatus(null) });
+    await act(async () => open());
+    expect(api.listJatoMonthlyUpdateJobs).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "瑞士分州" }));
+    expect(screen.getByLabelText(/上传含 Data Export/)).toBeTruthy();
+    expect(screen.queryByText("Create Monthly Update Job")).toBeNull();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("keeps national jobs locked on Candidate and publishes only the confirmed Swiss preview", async () => {
+    session.candidate = true;
+    request.mockResolvedValueOnce({ id: "old", filename: "ch.xlsx", added: [], replaced: ["2026-11"] })
+      .mockResolvedValueOnce({ id: "review", filename: "ch.xlsx", added: ["2026-12"], replaced: [] })
+      .mockResolvedValueOnce({ months: {} });
+    open();
+    expect(screen.getByText(/已锁定全国月更/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "瑞士分州" }));
+    const input = screen.getByLabelText(/上传含 Data Export/);
+    const file = new File(["test"], "ch.xlsx");
+    fireEvent.change(input, { target: { files: [file] } });
+    await screen.findByText("整月替换：2026-11");
+    expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/preview");
+    expect(request.mock.calls[0][1].body.get("file")).toBe(file);
+    fireEvent.click(screen.getByText("取消"));
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { files: [file] } });
+    await screen.findByText("新增月份：2026-12");
+    fireEvent.click(screen.getByText("确认更新 Candidate"));
+    await screen.findByText("SwissDeck");
+    expect(request.mock.calls[2][0]).toBe("/msrp/swiss-regions/publish");
+    expect(request.mock.calls[2][1].body.get("preview_id")).toBe("review");
+    expect(api.listJatoMonthlyUpdateJobs).not.toHaveBeenCalled();
+    expect(api.getJatoMonthlyUpdateMaintenanceStatus).not.toHaveBeenCalled();
+    expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+  });
+
+  it("does not open either upload flow for a non-admin using the Swiss link", () => {
+    session.role = "editor";
+    open("?scope=swiss-regions");
+    expect(screen.getByRole("alert").textContent).toContain("仅限管理员");
+    expect(screen.queryByLabelText(/上传含 Data Export/)).toBeNull();
+    expect(api.listJatoMonthlyUpdateJobs).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+});
 
 describe("JATO web activity recheck", () => {
   beforeEach(() => {

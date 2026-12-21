@@ -35,7 +35,7 @@ export const pageImports: Record<string, LoadPage> = {
   "data/overview": loadDataManagementPage,
   "data/config-import": () => import("./pages/EngineeringPage").then(m => ({ default: m.EngineeringPage })),
   "data/matching-review": () => import("./pages/ReviewCasesPage").then(m => ({ default: m.ReviewCasesPage })),
-  "data/jato-monthly-update": () => import("./pages/JatoMonthlyUpdatePage").then(m => ({ default: m.JatoMonthlyUpdatePage })),
+  "data/jato-monthly-update": () => import("./pages/JatoMonthlyUpdatePage"),
   "data/order-genius": loadOrderGeniusPage,
   "admin/access-control": () => import("./pages/AccessControlPage").then(m => ({ default: m.AccessControlPage })),
   "account/profile": () => import("./pages/ProfilePage").then(m => ({ default: m.ProfilePage })),

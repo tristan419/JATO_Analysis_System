@@ -367,6 +367,7 @@ def require_jato_monthly_enabled() -> None:
 
 RECOVERY_ALLOWED_FAILURE_CATEGORIES = frozenset({"platform", "resource"})
 COUNTRY_COLUMN_CANDIDATES = ("国家", "country")
+REGIONAL_REGISTRATION_COLUMNS = ("Countries", "Region level 1", "Vehicle/Volumes type")
 SAFE_CLEANUP_TIER = "safe"
 CAUTIOUS_CLEANUP_TIER = "cautious"
 PROTECTED_CLEANUP_TIER = "protected"
@@ -15105,7 +15106,17 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
                     }
                 )
                 country_column = _find_country_column(columns)
+                regional_index = (
+                    columns.index("Countries")
+                    if all(name in columns for name in REGIONAL_REGISTRATION_COLUMNS)
+                    else None
+                )
+                regional_hint = (
+                    "检测到分区域上牌表。瑞士数据请切换到「瑞士分州」后重新上传，不要作为全国补丁提交。"
+                )
                 if country_column is None:
+                    if regional_index is not None:
+                        raise RuntimeError(regional_hint)
                     raise RuntimeError("上传 Excel 的 Data Export 缺少国家列。")
                 country_index = columns.index(country_column)
                 month_columns = _detect_month_columns(columns)
@@ -15125,6 +15136,11 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
                 invalid_sales_fields: set[str] = set()
                 orphan_sales_row_count = 0
                 for row in rows:
+                    if (
+                        regional_index is not None and regional_index < len(row)
+                        and str(row[regional_index]).strip() == "Switzerland"
+                    ):
+                        raise RuntimeError(regional_hint)
                     raw_country = row[country_index] if country_index < len(row) else None
                     country = str(raw_country).strip() if raw_country is not None else ""
                     row_has_sales = False

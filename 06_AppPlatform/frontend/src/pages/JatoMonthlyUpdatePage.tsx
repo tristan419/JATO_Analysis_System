@@ -3,14 +3,20 @@ import {
   DragEvent,
   FormEvent,
   KeyboardEvent,
+  type ReactElement,
   ReactNode,
   useCallback,
   useEffect,
   useRef,
   useState,
 } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
+import { request } from "../api/core";
+import { useAuth } from "../contexts/AuthContext";
+import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
+import { isAdminRole } from "../utils/pageNavigation";
 import { CollapsibleDeckHero } from "../components/CollapsibleDeckHero";
 import {
   ConfirmDialog,
@@ -486,7 +492,92 @@ type PendingMaintenanceAction =
   | { kind: "promote-baseline" }
   | { kind: "cleanup"; cleanupTier: "safe" | "cautious" };
 
-export function JatoMonthlyUpdatePage() {
+function UpdateScope({ disabled = false }: { disabled?: boolean }): ReactElement {
+  const [params, setParams] = useSearchParams();
+  const swiss = params.get("scope") === "swiss-regions";
+  return <div className="tab-bar" role="group" aria-label="月更数据范围">
+    <button type="button" aria-pressed={!swiss} className={swiss ? "tab-btn" : "tab-btn active"}
+      disabled={disabled || !swiss} onClick={() => setParams({})}>全国 JATO</button>
+    <button type="button" aria-pressed={swiss} className={swiss ? "tab-btn active" : "tab-btn"}
+      disabled={disabled || swiss} onClick={() => setParams({ scope: "swiss-regions" })}>瑞士分州</button>
+  </div>;
+}
+
+export default function JatoMonthlyUpdateRoute(): ReactElement {
+  const { user } = useAuth();
+  const admin = isAdminRole(user?.role);
+  const [params] = useSearchParams();
+  const sandbox = isCandidatePreviewOrigin(window.location);
+  if (params.get("scope") === "swiss-regions") {
+    return admin ? <SwissUpdate key={user?.username} sandbox={sandbox} />
+      : <p className="alert" role="alert">瑞士分州月更仅限管理员。<Link to="/data/jato-monthly-update">返回全国月更</Link></p>;
+  }
+  if (sandbox) return <section className="crud-shell">
+    {admin && <UpdateScope />}
+    <h1>JATO Monthly Update</h1>
+    <p className="alert">Candidate 已锁定全国月更，请到正式站操作。{admin && "瑞士分州可在此单独验证。"}</p>
+  </section>;
+  return <JatoMonthlyUpdatePage admin={admin} />;
+}
+
+type SwissPreview = { id: string; filename: string; added: string[]; replaced: string[] };
+
+function SwissUpdate({ sandbox }: { sandbox: boolean }): ReactElement {
+  const navigate = useNavigate();
+  const [preview, setPreview] = useState<SwissPreview | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [error, setError] = useState<string>("");
+  async function upload(file: File | SwissPreview): Promise<void> {
+    setBusy(true);
+    setError("");
+    const body = new FormData();
+    try {
+      if (file instanceof File) {
+        body.append("file", file);
+        setPreview(await request<SwissPreview>("/msrp/swiss-regions/preview", { method: "POST", body }));
+      } else {
+        body.append("preview_id", file.id);
+        await request("/msrp/swiss-regions/publish", { method: "POST", body });
+        navigate("/market/swiss-regions", { replace: true });
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "瑞士分州数据更新失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section className="crud-shell">
+    <UpdateScope disabled={busy} />
+    <header className="header-card dashboard-hero crud-hero">
+      <div className="dashboard-hero-copy crud-hero-copy">
+        <span className="page-kicker">06 / MSRP Admin</span>
+        <h1>JATO Monthly Update</h1>
+        <p>瑞士分州 · 上传后先核对新增和整月替换的月份，确认后更新地图，不计入全国销量。</p>
+        {sandbox && <strong>仅在 Candidate 生效，不会同步至正式站。</strong>}
+      </div>
+    </header>
+    <label className="card monthly-update-field">
+      <span>上传含 Data Export 的瑞士分州完整月表（.xlsx）</span>
+      <input type="file" accept=".xlsx" disabled={busy} onChange={event => {
+        const file = event.target.files?.[0];
+        if (file) void upload(file);
+        event.target.value = "";
+      }} />
+    </label>
+    {busy && !preview && <p role="status">正在上传并解析月度数据，请保持页面打开…</p>}
+    {!preview && error && <p role="alert">{error}</p>}
+    {preview && <ConfirmDialog title={sandbox ? "仅更新 Candidate 瑞士分州月报？" : "发布瑞士分州月报？"} description={preview.filename}
+      cancelLabel="取消" confirmLabel={sandbox ? "确认更新 Candidate" : "确认发布"} loadingLabel="正在发布" submitting={busy}
+      error={error ? { title: "发布失败", message: error } : null}
+      onCancel={() => { setPreview(null); setError(""); }} onConfirm={() => void upload(preview)}>
+      <p>新增月份：{preview.added.join("、") || "无"}</p>
+      <p>整月替换：{preview.replaced.join("、") || "无"}</p>
+      <p>保留未列出的月份，不修改全国 JATO 数据。</p>
+    </ConfirmDialog>}
+  </section>;
+}
+
+export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): ReactElement {
   const [jobs, setJobs] = useState<JatoMonthlyUpdateJob[]>([]);
   const [selectedJobId, setSelectedJobIdState] = useState<string | null>(null);
   const [selectedJob, setSelectedJobState] = useState<JatoMonthlyUpdateJob | null>(null);
@@ -2111,6 +2202,7 @@ export function JatoMonthlyUpdatePage() {
 
   return (
     <section className="crud-shell">
+      {admin && <UpdateScope disabled={submitting || maintenanceBusy} />}
       {taskLabel && <TaskFilm clip="apex" label={taskLabel} />}
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
@@ -2248,7 +2340,7 @@ export function JatoMonthlyUpdatePage() {
           </div>
         </div>
 
-        <p>瑞士分州文件请前往 <a href="/market/swiss-regions">SwissDeck 独立月更</a>，不要作为全国 JATO 补丁上传。</p>
+        <p>此处仅接收全国 JATO 补丁。瑞士分州表请{admin ? "切换到上方「瑞士分州」" : "交由管理员上传"}。</p>
         <form className="monthly-update-upload-form" onSubmit={handleSubmit}>
           <div className="monthly-update-field-grid">
             <label className="monthly-update-field">

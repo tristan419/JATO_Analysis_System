@@ -169,6 +169,28 @@ def test_inspect_upload_scope_uses_data_export_instead_of_first_sheet(
     assert inspection["dataRowCount"] == 2
 
 
+def test_regional_upload_in_national_mode_points_to_regional_import(tmp_path: Path) -> None:
+    path = tmp_path / "patch.xlsx"
+    frame = pd.DataFrame(
+        {
+            "Countries": ["Switzerland"],
+            "Region level 1": ["Zuerich"],
+            "Vehicle/Volumes type": ["Cars registrations"],
+            "2026 Nov": [2],
+        }
+    )
+    frame.to_excel(path, index=False, sheet_name="Data Export")
+    with pytest.raises(RuntimeError, match="瑞士分州"):
+        jato_monthly_update_service._inspect_upload_scope(path)
+    frame.assign(country="Switzerland").to_excel(path, index=False, sheet_name="Data Export")
+    with pytest.raises(RuntimeError, match="瑞士分州"):
+        jato_monthly_update_service._inspect_upload_scope(path)
+
+    # A normal national patch can carry other regional attributes.
+    frame.rename(columns={"Countries": "国家"}).to_excel(path, index=False, sheet_name="Data Export")
+    assert jato_monthly_update_service._inspect_upload_scope(path)["countries"] == ["Switzerland"]
+
+
 def test_detect_partial_country_upload_uses_active_partition_scope(
     tmp_path: Path, monkeypatch
 ) -> None:
