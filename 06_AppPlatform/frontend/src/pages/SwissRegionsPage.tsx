@@ -22,7 +22,13 @@ type Counts = Record<string, number>;
 type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
 type Dimension = Exclude<FilterKey, "country"> | "registration";
 type Selections = Partial<Record<Dimension, string[]>>;
-type Dataset = { months: Record<string, Month>; updatedAt?: string; options?: Selections; unavailable?: string[] };
+type PlannedDealer = {
+  name: string; address: string; lat: number; lon: number; plannedMonth: string; approximate: boolean;
+};
+type Dataset = {
+  months: Record<string, Month>; updatedAt?: string; options?: Selections; unavailable?: string[];
+  plannedDealers?: PlannedDealer[];
+};
 const dimensions: { key: Dimension; label: string }[] = [
   ...FILTER_ORDER.filter((field): field is { key: Exclude<FilterKey, "country">; label: string } => field.key !== "country"),
   { key: "registration", label: "注册类型" },
@@ -304,7 +310,9 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [rankGrowth, setRankGrowth] = useState(false);
   const [selected, setSelected] = useState<string>("");
   const [locations, setLocations] = useState<string>("");
-  const [view, setView] = useState<"network" | "shops" | "cantons">("network");
+  const [view, setView] = useState<"network" | "shops" | "cantons" | "planned">("network");
+  const [planSearch, setPlanSearch] = useState("");
+  const planning = view === "planned";
   const registrations = view !== "shops";
   const [showDemand, setShowDemand] = useState(false);
   const needsReport = registrations || showDemand;
@@ -372,6 +380,15 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const mappedTotal = mapped.reduce((sum, { count }) => sum + count, 0);
   const partial = vehicle === "all" && mapped.some(({ code }) => incompleteTotal(current, code));
   const { dealers, invalid } = useMemo(() => {
+    if (planning) {
+      const query = planSearch.trim().toLowerCase();
+      const sites = (report?.plannedDealers ?? []).flatMap(site => {
+        const canton = cantonAt([site.lon, site.lat]);
+        if ((selected && selected !== canton) || !(site.name + " " + site.address).toLowerCase().includes(query)) return [];
+        return [{ ...site, canton, service: "计划 " + site.plannedMonth + (site.approximate ? " · 近似位置" : "") }];
+      });
+      return { dealers: sites, invalid: 0 };
+    }
     const lines = locations.split(/\r?\n/).filter(line => line.trim());
     const dealers = lines.flatMap(line => {
       const [name, latitude, longitude, ...address] = line.split(/[,，\t]/).map(part => part.trim());
@@ -380,7 +397,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       return [{ name, lat, lon, address: address.join(", "), canton: cantonAt([lon, lat]) }];
     });
     return { dealers, invalid: lines.length - dealers.length };
-  }, [locations]);
+  }, [locations, planning, report?.plannedDealers, selected, planSearch]);
   const pinned = new Set(dealers.flatMap(({ canton }) => canton ? [canton] : []));
   const unmatched = dealers.filter(dealer => !dealer.canton).length;
   const pinnedTotal = mapped.filter(item => pinned.has(item.code)).reduce((sum, item) => sum + item.count, 0);
@@ -414,6 +431,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       <h1><span>SwissDeck</span> 瑞士开网地图</h1>
       <div className="swiss-switch" role="group" aria-label="地图视图">
         <button aria-pressed={view === "network"} onClick={() => setView("network")}>竞品网络</button>
+        {!!report?.plannedDealers?.length && <button aria-pressed={planning}
+          onClick={() => { setView("planned"); setSelected(""); setPlanSearch(""); }}>
+          O&amp;J 规划 · {report.plannedDealers.length}
+        </button>}
         <button aria-pressed={view === "cantons"} onClick={() => setView("cantons")}>州级上牌</button>
         <button aria-pressed={view === "shops"} onClick={() => setView("shops")}>商家地图</button>
       </div>
@@ -442,7 +463,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
       <SwissBusinessMap dealers={dealers} layer={registrations ? {
         counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
-        network: view === "network" ? { cantons: names, makes: filters.make, setMakes: make => setFilters({ ...filters, make }) } : undefined,
+        network: view === "network" || planning ? {
+          cantons: names, makes: filters.make, setMakes: make => setFilters({ ...filters, make }),
+          plan: planning ? { search: planSearch, setSearch: setPlanSearch } : undefined,
+        } : undefined,
       } : null}
         validPins={!invalid && !unmatched}
         cantonLink={({ lon, lat }) => {
@@ -541,7 +565,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
                   </button>
                 ))}</div>
               </details>}
-              {dealers.length > 0 && <div className="swiss-legend">按州界估算，仅含手动标点，不代表人口或商圈覆盖率。</div>}
+              {dealers.length > 0 && <div className="swiss-legend">按州界估算，{planning ? "仅含筛选后的规划网点" : "仅含手动标点"}，不代表人口或商圈覆盖率。</div>}
             </section>}
             <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
             <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
@@ -574,14 +598,14 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     {registrations && <p>JATO 瑞士分州月报 · 合计含列支敦士登和未知地区，地图仅显示瑞士 26 州。
       {data?.updatedAt && `最近发布：${new Date(data.updatedAt).toLocaleString()}`}
       <a href={geo.source}> © swisstopo · geoBoundaries (2022)</a></p>}
-    <details className="card swiss-tools">
+    {!planning && <details className="card swiss-tools">
       <summary>叠加门店坐标 · 估算人口覆盖（仅本页，不保存）</summary>
       <p>在线定位会请求相应区域的地图。门店名称与地址仅在点击外部地图链接时传给地图服务。</p>
       <label>每行一个门店：名称、纬度、经度（WGS84）、地址（选填），用逗号或制表符分隔。
         <textarea rows={4} value={locations} onChange={event => setLocations(event.target.value)} />
       </label>
       {invalid > 0 && <p role="alert">{invalid} 行格式无效或超出地图范围，未显示。</p>}
-    </details>
+    </details>}
     {registrations && admin && <Link to="/data/jato-monthly-update?scope=swiss-regions">
       瑞士分州月更 · JATO Monthly Update
     </Link>}

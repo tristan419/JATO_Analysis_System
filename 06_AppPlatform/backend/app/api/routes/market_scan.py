@@ -10,7 +10,7 @@ from app.api.schemas import (
     PositioningPricingDeckRequest,
     VersionComparisonDeckRequest,
 )
-from app.core.security import UserContext, get_authenticated_user, optional_viewer, require_min_role, validate_country_access
+from app.core.security import UserContext, get_authenticated_user, is_admin, optional_viewer, require_min_role, validate_country_access
 from app.db.session import get_db_session
 from sqlalchemy.orm import Session
 from app.services.customer_insight_service import (
@@ -28,7 +28,7 @@ from app.services.market_scan_service import (
     query_positioning_pricing_deck,
     query_version_comparison_deck,
 )
-from app.services.swiss_regions import read_swiss_regions
+from app.services.swiss_regions import read_planned_dealers, read_swiss_regions
 
 router = APIRouter(prefix="/market-scan", tags=["market-scan"])
 
@@ -46,7 +46,12 @@ def swiss_regions(
 ) -> dict:
     validate_country_access(session, user.name, user.role, "CH")
     response.headers["Cache-Control"] = "private, no-store"
-    return read_swiss_regions(filters, by_make=by_make, share_period=share_period, share_canton=share_canton)
+    data = read_swiss_regions(filters, by_make=by_make, share_period=share_period, share_canton=share_canton)
+    if filters is None and not by_make and share_period is None and (is_admin(user.role) or user.role == "editor"):
+        sites = read_planned_dealers()
+        if sites:
+            data["plannedDealers"] = sites
+    return data
 
 
 @router.post("/deck")

@@ -33,6 +33,30 @@ afterEach(() => {
   user.secondaryCountries = ["CH"];
 });
 
+it("keeps planned locations out of competitor counts and recalculates coverage for the visible sites", async () => {
+  request.mockResolvedValue({ months: {}, plannedDealers: [
+    { name: "Garage A", address: "8001 Zürich", lat: 47.37, lon: 8.54, plannedMonth: "2027-02" },
+    { name: "Garage B", address: "1201 Genève", lat: 46.21, lon: 6.14, plannedMonth: "2027-02", approximate: true },
+  ] });
+  render(<SwissRegionsPage />);
+  await screen.findByText("201 个点");
+  fireEvent.click(screen.getByText("O&J 规划 · 2"));
+  expect(screen.getByText("2 个点")).toBeTruthy();
+  expect(screen.queryByLabelText("仅多品牌共址")).toBeNull();
+  expect(screen.getByText(/GE · 计划 2027-02 · 近似位置/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("搜索规划门店"), { target: { value: "8001" } });
+  expect(screen.getByText("1 个点")).toBeTruthy();
+  const reach = populationReach(population, [{ lat: 47.37, lon: 8.54 }], 20);
+  expect(await screen.findByText(new RegExp(reach.reached.toLocaleString("en-US") + " 人"))).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "GE" } });
+  expect(screen.getByText("0 个点")).toBeTruthy();
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  fireEvent.click(screen.getByText("重置视图"));
+  fireEvent.click(screen.getByText("竞品网络"));
+  expect(screen.getByText("201 个点")).toBeTruthy();
+  expect(screen.queryByText("Garage A")).toBeNull();
+});
+
 it("opens the verified national network, deduplicates addresses and links canton and brand filters", async () => {
   request.mockResolvedValue({ months: { "2026-11": { cars: { ZH: 15 } } } });
   render(<SwissRegionsPage />);

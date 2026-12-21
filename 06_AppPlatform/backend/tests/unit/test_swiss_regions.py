@@ -182,6 +182,40 @@ def test_candidate_swiss_sandbox_does_not_unlock_national_updates(tmp_path, monk
     assert client.post(preview, files=files).status_code == 423
 
 
+def test_planning_is_private_idempotent_and_separate_from_registrations(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path)
+    monkeypatch.setattr(swiss, "CANDIDATE_ROOT", tmp_path)
+    monkeypatch.setenv("APP_RELEASE_ROLE", "candidate")
+    monkeypatch.setenv("APP_RELEASE_SLOT", "8001")
+    app = FastAPI()
+    app.include_router(market_scan.router)
+    app.include_router(msrp_monthly_update.swiss_router)
+    client = TestClient(app)
+    write, read = "/msrp/swiss-regions/planned-dealers", "/market-scan/swiss-regions"
+    site = dict(name="A", address="Test 1, Zürich", lat=47.37, lon=8.54, plannedMonth="2027-02")
+    assert client.post(write, json=[site]).status_code == 401
+    user = UserContext("admin", "tester")
+    db = Mock()
+    account = SimpleNamespace(primary_country_code="CH", secondary_country_codes=[])
+    db.query.return_value.filter.return_value.first.return_value = account
+    app.dependency_overrides[get_db_session] = lambda: db
+    app.dependency_overrides[get_authenticated_user] = lambda: user
+    for bad in ([], [site, dict(site, address="TEST 1 Zürich")], [dict(site, lat=8)], [dict(site, phone="no")]):
+        assert client.post(write, json=bad).status_code == 422
+    assert client.post(write, json=[site]).json() == {"added": 1, "updated": 0, "total": 1}
+    assert client.post(write, json=[site]).json() == {"added": 0, "updated": 0, "total": 1}
+    assert client.post(write, json=[dict(site, name="B")]).json()["updated"] == 1
+    assert client.post(write, json=[dict(site, address="Test 2")]).json()["total"] == 2
+    assert not (tmp_path / "registrations.json").exists()
+    user = UserContext("viewer", "tester")
+    assert client.get(read).json() == {"months": {}}
+    user = UserContext("editor", "tester")
+    assert client.post(write, json=[site]).status_code == 403
+    assert client.get(read).json()["plannedDealers"][0]["name"] == "B"
+    account.primary_country_code = "DE"
+    assert client.get(read).status_code == 403
+
+
 def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch):
     monkeypatch.setattr(swiss, "ROOT", tmp_path / "swiss_regions")
     monkeypatch.setattr(swiss.monthly, "MONTHLY_UPDATE_JOB_ROOT", tmp_path / "national")

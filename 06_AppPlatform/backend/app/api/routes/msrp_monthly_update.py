@@ -33,7 +33,9 @@ from app.services.jato_monthly_update_service import (
     run_jato_monthly_update_cleanup,
     upload_jato_monthly_update_chunk,
 )
-from app.services.swiss_regions import preview_swiss_regions, publish_swiss_regions, require_swiss_update
+from app.services.swiss_regions import (
+    PlannedDealer, preview_swiss_regions, publish_swiss_regions, require_swiss_update, update_planned_dealers,
+)
 
 swiss_router = APIRouter(prefix="/msrp", tags=["msrp"], dependencies=[Depends(require_swiss_update)])
 
@@ -86,6 +88,11 @@ def _swiss_admin(user: UserContext = Depends(get_authenticated_user)) -> UserCon
     if not is_admin(user.role):
         raise HTTPException(403, "瑞士分州月更仅限管理员操作。")
     return user
+
+
+@swiss_router.post("/swiss-regions/planned-dealers")
+def import_planned_dealers(sites: list[PlannedDealer], _user: UserContext = Depends(_swiss_admin)) -> dict:
+    return update_planned_dealers(sites)
 
 
 @swiss_router.post("/swiss-regions/preview")
