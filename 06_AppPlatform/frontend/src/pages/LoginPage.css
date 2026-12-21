@@ -24,28 +24,55 @@
     #081414 url("../assets/jaecoo-night.webp") 96% center / cover no-repeat;
 }
 .login-mark, .login-caption { position: relative; }
-@keyframes login-dolly {
-  from { transform: scale(1.015); }
-  to { transform: scale(1.075); }
-}
+.login-enter-status { position: absolute; clip-path: inset(50%); }
 @media (min-width: 791px) and (prefers-reduced-motion: no-preference) {
-  .login-hero::before { animation: login-dolly 16s ease-in-out alternate infinite; }
-  /* Keep the same playing element throughout the handoff, without covering the form. */
+  .login-page { overflow: clip; }
+  .login-hero { grid-area: 1 / 1 / 2 / -1; }
+  .login-panel { grid-area: 1 / 2; position: relative; z-index: 2; background: white; }
+  /* One full-width canvas behind the form. Pan it without rescaling the video. */
+  .login-hero::before,
   #root:has(> .login-page) + .bootstrap-loading.is-intro:has(.is-playing) {
-    display: grid; top: var(--candidate-banner-height, 0px); right: auto;
-    width: min(calc(100% * 5 / 9), 100% - 440px);
+    transform: translateX(min(-22.2222vw, -220px));
+  }
+  #root:has(> .login-page) + .bootstrap-loading.is-intro:has(.is-playing) {
+    display: grid; top: var(--candidate-banner-height, 0px);
     pointer-events: none; background: transparent;
-    animation: ojeur-reveal 280ms ease-out;
   }
   .login-page .login-mark, .login-page .login-caption { z-index: 1; }
+  /* Never blend two different cars while the first decoded frame takes over. */
+  #root:has(+ .bootstrap-loading.is-intro .is-playing) .login-hero::before { visibility: hidden; }
   #root:has(> .login-page) + .bootstrap-loading .opening-frame {
-    width: 100%; height: 100%; aspect-ratio: auto;
-    background: linear-gradient(180deg, #021012b0, transparent 35%, transparent 64%, #020c0eed);
+    width: 100%; height: 100%; aspect-ratio: auto; animation: none;
   }
   #root:has(> .login-page) + .bootstrap-loading video {
-    object-fit: cover; mask-image: linear-gradient(transparent, black 28%, black 68%, transparent);
+    object-fit: cover;
   }
-  #root:has(> .login-page) + .bootstrap-loading button { pointer-events: auto; z-index: 2; }
+  #root:has(> .login-page) + .bootstrap-loading .opening-frame::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, #021012ac, transparent 31%, transparent 64%, #020c0eed);
+  }
+  #root:has(> .login-page) + .bootstrap-loading button { pointer-events: auto; }
+  #root:has(> .login-page) + .bootstrap-loading .opening-skip { left: calc(max(22.2222vw, 220px) + 20px); }
+  #root:has(> .login-page) + .bootstrap-loading .opening-sound { right: calc(max(22.2222vw, 220px) + 20px); }
+  #root:has(> .login-page.is-entering) + .bootstrap-loading button { visibility: hidden; }
+  .login-page.is-entering .login-panel { animation: login-slide 340ms 160ms cubic-bezier(.65,0,.2,1) forwards; }
+  .login-page.is-entering .login-hero::before,
+  #root:has(> .login-page.is-entering) + .bootstrap-loading.is-intro:has(.is-playing) {
+    animation: login-pan 340ms 160ms cubic-bezier(.65,0,.2,1) forwards;
+  }
+  .login-page.is-entering form > :not([type="submit"]) { opacity: 0; transition: opacity 150ms; }
+  .login-page.is-entering button[type="submit"] {
+    position: relative; opacity: 1; background: #087865;
+    animation: login-confirm 170ms ease-out forwards;
+  }
+  .login-page.is-entering button[type="submit"] span { visibility: hidden; }
+  .login-page.is-entering button[type="submit"] svg { position: absolute; inset: 0; margin: auto; }
+  @keyframes login-confirm {
+    from { clip-path: inset(0 0 round 8px); }
+    to { clip-path: inset(0 calc(50% - 25px) round 25px); }
+  }
+  @keyframes login-slide { to { transform: translateX(100%); } }
+  @keyframes login-pan { to { transform: translateX(0); } }
 }
 .login-mark {
   width: clamp(150px, 13vw, 240px);

@@ -3295,7 +3295,6 @@ export function MarketScanPage({
           ]}
         />
 
-        {!deck && loading && <TaskFilm clip="twin-run" label="Preparing Market Scan…" />}
         {exportingSlide && <TaskFilm clip="apex" label="Exporting slide…" />}
         {deck || loading ? (
           <div className="market-scan-content" aria-busy={refreshingActiveView}>
