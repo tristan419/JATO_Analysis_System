@@ -33,15 +33,18 @@ from app.services.swiss_regions import read_swiss_regions
 router = APIRouter(prefix="/market-scan", tags=["market-scan"])
 
 
+@router.post("/swiss-regions/query")
 @router.get("/swiss-regions")
 def swiss_regions(
     response: Response,
+    filters: dict[str, list[str]] | None = None,
+    by_make: bool = False,
     user: UserContext = Depends(get_authenticated_user),
     session: Session = Depends(get_db_session),
 ) -> dict:
     validate_country_access(session, user.name, user.role, "CH")
     response.headers["Cache-Control"] = "private, no-store"
-    return read_swiss_regions()
+    return read_swiss_regions(filters, by_make=by_make)
 
 
 @router.post("/deck")

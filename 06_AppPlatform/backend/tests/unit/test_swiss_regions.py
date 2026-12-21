@@ -3,7 +3,8 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, UploadFile
+from openpyxl import Workbook
 from fastapi.testclient import TestClient
 
 from app.api.routes import market_scan, msrp_monthly_update
@@ -69,6 +70,49 @@ def test_invalid_file_or_duplicate_month_is_not_accepted():
         swiss._aggregate(iter([[*COLUMNS, "2026 NOV"]]))
 
 
+def test_filter_details_follow_month_replacement_and_never_mix_with_unfiltered_totals(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path)
+
+    def publish(periods, rows):
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "Data Export"
+        sheet.append([*COLUMNS[:3], "Make", "Model", "动总规整", *periods])
+        for row in rows:
+            sheet.append(["Switzerland", *row])
+        buf = BytesIO()
+        book.save(buf)
+        file = UploadFile(buf, filename="test.xlsx", size=buf.tell())
+        buf.seek(0)
+        preview = swiss.preview_swiss_regions(file, "tester")
+        assert "sources" not in swiss.publish_swiss_regions(preview["id"], "tester")
+
+    rows = [
+        ["Zuerich", CARS, "A", "X", "BEV", 7, 0],
+        ["Berne", CARS, "A", "X", "PHEV", 0, 3],
+        ["Berne", CARS, "B", "Y", "MHEV", 8, 2],
+        ["Zuerich", LCV, "A", "Z", "BEV", 4, None],
+    ]
+    publish(["2026 Oct", "2026 Nov"], rows)
+    selection = {"make": ["A"], "powertrain": ["BEV", "PHEV"]}
+    data = swiss.read_swiss_regions(selection)
+    assert data["months"]["2026-10"] == {"cars": {"ZH": 7, "BE": 0}, "bev": {"ZH": 7}, "lcv": {"ZH": 4}}
+    assert data["options"]["model"] == ["X", "Z"]
+    assert "lcv" not in data["months"]["2026-11"]
+    makes = swiss.read_swiss_regions({"make": ["A", "B"]}, by_make=True)["byMake"]
+    assert makes["A"] == data["months"]
+    assert makes["B"]["2026-10"] == {"cars": {"BE": 8}}
+    assert "B" not in swiss.read_swiss_regions({"make": ["A", "B"], "model": ["X"]}, by_make=True)["byMake"]
+    publish(["2026 Nov"], [["Berne", CARS, "B", "Y", "ICE", 6]])
+    new = swiss.read_swiss_regions(selection)
+    assert new["months"]["2026-11"] == {}
+    assert new["months"]["2026-10"] == data["months"]["2026-10"]
+    updated = swiss.read_swiss_regions({"make": ["A", "B"]}, by_make=True)["byMake"]
+    assert "2026-11" not in updated["A"]
+    assert updated["B"]["2026-11"] == {"cars": {"BE": 6}}
+    assert swiss.read_swiss_regions({"origin": ["EU"]})["unavailable"] == ["2026-10", "2026-11"]
+
+
 def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch):
     monkeypatch.setattr(swiss, "ROOT", tmp_path / "swiss_regions")
     monkeypatch.setattr(swiss.monthly, "MONTHLY_UPDATE_JOB_ROOT", tmp_path / "national")
@@ -86,10 +130,12 @@ def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch)
     publish = "/msrp/swiss-regions/publish"
     files = {"file": ("regions.xlsx", b"synthetic")}
     assert client.get(read).status_code == 401
+    assert client.post(read + "/query", json={"make": ["A"]}).status_code == 401
     assert client.post(preview, files=files).status_code == 401
     assert client.post(publish, data={"preview_id": "x"}).status_code == 401
     app.dependency_overrides[get_authenticated_user] = lambda: user
     assert client.get(read).status_code == 403
+    assert client.post(read + "/query", json={"make": ["A"]}).status_code == 403
     account.secondary_country_codes = ["CH"]
     assert client.get(read).headers["cache-control"] == "private, no-store"
     assert client.get(read).json() == {"months": {}}
@@ -101,7 +147,7 @@ def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch)
     assert client.post(preview, files=files).status_code == 423
     monkeypatch.setenv("APP_JATO_MONTHLY_ENABLED", "true")
     months = {"2026-10": {"cars": {"ZH": 2}}, "2026-11": {"cars": {"ZH": 5}}}
-    monkeypatch.setattr(swiss, "digest_swiss_regions", lambda _: months)
+    monkeypatch.setattr(swiss, "digest_swiss_regions", lambda _, detail: months)
     first = client.post(preview, files=files).json()
     assert first["added"] == ["2026-10", "2026-11"]
     assert client.get(read).json()["months"] == {}

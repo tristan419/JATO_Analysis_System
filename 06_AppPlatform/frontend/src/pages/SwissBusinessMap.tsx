@@ -214,8 +214,20 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       GeoJSON.Polygon | GeoJSON.MultiPolygon | undefined;
     if (!shape) {
       setPicking(false);
-      view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
-      return;
+      // Only refit the automatic overview. A user-controlled camera owns its zoom and centre.
+      const fit = (): void => {
+        view.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 0 });
+      };
+      fit();
+      const centre = view.getCenter();
+      let zoom = view.getZoom();
+      const resize = (): void => {
+        if (Math.abs(view.getZoom() - zoom) > 0.001 || view.getCenter().distanceTo(centre) > 1) return;
+        fit();
+        zoom = view.getZoom();
+      };
+      view.on("resize", resize);
+      return () => { view.off("resize", resize); };
     }
     const bounds = new LngLatBounds();
     const polygons = shape.type === "Polygon" ? [shape.coordinates] : shape.coordinates;
