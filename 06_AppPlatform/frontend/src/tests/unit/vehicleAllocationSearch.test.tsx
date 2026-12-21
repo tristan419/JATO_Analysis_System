@@ -19,6 +19,54 @@ function setup(selectedCount = 0) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("business allocation search", () => {
+  it("traces split orders to mixed sailings and back without counting a booking as shipped", () => {
+    const lots = [
+      ["2026-09", "A", 60], ["2026-09", "B", 40], ["2026-10", "A", 20],
+      ["2026-10", "B", 30], ["2026-10", "C", 100], ["2026-11", "C", 50],
+    ] as const;
+    const data = lots.flatMap(([month, ship, amount]) => Array.from({ length: amount }, (_, i): PiVehicleUnit => ({
+      ...vehicles[0], orderMonth: month, piCode: "PI-" + month, carCode: month + ship + i, vin: null,
+      shipmentBatchCode: "BATCH-" + month, modelName: month === "2026-09" ? "Model X" : "Model Y",
+      shipName: ship, logisticsNo: "L-" + month, etd: "2026-11-14", eta: "2026-12-14",
+      actualArrivalDate: ship === "A" ? "2026-12-14" : null,
+      actualDepartureDate: ship === "B" ? "2026-11-15" : null, logisticsStatus: "pending",
+    })));
+    render(<VehicleOverview statusFlow={null} vehicles={data} />);
+    const totals = screen.getByLabelText("Fulfilment totals");
+    expect(Array.from(totals.querySelectorAll("b"), el => el.textContent)).toEqual(["150", "70", "80"]);
+    expect(totals.textContent).toContain("150 booked");
+    fireEvent.click(screen.getByRole("button", { name: "2026-10 · All · 150" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open B · ETD 2026-11-14 · 30 matching" }));
+    expect(screen.getByRole("button", { name: "B · ETD 2026-11-14 · At sea · 70" })).toBeTruthy();
+    expect(screen.getByText("Model X · 40")).toBeTruthy();
+    expect(screen.getByText("Model Y · 30")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "C · ETD 2026-11-14 · Not shipped · 150" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "A · ETD 2026-11-14 · Arrived · 80" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open 2026-09 · 40 matching" }));
+    expect(screen.getByRole("table", { name: "Matching vehicles" }).querySelectorAll("tbody tr")).toHaveLength(100);
+  });
+  it("keeps repeat sailings and unassigned orders separate; dates validate progress, never customs", () => {
+    const base = { ...vehicles[0], eta: "2020-02-01", shipName: "Sea Wind", etd: "2020-01-01" };
+    render(<VehicleOverview statusFlow={null} vehicles={[
+      { ...base, logisticsStatus: "pending" },
+      { ...base, carCode: "CAR-A", shipName: " SEA  WIND ", actualDepartureDate: "2020-01-02" },
+      { ...base, carCode: "CAR-B", etd: "2020-01-03", actualArrivalDate: "2020-02-02" },
+      { ...base, carCode: "CAR-C", shipName: null, eta: null, logisticsStatus: "ready_for_shipping" },
+      { ...base, carCode: "CAR-D", shipName: null, logisticsStatus: "delivered" },
+      { ...base, carCode: "CAR-E", shipName: "Other", allocationStatus: "cancelled", actualArrivalDate: "2020-02-02" },
+    ]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Voyage" }));
+    for (const name of ["SEA WIND · ETD 2020-01-01 · All · 2", "SEA WIND · ETD 2020-01-03 · Arrived · 1",
+      "Unassigned · Not shipped · 1", "Vessel unknown · Arrived · 1", "OTHER · ETD 2020-01-01 · Cancelled · 1"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+    expect(screen.getByText("Past ETA without confirmed arrival: 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unassigned · Not shipped · 1" }));
+    expect(screen.getByText("CAR-C")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Port ETA" }));
+    expect(screen.queryByText("CAR-C")).toBeNull();
+    expect(screen.getByRole("button", { name: "2020-02 · All · 5" })).toBeTruthy();
+  });
   it("groups current status once per unit and switches from order months to planned arrival without stale details", () => {
     const base = { ...vehicles[0], orderMonth: "2026-11", countryCode: "HR", customValues: { route: "HR → CH" } };
     render(<VehicleOverview statusFlow={null} transferId="route" vehicles={[
@@ -44,12 +92,12 @@ describe("business allocation search", () => {
     const base = { ...vehicles[0], countryCode: "HR", physicalCountryCode: "CH", logisticsNo: "LG-1", eta: "2020-01-01" };
     render(<VehicleOverview statusFlow={null} vehicles={[
       { ...base, logisticsStatus: "arrived_at_port" }, { ...base, customsStatus: "ready" },
-      { ...base, logisticsNo: "LG-2", customsStatus: "cleared" },
+      { ...base, logisticsNo: "LG-2", customsStatus: "cleared", actualArrivalDate: "2020-01-02" },
     ]} />);
     const rows = screen.getAllByRole("row").slice(1).map(row => Array.from(row.querySelectorAll("td"), cell => cell.textContent));
     expect(rows[0].slice(1, 4)).toEqual(["HR", "CH", "LG-1"]);
     expect(rows[0].slice(-4)).toEqual(["1", "1", "0", "2"]);
-    expect(rows[1].slice(-4)).toEqual(["0", "0", "1", "1"]);
+    expect(rows[1].slice(-4)).toEqual(["1", "0", "1", "1"]);
   });
   it("checks pasted numbers alongside VINs, including 17-character logistics numbers", async () => {
     const search = vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue({ ...result,
