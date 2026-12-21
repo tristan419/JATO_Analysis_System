@@ -77,19 +77,18 @@ function registrationTotal(months: Dataset["months"], period: string, vehicle: V
 type BrandVolumes = Record<string, Dataset["months"]>;
 
 function sharedSites(makes: string[]) {
-  return network.sharedAddresses.map(({ makes: group, count }) => ({
-    makes: group.filter(make => makes.includes(make)), count,
-  })).filter(group => group.makes.length > 1);
+  return network.addresses.map(site => site.codes.filter(make => makes.includes(make)))
+    .filter(group => group.length > 1);
 }
 
 function SharedAddresses({ points, shared }: { points: number; shared: ReturnType<typeof sharedSites> }): ReactElement {
-  const addresses = points - shared.reduce((sum, group) => sum + group.count * (group.makes.length - 1), 0);
+  const addresses = points - shared.reduce((sum, group) => sum + group.length - 1, 0);
   const pairs = network.brands.flatMap(({ make, name }, i) => network.brands.slice(i + 1).flatMap(other => {
-    const count = shared.reduce((n, group) => n + (group.makes.includes(make) && group.makes.includes(other.make) ? group.count : 0), 0);
+    const count = shared.filter(group => group.includes(make) && group.includes(other.make)).length;
     return count ? [{ label: name + " × " + other.name, count }] : [];
   })).sort((a, b) => b.count - a.count);
   return <div>
-    <strong>组内 {points} 个品牌网点 · {addresses} 个独立地址 · {shared.reduce((sum, group) => sum + group.count, 0)} 处多品牌共址</strong>
+    <strong>组内 {points} 个品牌网点 · {addresses} 个独立地址 · {shared.length} 处多品牌共址</strong>
     {pairs.length > 0 && <details>
       <summary>{pairs[0].label} 共址最多（{pairs[0].count} 处）</summary>
       {pairs.map(pair => <span key={pair.label}>{pair.label} · {pair.count} 处</span>)}
@@ -182,8 +181,7 @@ function BrandComparison({ filters, available, period, vehicle, select }: {
         <span>{stores} 店 / {presence} 州 · 覆盖 {reach.toFixed(1)}% 上牌（共 {format(total)} 辆）</span>
         <span>单点上牌 {format(Math.round(total / stores))} 辆{!excludeAI && ` · 20 km 人口覆盖 ${(100 * residents20km / network.population).toFixed(1)}%`}</span>
         {rows.length > 1 && <span>组内网点 {(100 * stores / points).toFixed(1)}% · 上牌 {(100 * total / units).toFixed(1)}%</span>}
-        {showOverlap && <span>与组内其他品牌共址 {shared.reduce((sum, group) =>
-          sum + (group.makes.includes(make) ? group.count : 0), 0)} / {stores} 店</span>}
+        {showOverlap && <span>与组内其他品牌共址 {shared.filter(group => group.includes(make)).length} / {stores} 店</span>}
         {gaps.length > 0 && <small>优先复核 · 上牌占比高于网点占比</small>}
         {gaps.map(c => <button key={c.code} type="button" onClick={() => select(make, c.code)}>
           {names[c.code]} · {format(c.units)} 辆 / {c.stores} 店 · +{c.gap.toFixed(1)} 个百分点 ↗
@@ -263,6 +261,7 @@ function cantonAt(point: [number, number]): string | undefined {
 }
 
 function SwissUpdate({ onPublish }: { onPublish: (dataset: Dataset) => void }): ReactElement {
+  const sandbox = isCandidatePreviewOrigin(window.location);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
@@ -286,7 +285,7 @@ function SwissUpdate({ onPublish }: { onPublish: (dataset: Dataset) => void }): 
     }
   }
   return <details className="card swiss-tools">
-    <summary>瑞士分州月更 · 独立于全国 JATO</summary>
+    <summary>瑞士分州月更 · {sandbox ? "仅在 Candidate 生效，不会同步至正式站" : "独立于全国 JATO"}</summary>
     <label>上传含 Data Export 的瑞士分州完整月表
       <input type="file" accept=".xlsx" disabled={busy} onChange={event => {
         const file = event.target.files?.[0];
@@ -296,8 +295,8 @@ function SwissUpdate({ onPublish }: { onPublish: (dataset: Dataset) => void }): 
     </label>
     {busy && !preview && <p role="status">正在上传并解析月度数据，请保持页面打开…</p>}
     {!preview && error && <p role="alert">{error}</p>}
-    {preview && <ConfirmDialog title="发布瑞士分州月报？" description={preview.filename}
-      cancelLabel="取消" confirmLabel="确认发布" loadingLabel="正在发布" submitting={busy}
+    {preview && <ConfirmDialog title={sandbox ? "仅更新 Candidate 瑞士分州月报？" : "发布瑞士分州月报？"} description={preview.filename}
+      cancelLabel="取消" confirmLabel={sandbox ? "确认更新 Candidate" : "确认发布"} loadingLabel="正在发布" submitting={busy}
       error={error ? { title: "发布失败", message: error } : null}
       onCancel={() => { setPreview(null); setError(""); }} onConfirm={() => void upload(preview)}>
       <p>新增月份：{preview.added.join("、") || "无"}</p>
@@ -332,7 +331,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [rankGrowth, setRankGrowth] = useState(false);
   const [selected, setSelected] = useState<string>("");
   const [locations, setLocations] = useState<string>("");
-  const [registrations, setRegistrations] = useState(false);
+  const [view, setView] = useState<"network" | "shops" | "cantons">("network");
+  const registrations = view !== "shops";
   const [showDemand, setShowDemand] = useState(false);
   const needsReport = registrations || showDemand;
   const active = dimensions.filter(({ key }) => filters[key]?.length);
@@ -360,7 +360,9 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     if (!needsReport || report) return;
     setLoadError("");
     const controller = new AbortController();
-    request<Dataset>("/market-scan/swiss-regions", { signal: controller.signal }).then(setReport).catch(reason => {
+    request<Dataset>("/market-scan/swiss-regions", { signal: controller.signal }).then(next => {
+      if (!controller.signal.aborted) setReport(next);
+    }).catch(reason => {
       if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : "无法读取月报");
     });
     return () => controller.abort();
@@ -436,10 +438,11 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
 
   return <section className="crud-shell swiss-page">
     <header className="swiss-head">
-      <h1><span>SwissDeck</span> 瑞士门店地图</h1>
+      <h1><span>SwissDeck</span> 瑞士开网地图</h1>
       <div className="swiss-switch" role="group" aria-label="地图视图">
-        <button aria-pressed={!registrations} onClick={() => setRegistrations(false)}>商家地图</button>
-        <button aria-pressed={registrations} onClick={() => setRegistrations(true)}>州级上牌</button>
+        <button aria-pressed={view === "network"} onClick={() => setView("network")}>竞品网络</button>
+        <button aria-pressed={view === "cantons"} onClick={() => setView("cantons")}>州级上牌</button>
+        <button aria-pressed={view === "shops"} onClick={() => setView("shops")}>商家地图</button>
       </div>
     </header>
     <div className="swiss-workspace">
@@ -448,7 +451,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         kicker="CH / Filter Stack" title="上牌筛选" summary={active.length ? `已选 ${active.length} 项` : "瑞士 · 全部"}
         expandedLabel="展开上牌筛选" collapsedLabel="收起上牌筛选"
         expandedTitle="Expand filters" collapsedTitle="Collapse filters">
-        <div className="filter-sidebar-hint">瑞士 · 仅筛选上牌量，不改变商家或人口覆盖。</div>
+        <div className="filter-sidebar-hint">品牌联动竞品网点，其他条件仅影响上牌数据。</div>
         <button className="btn btn-sm btn-secondary" onClick={() => setFilters({})}>重置筛选</button>
         {!collapsed && dimensions.map(({ key, label }) => {
           if (!report.options?.[key]?.length) return null;
@@ -465,7 +468,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </CollapsibleFilterSidebar>}
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
       <SwissBusinessMap dealers={dealers} layer={registrations ? {
-        counts, selected, name: names[selected], select: setSelected, showShops: () => setRegistrations(false),
+        counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
+        network: view === "network" ? { makes: filters.make, setMakes: make => setFilters({ ...filters, make }) } : undefined,
       } : null}
         validPins={!invalid && !unmatched}
         cantonLink={({ lon, lat }) => {
@@ -475,7 +479,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
           return <>
             <button type="button" onClick={() => {
               setSelected(code);
-              setRegistrations(true);
+              setView("cantons");
             }}>查看 {names[code]} 州上牌</button>
             <button type="button" aria-expanded={showDemand} onClick={() => setShowDemand(!showDemand)}>本州 BEV 需求</button>
             {showDemand && <section className="swiss-demand" aria-label="所在州 BEV 需求" aria-live="polite">
@@ -605,7 +609,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </label>
       {invalid > 0 && <p role="alert">{invalid} 行格式无效或超出地图范围，未显示。</p>}
     </details>
-    {registrations && admin && report && !isCandidatePreviewOrigin(window.location) && <SwissUpdate onPublish={next => {
+    {registrations && admin && report && <SwissUpdate onPublish={next => {
       setReport(next); setMonth(""); setFilters({}); setResult(undefined);
     }} />}
   </section>;

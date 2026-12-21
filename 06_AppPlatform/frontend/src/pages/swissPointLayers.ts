@@ -25,7 +25,7 @@ export function siteGrid(points: Point[], metres: number): Cell[] {
   return [...cells.values()];
 }
 
-export function drawSiteLayer(view: StreetMap, mode: Exclude<PointMode, "dots">, points: Business[],
+export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business[],
   metres: number, choose: (place: Business) => void): () => void {
   const source = "swiss-sites";
   const cells = mode === "grid" ? siteGrid(points, metres) : [];
@@ -58,7 +58,7 @@ export function drawSiteLayer(view: StreetMap, mode: Exclude<PointMode, "dots">,
       "circle-stroke-color": "#fff", "circle-stroke-width": 1.5,
     } });
   }
-  if (mode !== "heat") {
+  if (mode === "cluster" || mode === "grid") {
     view.addLayer({ id: "site-labels", type: "symbol", source,
       layout: {
         "text-field": ["to-string", ["coalesce", ["get", mode === "grid" ? "count" : "point_count"], ""]],
@@ -105,7 +105,7 @@ export function drawSiteLayer(view: StreetMap, mode: Exclude<PointMode, "dots">,
     popup?.remove();
     view.off("click", target, click);
     if (!view.getSource(source)) return;
-    if (mode !== "heat") view.removeLayer("site-labels");
+    if (mode === "cluster" || mode === "grid") view.removeLayer("site-labels");
     view.removeLayer(target);
     if (mode === "heat") view.removeLayer("site-density");
     view.removeSource(source);

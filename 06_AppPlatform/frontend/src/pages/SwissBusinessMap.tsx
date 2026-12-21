@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
+import sales from "../assets/swiss-sales-network.json";
 import { SwissPopulation, type Candidate } from "./SwissPopulation";
 import { drawSiteLayer, pointModes, type PointMode } from "./swissPointLayers";
 import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type NearbyResult, type Point } from "./swissBusinesses";
@@ -63,8 +64,14 @@ function BusinessCard({ place, children }: { place: Business; children: ReactEle
 type CantonLayer = {
   counts: Record<string, number>; selected: string; name: string;
   select: (code: string) => void; showShops: () => void;
+  network?: { makes?: string[]; setMakes: (makes: string[]) => void };
 };
 type MapPlace = Business & { canton?: string };
+
+const brandNames = new Map(sales.brands.map(b => [b.make, b.name]));
+const addresses = sales.addresses.map(site => ({
+  ...site, brand: site.codes.map(code => brandNames.get(code)).join(" · "),
+}));
 
 type ShopGroup = { key: string; label: string; places: Business[] };
 const unbranded = "未标注品牌";
@@ -154,7 +161,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const [scope, setScope] = useState("nearby");
   const [metres, setMetres] = useState(500);
   const [message, setMessage] = useState<string | { retry: string | SearchOrigin }>("");
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(false);
   const search = useRef<AbortController | null>(null);
   const local = !charging && distanceM(origin, develier.lat, develier.lon) <= nearbyRadiusM;
   const groups = useMemo(() => !charging && shops?.length ? groupShops(shops) : [], [charging, shops]);
@@ -177,8 +184,26 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const selectCanton = layer?.select;
   const shortlist = useMemo(() => candidates.map(c => c.place), [candidates]);
   const source = charging ? "nearby" : scope;
-  const sites = source === "dealers" ? dealers : source === "candidates" ? shortlist : nearbyPlaces;
-  const dots = showCantons || mode === "dots";
+  const network = layer?.network;
+  const nationwide = Boolean(network);
+  const makes = network?.makes;
+  const region = layer?.selected;
+  const [sharedOnly, setSharedOnly] = useState(false);
+  const [shade, setShade] = useState(false);
+  const [term, setTerm] = useState("");
+  const [networkMode, setNetworkMode] = useState<PointMode>("cluster");
+  const [gridMetres, setGridMetres] = useState(20000);
+  const [focus, setFocus] = useState<Business>();
+  const display = network ? networkMode : mode;
+  const gridSize = network ? gridMetres : metres;
+  const matching = useMemo(() => addresses.filter(site => (!region || site.canton === region)
+    && (!makes?.length || site.codes.some(code => makes.includes(code)))
+    && (!sharedOnly || site.codes.length > 1)
+    && (site.name + " " + site.address).toLowerCase().includes(term.trim().toLowerCase())),
+    [region, makes, term, sharedOnly]);
+  const focused = matching.find(site => site === focus);
+  const sites = network ? matching : source === "dealers" ? dealers : source === "candidates" ? shortlist : nearbyPlaces;
+  const dots = (showCantons && !network) || display === "dots";
   const places: MapPlace[] = layer ? dealers : [...dealers, ...nearbyPlaces,
     ...shortlist.filter(site => !charging && !nearbyPlaces.some(place => place.source === site.source))];
   const active = places.find(p => p.source === selected?.source && p.name === selected?.name
@@ -292,6 +317,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     const view = map.current;
     if (!view || !ready || !layer) return;
     const { counts, selected, select } = layer;
+    view.setPaintProperty("cantons", "fill-opacity", !layer.network ? 0.6 : shade ? 0.42 : 0);
     const max = Math.max(1, ...geo.features.map(f => counts[f.properties.code] ?? 0));
     view.setPaintProperty("cantons", "fill-color", [
       "case", ["has", ["get", "code"], ["literal", counts]],
@@ -300,6 +326,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     ]);
     view.setPaintProperty("borders", "line-width", ["case", ["==", ["get", "code"], selected], 3, 0.7]);
     const click = (event: MapLayerMouseEvent): void => {
+      if (layer.network && !picking) {
+        const target = display === "grid" ? "site-cells" : "site-points";
+        if (view.getLayer(target) && view.queryRenderedFeatures(event.point, { layers: [target] }).length) return;
+      }
       const code = event.features?.[0]?.properties?.code;
       if (picking) {
         if (code !== selected) return;
@@ -314,7 +344,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     };
     view.on("click", "cantons", click);
     return () => { view.off("click", "cantons", click); };
-  }, [ready, layer, picking]);
+  }, [ready, layer, picking, shade, display]);
 
   function choose(place: Business): void {
     setTrial(false);
@@ -322,12 +352,17 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 15.5) });
   }
 
+  function locateSales(place: Business): void {
+    setFocus(place);
+    map.current?.easeTo({ center: [place.lon, place.lat], zoom: 14, duration: 300 });
+  }
+
   useEffect(() => {
     const view = map.current;
-    if (!ready || !view || showCantons || mode === "dots" || !sites.length) return;
-    const remove = drawSiteLayer(view, mode, sites, metres, choose);
+    if (!ready || !view || (!nationwide && (showCantons || display === "dots")) || !sites.length || picking) return;
+    const remove = drawSiteLayer(view, display, sites, gridSize, nationwide ? locateSales : choose);
     return () => { if (map.current === view) remove(); };
-  }, [ready, showCantons, sites, mode, metres]);
+  }, [ready, showCantons, sites, display, gridSize, nationwide, picking]);
 
   function placeButton(place: Business, index: number, distanceLabel?: string): ReactElement {
     return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
@@ -343,7 +378,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   useEffect(() => {
     const view = map.current;
     if (!view) return;
-    const pins: MapPlace[] = !dots ? [] : layer || source === "nearby" ? places : sites;
+    const pins: MapPlace[] = !dots || nationwide ? [] : layer || source === "nearby" ? places : sites;
     const markers = pins.map(place => {
       const pin = document.createElement("button");
       pin.className = "swiss-pin";
@@ -367,7 +402,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       focusAfterOpen: false, className: "swiss-popup", maxWidth: "240px" })
       .setLngLat([active.lon, active.lat]).setText(active.name + "\n" + (active.address || "暂无公开地址")).addTo(view);
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
-  }, [dealers, shops, active, local, selectCanton, shopFilter, candidates, charging, dots, sites, source]);
+  }, [dealers, shops, active, local, selectCanton, shopFilter, candidates, charging, dots, sites, source, nationwide]);
 
   function checkCharging(shop: Business): void {
     const view = map.current;
@@ -427,24 +462,67 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   }
 
   useEffect(() => {
-    void find(develier);
-    return () => { search.current?.abort(); search.current = null; };
-  }, []);
+    if (!showCantons && !search.current) void find(develier);
+  }, [showCantons]);
+  useEffect(() => () => { search.current?.abort(); search.current = null; }, []);
 
   const dealerRows = !layer && dealers.length > 0 && <>
     <h2>本页网点 · 不限距离 ({dealers.length})</h2>
     {dealers.map((place, index) => placeButton(place, index))}
   </>;
-  return <section className="swiss-live" aria-label="瑞士商家地图">
-    <div className="swiss-streets" data-mode={mode}>
+  return <section className="swiss-live" data-network={nationwide} aria-label="瑞士商家地图">
+    {network && layer && <aside className="swiss-places swiss-network" aria-label="竞品销售网络">
+      <div className="swiss-network-heading">
+        <div><small>SALES NETWORK · {sales.asOf}</small><h2>{layer.name || "瑞士全国"} · {matching.length} 处</h2></div>
+        <button type="button" onClick={() => {
+          layer.select(""); network.setMakes([]); setSharedOnly(false); setTerm(""); setFocus(undefined); setPicking(false);
+          map.current?.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 300 });
+        }}>重置视图</button>
+      </div>
+      <div className="swiss-brands" role="group" aria-label="竞品品牌">
+        {sales.brands.map(({ name, make }) => {
+          const checked = makes?.includes(make) ?? false;
+          return <button key={make} aria-pressed={checked} onClick={() => network.setMakes(
+            checked ? (makes ?? []).filter(v => v !== make) : [...(makes ?? []), make]
+          )}>{name}</button>;
+        })}
+      </div>
+      <label><input type="checkbox" checked={sharedOnly} onChange={e => setSharedOnly(e.target.checked)} /> 仅多品牌共址</label>
+      <label><input type="checkbox" checked={shade} onChange={e => setShade(e.target.checked)} /> 叠加州级上牌量</label>
+      <div className="swiss-search"><input type="search" value={term} onChange={e => setTerm(e.target.value)}
+        aria-label="搜索竞品门店" placeholder="门店名称、城市或邮编" /></div>
+      <div className="swiss-legend">按销售地址去重 · 其中 {matching.filter(s => s.codes.length > 1).length} 处共址
+        {region && <button onClick={() => layer.select("")}>清除 {region} ×</button>}
+      </div>
+      {focused && <section className="swiss-detail" aria-label="网点详情">
+        <small>{focused.canton} · {focused.brand}</small>
+        <h2>{focused.name}</h2><p>{focused.address}</p>
+        <div><button onClick={() => {
+          streetCamera.current = { center: [focused.lon, focused.lat], zoom: 13.7 };
+          setQuery("");
+          void find(focused, false);
+          layer.showShops();
+        }}>查周边商家与充电站</button>
+        <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(focused.name + ", " + focused.address)}
+          target="_blank" rel="noopener noreferrer">Google Maps ↗</a></div>
+      </section>}
+      <div className="swiss-hits">
+        {!matching.length && <p role="status">当前条件下暂无已核实的销售地址，不代表当地无门店。</p>}
+        {matching.map(site => <button key={site.address} aria-pressed={site === focused} onClick={() => locateSales(site)}>
+          <strong>{site.name}</strong><span>{site.canton} · {site.brand}</span><span>{site.address}</span>
+        </button>)}
+      </div>
+      <small>共址按全部已核实品牌计算。搜索及共址仅筛地图，非实时名录。<a href={sales.source} target="_blank" rel="noreferrer">来源 ↗</a></small>
+    </aside>}
+    <div className="swiss-streets" data-mode={display}>
       <div className="swiss-canvas" ref={canvas} aria-label="在线街道底图" />
-      {!layer && <div className="swiss-modes">
+      {(!layer || network) && !picking && <div className="swiss-modes">
         <div className="swiss-switch" role="group" aria-label="点位显示方式">
           {(Object.keys(pointModes) as PointMode[]).map(key =>
-            <button type="button" key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{pointModes[key]}</button>)}
+            <button type="button" key={key} aria-pressed={display === key} onClick={() => network ? setNetworkMode(key) : setMode(key)}>{pointModes[key]}</button>)}
         </div>
         <div className="swiss-mode-key">
-          {!charging && (dealers.length || shortlist.length || scope !== "nearby") ? (
+          {network ? <span>销售地址</span> : !charging && (dealers.length || shortlist.length || scope !== "nearby") ? (
             <select aria-label="统计点位" value={source} onChange={e => setScope(e.target.value)}>
               <option value="nearby">{filtered?.label ?? "附近商家"}</option>
               <option value="dealers">本页网点</option>
@@ -452,14 +530,15 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
             </select>
           ) : <span>{charging ? "充电站记录" : filtered?.label ?? "附近商家"}</span>}
           <b>{sites.length} 个点</b>
-          {mode === "grid" && <select aria-label="网格边长" value={metres} onChange={e => setMetres(Number(e.target.value))}>
+          {display === "grid" && <select aria-label="网格边长" value={gridSize} onChange={e => (network ? setGridMetres : setMetres)(Number(e.target.value))}>
             <option value={500}>约 500 m</option><option value={1000}>约 1 km</option><option value={5000}>约 5 km</option>
+            {network && <option value={20000}>约 20 km</option>}
           </select>}
         </div>
         {sites.length === 0 && !busy ? <small>无可显示点位</small>
-          : mode === "heat" ? <small>点位密度　低 <i /> 高</small>
-          : mode === "grid" ? <small className="swiss-grid-key">每格点数 <span>1</span><span>2–4</span><span>5–9</span><span>10+</span> · 点击查看</small>
-          : mode === "cluster" ? <small>数字为点位数 · 点击聚合点放大</small> : null}
+          : display === "heat" ? <small>点位密度　低 <i /> 高</small>
+          : display === "grid" ? <small className="swiss-grid-key">每格点数 <span>1</span><span>2–4</span><span>5–9</span><span>10+</span> · 点击查看</small>
+          : display === "cluster" ? <small>数字为点位数 · 点击聚合点放大</small> : null}
       </div>}
       {layer?.selected && ready && <button className="swiss-nearby" type="button" aria-pressed={picking}
         onClick={() => setPicking(!picking)}>

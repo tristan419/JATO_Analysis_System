@@ -215,6 +215,7 @@ import type {
   VehicleImportParsedRowsPayload,
   VehicleImportPreview,
   VehicleImportResult,
+  VehicleBackfillConfirmation,
   VehicleBackfillPreview,
   VehicleStatusFlowConfig,
   VehicleVinListExtract,
@@ -5563,10 +5564,10 @@ export const api = {
       { method: "POST", body: JSON.stringify(payload) },
     ),
 
-  applyVehicleAllocationImport: (importId: string) =>
+  applyVehicleAllocationImport: (importId: string, confirmations?: Partial<Record<VehicleBackfillConfirmation, boolean>>) =>
     request<VehicleImportResult>(
       `/order-genius/vehicle-allocation/import/${encodeURIComponent(importId)}/apply`,
-      { method: "POST" },
+      { method: "POST", body: JSON.stringify(confirmations) },
     ),
 
   exportVehicleAllocation: (params: VehicleAllocationFilters & { columns?: string[]; carCodes?: string[]; pivot?: { rows: string[]; columns: string[]; measures: string[]; filters: Partial<Record<string, string[]>> } } = {}) =>

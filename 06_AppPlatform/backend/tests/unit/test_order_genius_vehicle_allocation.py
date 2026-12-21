@@ -1055,8 +1055,14 @@ def _backfill_rows(count):
     return [dict(sourceRow=n, material_code="BATCH-001", vin=f"LAAAAAAAAAAAA{n:04d}") for n in range(1, count + 1)]
 
 
-def test_backfill_preview_apply_and_repeat_without_prior_selection(vehicle_db, monkeypatch, tmp_path):
+@pytest.mark.parametrize("historical", [False, True])
+def test_backfill_preview_apply_and_repeat_without_prior_selection(vehicle_db, monkeypatch, tmp_path, historical):
     code, _ = _seed_batch_cell(vehicle_db)
+    sku = order_repo.get_current_baseline_sku_by_code(vehicle_db, code)
+    fob = order_repo.get_fob_for_country_sku(vehicle_db, "CH", code)
+    if historical:
+        sku.lifecycle_status = "historical"
+        fob.colour_surcharge_eur = 200
     vehicle_db.delete(order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code))
     vehicle_db.commit()
     monkeypatch.setattr(vehicle_route, "IMPORT_SESSION_DIR", tmp_path)
@@ -1082,11 +1088,33 @@ def test_backfill_preview_apply_and_repeat_without_prior_selection(vehicle_db, m
     with pytest.raises(HTTPException) as wrong_user:
         vehicle_route.apply_import(result["importId"], vehicle_db, SimpleNamespace(name="other", role="admin"))
     assert wrong_user.value.status_code == 403
-    saved = vehicle_route.apply_import(result["importId"], vehicle_db, user)
+    approvals = {}
+    if historical:
+        checks = ["confirmHistorical", "confirmHistoricalSurcharge", "confirmUndatedDefaultFob"]
+        assert result["requiredConfirmations"] == {key: [code] for key in checks}
+        for key in checks:
+            with pytest.raises(HTTPException, match=key):
+                vehicle_route.apply_import(result["importId"], vehicle_db, user, {**approvals, key: "false"})
+            assert order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code) is None
+            assert not vehicle_db.query(models.PiOrderHeader).count()
+            approvals[key] = True
+        fob.colour_surcharge_eur = 0
+        vehicle_db.flush()
+        with pytest.raises(HTTPException, match="Preview again"):
+            vehicle_route.apply_import(result["importId"], vehicle_db, user, approvals)
+        fob.colour_surcharge_eur = 200
+        vehicle_db.flush()
+    else:
+        assert result["requiredConfirmations"] == {}
+    saved = vehicle_route.apply_import(result["importId"], vehicle_db, user, approvals)
     assert saved["createdUnits"] == saved["updatedUnits"] == 2
     assert order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code).quantity == 2
     assert vehicle_db.query(models.PiOrderHeader).one().order_date == date(2026, 10, 15)
+    if historical:
+        assert sku.lifecycle_status == "historical"
+        assert vehicle_db.query(models.PiOrderLine).one().fob_eur == fob.final_fob_eur == 18000
     repeat = preview()
+    assert repeat["requiredConfirmations"] == {}
     assert repeat["importId"] is None and repeat["lines"][0]["skipped"] == 2
     assert vehicle_db.query(models.PiVehicleUnit).count() == 2
 
