@@ -3,6 +3,7 @@ import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type 
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import { SwissPopulation, type Candidate } from "./SwissPopulation";
+import { drawSiteLayer, pointModes, type PointMode } from "./swissPointLayers";
 import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type NearbyResult, type Point } from "./swissBusinesses";
 
 const accessLabels = { yes: "标注公开", customers: "仅限顾客", unknown: "待核实" };
@@ -149,13 +150,17 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   const selected = showCantons && cantonPin ? cantonPin : streetPlace;
   const [trial, setTrial] = useState(false);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [mode, setMode] = useState<PointMode>("dots");
+  const [scope, setScope] = useState("nearby");
+  const [metres, setMetres] = useState(500);
   const [message, setMessage] = useState<string | { retry: string | SearchOrigin }>("");
   const [busy, setBusy] = useState(true);
   const search = useRef<AbortController | null>(null);
   const local = !charging && distanceM(origin, develier.lat, develier.lon) <= nearbyRadiusM;
   const groups = useMemo(() => !charging && shops?.length ? groupShops(shops) : [], [charging, shops]);
   const filtered = groups.find(group => group.key === shopFilter);
-  const nearbyPlaces = filtered?.places ?? (local ? [develier, ...(shops ?? [])] : shops ?? []);
+  const nearbyPlaces = useMemo(() => filtered?.places ?? (local ? [develier, ...(shops ?? [])] : shops ?? []),
+    [filtered, local, shops]);
   const salesByGap = !showCantons && validPins && dealers.length && filtered?.places.length && filtered.key !== "repair"
     ? nearbyPlaces.map(place => {
         let nearest = "", metres = Infinity;
@@ -170,7 +175,10 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       }).sort((a, b) => b.metres - a.metres)
     : null;
   const selectCanton = layer?.select;
-  const shortlist = candidates.map(c => c.place);
+  const shortlist = useMemo(() => candidates.map(c => c.place), [candidates]);
+  const source = charging ? "nearby" : scope;
+  const sites = source === "dealers" ? dealers : source === "candidates" ? shortlist : nearbyPlaces;
+  const dots = showCantons || mode === "dots";
   const places: MapPlace[] = layer ? dealers : [...dealers, ...nearbyPlaces,
     ...shortlist.filter(site => !charging && !nearbyPlaces.some(place => place.source === site.source))];
   const active = places.find(p => p.source === selected?.source && p.name === selected?.name
@@ -314,6 +322,13 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     map.current?.jumpTo({ center: [place.lon, place.lat], zoom: Math.max(map.current.getZoom(), 15.5) });
   }
 
+  useEffect(() => {
+    const view = map.current;
+    if (!ready || !view || showCantons || mode === "dots" || !sites.length) return;
+    const remove = drawSiteLayer(view, mode, sites, metres, choose);
+    return () => { if (map.current === view) remove(); };
+  }, [ready, showCantons, sites, mode, metres]);
+
   function placeButton(place: Business, index: number, distanceLabel?: string): ReactElement {
     return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
       <strong>{place.name}</strong>
@@ -328,7 +343,8 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
   useEffect(() => {
     const view = map.current;
     if (!view) return;
-    const markers = places.map(place => {
+    const pins: MapPlace[] = !dots ? [] : layer || source === "nearby" ? places : sites;
+    const markers = pins.map(place => {
       const pin = document.createElement("button");
       pin.className = "swiss-pin";
       pin.dataset.local = String(!place.source);
@@ -347,11 +363,11 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
       pin.setAttribute("aria-label", "定位 " + place.name);
       return marker;
     });
-    const popup = !active ? null : new Popup({ closeButton: false, closeOnClick: false, offset: 38, anchor: "bottom",
+    const popup = !active || !pins.includes(active) ? null : new Popup({ closeButton: false, closeOnClick: false, offset: 38, anchor: "bottom",
       focusAfterOpen: false, className: "swiss-popup", maxWidth: "240px" })
       .setLngLat([active.lon, active.lat]).setText(active.name + "\n" + (active.address || "暂无公开地址")).addTo(view);
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
-  }, [dealers, shops, active, local, selectCanton, shopFilter, candidates, charging]);
+  }, [dealers, shops, active, local, selectCanton, shopFilter, candidates, charging, dots, sites, source]);
 
   function checkCharging(shop: Business): void {
     const view = map.current;
@@ -420,8 +436,31 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
     {dealers.map((place, index) => placeButton(place, index))}
   </>;
   return <section className="swiss-live" aria-label="瑞士商家地图">
-    <div className="swiss-streets">
+    <div className="swiss-streets" data-mode={mode}>
       <div className="swiss-canvas" ref={canvas} aria-label="在线街道底图" />
+      {!layer && <div className="swiss-modes">
+        <div className="swiss-switch" role="group" aria-label="点位显示方式">
+          {(Object.keys(pointModes) as PointMode[]).map(key =>
+            <button type="button" key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{pointModes[key]}</button>)}
+        </div>
+        <div className="swiss-mode-key">
+          {!charging && (dealers.length || shortlist.length || scope !== "nearby") ? (
+            <select aria-label="统计点位" value={source} onChange={e => setScope(e.target.value)}>
+              <option value="nearby">{filtered?.label ?? "附近商家"}</option>
+              <option value="dealers">本页网点</option>
+              <option value="candidates">全部候选点</option>
+            </select>
+          ) : <span>{charging ? "充电站记录" : filtered?.label ?? "附近商家"}</span>}
+          <b>{sites.length} 个点</b>
+          {mode === "grid" && <select aria-label="网格边长" value={metres} onChange={e => setMetres(Number(e.target.value))}>
+            <option value={500}>约 500 m</option><option value={1000}>约 1 km</option><option value={5000}>约 5 km</option>
+          </select>}
+        </div>
+        {sites.length === 0 && !busy ? <small>无可显示点位</small>
+          : mode === "heat" ? <small>点位密度　低 <i /> 高</small>
+          : mode === "grid" ? <small className="swiss-grid-key">每格点数 <span>1</span><span>2–4</span><span>5–9</span><span>10+</span> · 点击查看</small>
+          : mode === "cluster" ? <small>数字为点位数 · 点击聚合点放大</small> : null}
+      </div>}
       {layer?.selected && ready && <button className="swiss-nearby" type="button" aria-pressed={picking}
         onClick={() => setPicking(!picking)}>
         {picking ? `点击 ${layer.name} 州内地点查周边 3 km 商家 · 取消` : `在 ${layer.name} 州选点查商家`}
@@ -456,6 +495,7 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
         {groups.length > 0 && <div className="swiss-controls">
           <select aria-label="商家类型与销售品牌" value={shopFilter} onChange={e => {
             setTrial(false);
+            setScope("nearby");
             setShopFilter(e.target.value);
           }}>
             <option value="">全部汽车商家</option>
@@ -507,7 +547,9 @@ export default function SwissBusinessMap({ dealers, layer, cantonLink, children,
           </> : nearbyPlaces.map((place, index) => placeButton(place, index))}
         </div>
         <div className="swiss-legend">
-          <span>{charging ? "蓝色为充电站记录，按直线距离排序，非枪数。仅计带单位的接口功率标注，不代表实际充电功率、免费或实时可用。" : "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"}</span>
+          <span>{charging ? "充电站按记录计数，非枪数。仅计带单位的接口功率标注，不代表实际充电功率、免费或实时可用。"
+            : dots ? "蓝色为公开商家，绿色为本页网点，红色为当前选择。公开商家不代表 O&J 授权门店。"
+              : "按所选来源的点位记录统计，不代表授权门店、销量或实际客流。"}</span>
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>
         </div>
       </>}

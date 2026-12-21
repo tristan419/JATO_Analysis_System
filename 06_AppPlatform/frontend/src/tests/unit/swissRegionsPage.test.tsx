@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
+import { siteGrid } from "../../pages/swissPointLayers";
 import { gridPoint, populationReach } from "../../pages/SwissPopulation";
 import population from "../../assets/swiss-population-2021.json";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
@@ -28,6 +29,33 @@ afterEach(() => {
   session.signedIn = true;
   user.role = "viewer";
   user.secondaryCountries = ["CH"];
+});
+
+it("bins each site once on a fixed grid, retaining co-located businesses", () => {
+  const a = { lon: 7.31, lat: 47.36 }, b = { lon: 7.35, lat: 47.36 };
+  const cells = siteGrid([a, a, b], 500);
+  expect(cells.map(c => c.members)).toEqual([[0, 1], [2]]);
+  expect(cells[0].ring).toEqual(siteGrid([b, a], 500)[1].ring);
+  expect(cells[0].ring[0]).toEqual(cells[0].ring[4]);
+  expect(siteGrid([], 500)).toEqual([]);
+});
+
+it("changes point visualization without refetching, losing the selected scope or changing the search", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ elements: [
+    { id: 20, type: "node", lat: 47.361, lon: 7.31, tags: { name: "Shop A", shop: "car", brand: "Skoda", "addr:full": "Address 1" } },
+  ] })));
+  render(<SwissRegionsPage />);
+  const filter = await screen.findByLabelText("商家类型与销售品牌");
+  fireEvent.change(filter, { target: { value: "sales" } });
+  for (const name of ["聚合", "热力图", "网格", "散点"]) {
+    const button = screen.getByRole("button", { name });
+    fireEvent.click(button);
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText("1 个点")).toBeTruthy();
+    if (name === "网格") fireEvent.change(screen.getByLabelText("网格边长"), { target: { value: "1000" } });
+  }
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect((filter as HTMLSelectElement).value).toBe("sales");
 });
 
 it("matches the EPSG:9820 example and counts grid centres in overlapping circles just once", () => {

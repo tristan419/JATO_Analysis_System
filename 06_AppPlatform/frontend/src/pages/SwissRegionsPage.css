@@ -32,6 +32,26 @@
 }
 .swiss-streets { grid-column: 2; position: relative; background: #edf1f4; }
 .swiss-canvas { width: 100%; height: 100%; }
+.swiss-modes {
+  position: absolute; left: 14px; bottom: 38px; padding: 5px; background: #fffffff5; border-radius: 16px;
+  color: #233c58; box-shadow: 0 3px 15px #12243d26; max-width: calc(100% - 80px);
+}
+.swiss-modes .swiss-switch { gap: 1px; padding: 2px; font-size: 13px; background: #eef3f9; }
+.swiss-modes .swiss-switch button { flex: 1; padding: 7px 12px; }
+.swiss-modes button[aria-pressed=true] { color: #fff; background: #155cb6; }
+.swiss-mode-key, .swiss-modes small { display: flex; align-items: center; gap: 6px; margin: 6px 8px 3px; font-size: 12px; }
+.swiss-mode-key { justify-content: space-between; }
+.swiss-mode-key select { border: 1px solid #d1deeb; border-radius: 6px; padding: 3px; background: white; max-width: 120px; font: inherit; }
+.swiss-modes small { color: #425975; }
+.swiss-streets:not([data-mode="dots"]) .swiss-origin { display: none; }
+.swiss-grid-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; background: #8bc6ee; }
+.swiss-grid-key span:nth-child(2)::before { background: #3c98dc; }
+.swiss-grid-key span:nth-child(3)::before { background: #1664b5; }
+.swiss-grid-key span:nth-child(4)::before { background: #123e88; }
+.swiss-modes i { width: 100px; height: 7px; border-radius: 6px; background: linear-gradient(90deg,#2477d4,#00b598,#ffe275,#ff913a,#cc2840); }
+.swiss-cell-hits { display: grid; max-height: 220px; overflow-y: auto; margin: 8px 10px 0 0; }
+.swiss-cell-hits button { text-align: left; padding: 7px; color: #114b99; background: white; border: 0; cursor: pointer; }
+.swiss-cell-hits button:hover { background: #eef4ff; }
 .swiss-canvas .swiss-origin {
   pointer-events: none; width: 12px; height: 12px; border-radius: 50%; background: #185fbd;
   border: 2px solid white; box-shadow: 0 0 0 6px #236fdd38, 0 1px 4px #142e5855;
