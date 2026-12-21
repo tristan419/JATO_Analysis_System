@@ -14,6 +14,7 @@ from zipfile import BadZipFile
 from fastapi import HTTPException, UploadFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+from pydantic import BaseModel, ConfigDict, Field
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -43,6 +44,38 @@ def require_swiss_update() -> None:
             raise HTTPException(423, "Swiss regional imports require an isolated Candidate slot.")
         return
     monthly.require_jato_monthly_enabled()
+
+
+class PlannedDealer(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    address: str = Field(min_length=1, max_length=240)
+    lat: float = Field(ge=45.8, le=47.9)
+    lon: float = Field(ge=5.9, le=10.5)
+    plannedMonth: str = Field(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")
+    approximate: bool = False
+
+
+def read_planned_dealers() -> list[dict]:
+    path = ROOT / "planned-dealers.json"
+    return monthly._read_json(path)["sites"] if path.is_file() else []
+
+
+def update_planned_dealers(sites: list[PlannedDealer]) -> dict:
+    def key(address: str) -> str:
+        return " ".join(address.casefold().replace(",", " ").split())
+
+    incoming = {key(site.address): site.model_dump() for site in sites}
+    if not 1 <= len(sites) <= 500 or len(incoming) != len(sites) or "" in incoming:
+        raise HTTPException(422, "请提交 1–500 个不重复的规划地址。")
+    with monthly._exclusive_file_lock(ROOT / ".update.lock"):
+        current = {key(site["address"]): site for site in read_planned_dealers()}
+        added = len(incoming.keys() - current.keys())
+        updated = sum(current[k] != incoming[k] for k in incoming.keys() & current.keys())
+        if added or updated:
+            current.update(incoming)
+            monthly._write_json(ROOT / "planned-dealers.json", {"sites": list(current.values())})
+        return {"added": added, "updated": updated, "total": len(current)}
 
 
 Months = dict[str, dict[str, dict[str, int]]]

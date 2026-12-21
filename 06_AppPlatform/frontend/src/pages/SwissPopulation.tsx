@@ -1,32 +1,19 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type { Business, Point } from "./swissBusinesses";
 
-// Eurostat GISCO Census 2021 V3, CENSUS_GRID_N_CH_2021.csv (CC BY 4.0).
-// STAT=T only. SW northing (km) → alternating SW easting (km), residents.
-// Omit 22,066 zero cells; all 42,381 source cells have a reported total.
+// FSO STATPOP 2025, BBTOT. Aggregate the published LV95 hectares into 1 km cells.
+// Preserve all counts >3. Allocate the municipal total minus those counts (151,497)
+// by each km cell's share of the 74,825 masked hectares (1–3 shown as 3), largest remainder.
+// https://data.geo.admin.ch/browser/index.html#/collections/ch.bfs.statistik-bevoelkerung_haushalte/items/statistik-bevoelkerung_haushalte_2025
 type Grid = Record<string, number[]>;
 
-// EPSG:9820, GRS80 / LAEA Europe (3035) in km. WGS84 ≈ ETRS89 at 1 km resolution.
-const rad = Math.PI / 180;
-const e = 0.081819191;
-function q(latitude: number): number {
-  const s = Math.sin(latitude * rad);
-  return (1 - e * e) * (s / (1 - (e * s) ** 2) + Math.atanh(e * s) / e);
-}
-const pole = q(90);
-const origin = Math.asin(q(52) / pole);
-const radius = 6378.137 * Math.sqrt(pole / 2);
-const scale = 6378.137 * Math.cos(52 * rad) /
-  (Math.sqrt(1 - (e * Math.sin(52 * rad)) ** 2) * radius * Math.cos(origin));
-
+// swisstopo WGS84 → LV95 approximation, metres to kilometres (grid origin = SW corner).
 export function gridPoint({ lat, lon }: Point): { x: number; y: number } {
-  const beta = Math.asin(q(lat) / pole);
-  const dl = (lon - 10) * rad;
-  const east = Math.cos(beta) * Math.cos(dl);
-  const b = radius * Math.sqrt(2 / (1 + Math.sin(origin) * Math.sin(beta) + Math.cos(origin) * east));
+  const p = (lat * 3600 - 169028.66) / 10000;
+  const l = (lon * 3600 - 26782.5) / 10000;
   return {
-    x: 4321 + b * scale * Math.cos(beta) * Math.sin(dl),
-    y: 3210 + b / scale * (Math.cos(origin) * Math.sin(beta) - Math.sin(origin) * east),
+    x: (2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p ** 2 - 44.54 * l ** 3) / 1000,
+    y: (1200147.07 + 308807.95 * p + 3745.25 * l ** 2 + 76.63 * p ** 2 - 194.56 * l ** 2 * p + 119.79 * p ** 3) / 1000,
   };
 }
 
@@ -80,7 +67,7 @@ export function SwissPopulation({ dealers, trial, brand, candidates, onChange, l
   const [grid, setGrid] = useState<Grid | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    void import("../assets/swiss-population-2021.json")
+    void import("../assets/swiss-population-2025.json")
       .then(data => setGrid(data.default))
       .catch(() => setFailed(true));
   }, []);
@@ -136,11 +123,10 @@ export function SwissPopulation({ dealers, trial, brand, candidates, onChange, l
       <small>紫色为候选点。相对本页网点及其他已选点计算，组合按人口网格去重。仅本页试算，不代表授权门店或实际客流。</small>
     </details>}
     <details className="swiss-tools">
-      <summary>2021 年 · 直线半径，重叠不重复计入</summary>
-      <p>{trial ? "该地点仅供试算，不加入门店名单。" : "仅统计手动标点。"}以瑞士 1 km 网格中心估算，除以全国网格人口 {reach?.total.toLocaleString("en-US") ?? "—"}。
-        不代表车程、客流或当前人口。</p>
-      <a href="https://ec.europa.eu/eurostat/web/gisco/geodata/population-distribution" target="_blank" rel="noopener noreferrer">© Eurostat · GISCO Census 2021 V3 · 瑞士提取</a>
-      {" · "}<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+      <summary>2025 年底常住人口 · 直线半径去重</summary>
+      <p>{trial && "该地点仅供试算，不加入门店名单。"}按 1 km 网格中心估算，分母为瑞士常住人口 {reach?.total.toLocaleString("en-US") ?? "—"}。
+        官方将 1–3 人的小格统一计为 3，汇总后对这部分按全国总量校准。结果不代表车程或客流。</p>
+      <a href="https://statistik.admin.ch/en/asset/36856441" target="_blank" rel="noopener noreferrer">© 瑞士联邦统计局 · STATPOP 2025 · 2026-09-17 发布</a>
     </details>
   </section>;
 }

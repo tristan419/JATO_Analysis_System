@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
 import { siteGrid } from "../../pages/swissPointLayers";
-import { salesSites } from "../../pages/swissSales";
+import { network, salesSites } from "../../pages/swissSales";
 import { gridPoint, populationReach } from "../../pages/SwissPopulation";
-import population from "../../assets/swiss-population-2021.json";
+import population from "../../assets/swiss-population-2025.json";
 import { filterMenuByRole, MEGA_MENU_ITEMS } from "../../utils/pageNavigation";
 
 const { user, request, session } = vi.hoisted(() => ({
@@ -31,6 +31,30 @@ afterEach(() => {
   session.signedIn = true;
   user.role = "viewer";
   user.secondaryCountries = ["CH"];
+});
+
+it("keeps planned locations out of competitor counts and recalculates coverage for the visible sites", async () => {
+  request.mockResolvedValue({ months: {}, plannedDealers: [
+    { name: "Garage A", address: "8001 Zürich", lat: 47.37, lon: 8.54, plannedMonth: "2027-02" },
+    { name: "Garage B", address: "1201 Genève", lat: 46.21, lon: 6.14, plannedMonth: "2027-02", approximate: true },
+  ] });
+  render(<SwissRegionsPage />);
+  await screen.findByText("201 个点");
+  fireEvent.click(screen.getByText("O&J 规划 · 2"));
+  expect(screen.getByText("2 个点")).toBeTruthy();
+  expect(screen.queryByLabelText("仅多品牌共址")).toBeNull();
+  expect(screen.getByText(/GE · 计划 2027-02 · 近似位置/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("搜索规划门店"), { target: { value: "8001" } });
+  expect(screen.getByText("1 个点")).toBeTruthy();
+  const reach = populationReach(population, [{ lat: 47.37, lon: 8.54 }], 20);
+  expect(await screen.findByText(new RegExp(reach.reached.toLocaleString("en-US") + " 人"))).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "GE" } });
+  expect(screen.getByText("0 个点")).toBeTruthy();
+  expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
+  fireEvent.click(screen.getByText("重置视图"));
+  fireEvent.click(screen.getByText("竞品网络"));
+  expect(screen.getByText("201 个点")).toBeTruthy();
+  expect(screen.queryByText("Garage A")).toBeNull();
 });
 
 it("opens the verified national network, deduplicates addresses and links canton and brand filters", async () => {
@@ -130,18 +154,28 @@ it("changes point visualization without refetching, losing the selected scope or
   expect((filter as HTMLSelectElement).value).toBe("sales");
 });
 
-it("matches the EPSG:9820 example and counts grid centres in overlapping circles just once", () => {
-  const west = { lat: 50, lon: 5 };
-  const east = { lat: 50, lon: 5.014 };
-  expect(gridPoint(west).x).toBeCloseTo(3962.79945, 4);
-  expect(gridPoint(west).y).toBeCloseTo(2999.71885, 4);
-  const row = { "2999": [3962, 30, 3963, 20, 3964, 10, 3970, 5] };
+it("matches swisstopo's LV95 example and counts overlapping circles just once", () => {
+  const example = gridPoint({ lat: 46 + 2 / 60 + 38.87 / 3600, lon: 8 + 43 / 60 + 49.79 / 3600 });
+  expect(example.x).toBeCloseTo(2700, 3);
+  expect(example.y).toBeCloseTo(1100, 3);
+  const west = { lat: 46.952406, lon: 7.439583 };
+  const east = { lat: west.lat, lon: 7.455 };
+  const row = { "1200": [2599, 30, 2600, 20, 2601, 10, 2607, 5] };
   expect(populationReach(row, [west], 1, [east])).toEqual({ reached: 50, total: 65, extra: 10, overlap: 20 });
   expect(populationReach(row, [west, west], 1, [west])).toEqual({ reached: 50, total: 65, extra: 0, overlap: 50 });
   expect(populationReach(row, [west], 1, [east, west, east])).toEqual({ reached: 50, total: 65, extra: 10, overlap: 50 });
   expect(populationReach(row, [east], 1).reached).toBe(30);
   expect(populationReach(row, [west, east, west], 1).reached).toBe(60);
-  expect(populationReach(population, [west], 1)).toMatchObject({ reached: 0, total: 8_738_823 });
+});
+
+it("uses the same STATPOP denominator and grid for every brand and the map", () => {
+  expect(network.population).toBe(9_127_125);
+  for (const brand of network.brands) {
+    const sites = salesSites([brand.make], undefined, "", false);
+    expect(populationReach(population, sites, 20)).toMatchObject({
+      reached: brand.residents20km, total: network.population,
+    });
+  }
 });
 
 it("previews a public location only on demand and never adds it to the dealer list", async () => {
@@ -301,7 +335,7 @@ it("compares sales sites with complete brand YTD, excluding FL, unknown and inco
   fireEvent.click(await screen.findByText(/品牌网络匹配/));
   expect(request.mock.calls[1][0]).toContain("by_make=true");
   expect(screen.getByText(/13 店 .*覆盖 50.0% .*100 辆/)).toBeTruthy();
-  expect(screen.getByText(/单点上牌 8 辆 .*20 km 人口覆盖 60.8%/)).toBeTruthy();
+  expect(screen.getByText(/单点上牌 8 辆 .*20 km 人口覆盖 60.6%/)).toBeTruthy();
   expect(screen.getByText(/组内网点 14.9% · 上牌 50.0%/)).toBeTruthy();
   expect(screen.getByText(/87 个品牌网点 · 87 个独立地址 · 0 处多品牌共址/)).toBeTruthy();
   expect(screen.getByText(/未排名：AUDI/)).toBeTruthy();
@@ -345,7 +379,7 @@ it("keeps address evidence separate from sales when no monthly report is publish
   render(<SwissRegionsPage />);
   fireEvent.click(screen.getByText("州级上牌"));
   fireEvent.click(await screen.findByText(/竞品销售网点 · 全国快照/));
-  expect(screen.getByText(/Tesla · 全国 13 店 · 人口覆盖 60.8%/)).toBeTruthy();
+  expect(screen.getByText(/Tesla · 全国 13 店 · 人口覆盖 60.6%/)).toBeTruthy();
   expect(screen.queryByText(/单点上牌/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
