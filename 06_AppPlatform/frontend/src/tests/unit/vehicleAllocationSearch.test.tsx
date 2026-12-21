@@ -19,16 +19,161 @@ function setup(selectedCount = 0) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("business allocation search", () => {
+  it("uses only unallocated, cleared stock in the order market and divides by the unrounded monthly retail rate", () => {
+    const stock: PiVehicleUnit = { ...vehicles[0], allocationStatus: "unallocated", logisticsStatus: "in_warehouse",
+      physicalCountryCode: "CH", customsStatus: "cleared" };
+    const variants: Partial<PiVehicleUnit>[] = [
+      {}, { logisticsStatus: "ready_for_pickup" }, { customsStatus: "ready" }, { physicalCountryCode: "HR" },
+      { logisticsStatus: "arrived_at_port" }, { logisticsStatus: "on_vessel" }, { logisticsStatus: "delivered" },
+      { allocationStatus: "allocated" }, { allocationStatus: "delivered" }, { allocationStatus: "reserved" }, { allocationStatus: "cancelled" },
+    ];
+    render(<VehicleOverview statusFlow={null} vehicles={variants.map((v, i) => ({ ...stock, ...v, carCode: "CAR-" + i }))} />);
+    const cover = screen.getByLabelText("Estimated stock cover");
+    expect(cover.textContent).toBe("—");
+    fireEvent.change(screen.getByLabelText("Monthly retail sales"), { target: { value: "4" } });
+    expect(cover.textContent).toBe("0.5 months");
+    fireEvent.change(screen.getByLabelText("Sales period"), { target: { value: "3" } });
+    expect(cover.textContent).toBe("—");
+    fireEvent.change(screen.getByLabelText("3-month retail total"), { target: { value: "1" } });
+    expect(cover.textContent).toBe("6.0 months");
+    fireEvent.change(screen.getByLabelText("Sales period"), { target: { value: "6" } });
+    fireEvent.change(screen.getByLabelText("6-month retail total"), { target: { value: "0" } });
+    expect(cover.textContent).toBe("—");
+    expect(screen.getByText(/No retail sales/)).toBeTruthy();
+  });
+  it("requires verification for missing stock data, accepts a true zero and resets both inputs for a new fleet", () => {
+    const stock: PiVehicleUnit = { ...vehicles[0], allocationStatus: "unallocated", logisticsStatus: "in_warehouse" };
+    const { rerender } = render(<VehicleOverview statusFlow={null} vehicles={[stock]} />);
+    const cover = screen.getByLabelText("Estimated stock cover");
+    const verified = screen.getByLabelText("Saleable stock");
+    fireEvent.change(screen.getByLabelText("Monthly retail sales"), { target: { value: "2" } });
+    expect(cover.textContent).toBe("—");
+    expect(screen.getByText(/missing location or customs/)).toBeTruthy();
+    fireEvent.change(verified, { target: { value: "0" } });
+    expect(cover.textContent).toBe("0.0 months");
+    for (const value of ["-1", "1.5", "2"]) {
+      fireEvent.change(verified, { target: { value } });
+      expect(cover.textContent).toBe("—");
+      expect(screen.getByRole("alert")).toBeTruthy();
+    }
+    fireEvent.change(verified, { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Voyage" }));
+    expect(cover.textContent).toBe("0.5 months");
+    rerender(<VehicleOverview statusFlow={null} vehicles={[{ ...stock, carCode: "OTHER", countryCode: "GR" }]} />);
+    expect(screen.getByLabelText("Estimated stock cover").textContent).toBe("—");
+    expect(screen.getByLabelText("Saleable stock").getAttribute("value")).toBe("");
+    expect(screen.getByLabelText("Monthly retail sales").getAttribute("value")).toBe("");
+  });
+  it("traces split orders to mixed sailings and back without counting a booking as shipped", () => {
+    const lots = [
+      ["2026-09", "A", 60], ["2026-09", "B", 40], ["2026-10", "A", 20],
+      ["2026-10", "B", 30], ["2026-10", "C", 100], ["2026-11", "C", 50],
+    ] as const;
+    const data = lots.flatMap(([month, ship, amount]) => Array.from({ length: amount }, (_, i): PiVehicleUnit => ({
+      ...vehicles[0], orderMonth: month, piCode: "PI-" + month, carCode: month + ship + i, vin: null,
+      shipmentBatchCode: "BATCH-" + month, modelName: month === "2026-09" ? "Model X" : "Model Y",
+      shipName: ship, logisticsNo: "L-" + month, etd: "2026-11-14", eta: "2026-12-14",
+      actualArrivalDate: ship === "A" ? "2026-12-14" : null,
+      actualDepartureDate: ship === "B" ? "2026-11-15" : null, logisticsStatus: "pending",
+    })));
+    render(<VehicleOverview statusFlow={null} vehicles={data} />);
+    const totals = screen.getByLabelText("Fulfilment totals");
+    expect(Array.from(totals.querySelectorAll("b"), el => el.textContent)).toEqual(["150", "70", "80"]);
+    expect(totals.textContent).toContain("150 booked");
+    fireEvent.click(screen.getByRole("button", { name: "Grouped" }));
+    expect(screen.getByRole("button", { name: "2026-10 · At sea · 30" }).textContent).toBe("30");
+    fireEvent.click(screen.getByRole("button", { name: "Cumulative" }));
+    for (const name of ["Through 2026-09 · All · 100", "Through 2026-11 · All · 300", "Through 2026-10 · At sea · 70"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Through 2026-10 · All · 250" }));
+    expect(screen.getByRole("table", { name: "Matching vehicles" }).querySelectorAll("tbody tr")).toHaveLength(250);
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+    expect(screen.queryByRole("table", { name: "Matching vehicles" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "2026-10 · All · 150" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open B · ETD 2026-11-14 · 30 matching" }));
+    expect(screen.getByRole("button", { name: "B · ETD 2026-11-14 · At sea · 70" })).toBeTruthy();
+    expect(screen.getByText("Model X · 40")).toBeTruthy();
+    expect(screen.getByText("Model Y · 30")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "C · ETD 2026-11-14 · Not shipped · 150" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "A · ETD 2026-11-14 · Arrived · 80" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open 2026-09 · 40 matching" }));
+    expect(screen.getByRole("table", { name: "Matching vehicles" }).querySelectorAll("tbody tr")).toHaveLength(100);
+  });
+  it("excludes undated rows from cumulative ETA and returns from a voyage to a single order month", () => {
+    const base = { ...vehicles[0], shipName: "A", orderMonth: "2026-11", logisticsStatus: "on_vessel" as const };
+    render(<VehicleOverview statusFlow={null} vehicles={[
+      { ...base, eta: "2027-01-01" },
+      { ...base, carCode: "DEC", eta: "2026-12-31", orderMonth: "2026-10" },
+      { ...base, carCode: "MISSING", eta: null },
+    ]} />);
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Port ETA");
+    click("Cumulative");
+    click("Through 2027-01 · At sea · 2");
+    expect(screen.getByText("DEC")).toBeTruthy();
+    expect(screen.queryByText("MISSING")).toBeNull();
+    click("Undated · All · 1");
+    expect(screen.getByText("MISSING")).toBeTruthy();
+    click("Open A · Sailing unconfirmed · 1 matching");
+    expect(screen.queryByRole("button", { name: "Cumulative" })).toBeNull();
+    click("Open 2026-11 · 2 matching");
+    expect(screen.getByRole("button", { name: "Stacked" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText("DEC")).toBeNull();
+  });
+  it("keeps repeat sailings and unassigned orders separate; dates validate progress, never customs", () => {
+    const base = { ...vehicles[0], eta: "2020-02-01", shipName: "Sea Wind", etd: "2020-01-01" };
+    render(<VehicleOverview statusFlow={null} vehicles={[
+      { ...base, logisticsStatus: "pending" },
+      { ...base, carCode: "CAR-A", shipName: " SEA  WIND ", actualDepartureDate: "2020-01-02" },
+      { ...base, carCode: "CAR-B", etd: "2020-01-03", actualArrivalDate: "2020-02-02" },
+      { ...base, carCode: "CAR-C", shipName: null, eta: null, logisticsStatus: "ready_for_shipping" },
+      { ...base, carCode: "CAR-D", shipName: null, logisticsStatus: "delivered" },
+      { ...base, carCode: "CAR-E", shipName: "Other", allocationStatus: "cancelled", actualArrivalDate: "2020-02-02" },
+    ]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Voyage" }));
+    for (const name of ["SEA WIND · ETD 2020-01-01 · All · 2", "SEA WIND · ETD 2020-01-03 · Arrived · 1",
+      "Unassigned · Not shipped · 1", "Vessel unknown · Arrived · 1", "OTHER · ETD 2020-01-01 · Cancelled · 1"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+    expect(screen.getByText("Past ETA without confirmed arrival: 2")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Unassigned · Not shipped · 1" }));
+    expect(screen.getByText("CAR-C")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Port ETA" }));
+    expect(screen.queryByText("CAR-C")).toBeNull();
+    expect(screen.getByRole("button", { name: "2020-02 · All · 5" })).toBeTruthy();
+  });
+  it("groups current status once per unit and switches from order months to planned arrival without stale details", () => {
+    const base = { ...vehicles[0], orderMonth: "2026-11", countryCode: "HR", customValues: { route: "HR → CH" } };
+    render(<VehicleOverview statusFlow={null} transferId="route" vehicles={[
+      { ...base, logisticsStatus: "on_vessel", eta: "2027-01-04" },
+      { ...vehicles[1], orderMonth: "2026-11", allocationStatus: "cancelled", logisticsStatus: "on_vessel" },
+    ]} />);
+    expect(screen.getByRole("button", { name: "2026-11 · All · 2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "2026-11 · Cancelled · 1" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "2026-11 · At sea · 1" }));
+    expect(screen.getByText("CAR-1").closest("tr")?.textContent).toContain("HR → CH");
+    expect(screen.queryByText("CAR-2")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Port ETA" }));
+    expect(screen.queryByText("CAR-1")).toBeNull();
+    expect(screen.getByRole("button", { name: "2027-01 · At sea · 1" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undated · All · 1" }));
+    expect(screen.getByText("CAR-2").closest("tr")?.textContent).toContain("Cancelled");
+    fireEvent.change(screen.getByRole("combobox", { name: "Transfer route" }), { target: { value: "HR → CH" } });
+    expect(screen.queryByText("CAR-2")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Undated · All/ })).toBeNull();
+    expect(screen.getByText("Vehicle status by month · 1 unit")).toBeTruthy();
+  });
   it("shows the real location and counts only confirmed customs statuses per logistics number", () => {
     const base = { ...vehicles[0], countryCode: "HR", physicalCountryCode: "CH", logisticsNo: "LG-1", eta: "2020-01-01" };
     render(<VehicleOverview statusFlow={null} vehicles={[
       { ...base, logisticsStatus: "arrived_at_port" }, { ...base, customsStatus: "ready" },
-      { ...base, logisticsNo: "LG-2", customsStatus: "cleared" },
+      { ...base, logisticsNo: "LG-2", customsStatus: "cleared", actualArrivalDate: "2020-01-02" },
     ]} />);
     const rows = screen.getAllByRole("row").slice(1).map(row => Array.from(row.querySelectorAll("td"), cell => cell.textContent));
     expect(rows[0].slice(1, 4)).toEqual(["HR", "CH", "LG-1"]);
     expect(rows[0].slice(-4)).toEqual(["1", "1", "0", "2"]);
-    expect(rows[1].slice(-4)).toEqual(["0", "0", "1", "1"]);
+    expect(rows[1].slice(-4)).toEqual(["1", "0", "1", "1"]);
   });
   it("checks pasted numbers alongside VINs, including 17-character logistics numbers", async () => {
     const search = vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue({ ...result,

@@ -215,6 +215,7 @@ import type {
   VehicleImportParsedRowsPayload,
   VehicleImportPreview,
   VehicleImportResult,
+  VehicleBackfillPreview,
   VehicleStatusFlowConfig,
   VehicleVinListExtract,
 } from "../types/orderGeniusVehicle";
@@ -5534,6 +5535,16 @@ export const api = {
     return request<VehicleImportPreview>(
       `/order-genius/vehicle-allocation/import/preview?${params}`,
       { method: "POST", body: form },
+    );
+  },
+
+  previewVehicleOrderBackfill: (file: File, country: string, orderDate: string, sheet: string) => {
+    const form = new FormData();
+    form.append("file", file);
+    const params = new URLSearchParams({ backfill_country: country, backfill_date: orderDate });
+    if (sheet) params.set("backfill_sheet", sheet);
+    return request<VehicleBackfillPreview>(
+      `/order-genius/vehicle-allocation/import/preview?${params}`, { method: "POST", body: form },
     );
   },
 
