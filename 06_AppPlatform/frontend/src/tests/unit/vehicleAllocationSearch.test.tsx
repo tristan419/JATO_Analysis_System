@@ -35,6 +35,16 @@ describe("business allocation search", () => {
     const totals = screen.getByLabelText("Fulfilment totals");
     expect(Array.from(totals.querySelectorAll("b"), el => el.textContent)).toEqual(["150", "70", "80"]);
     expect(totals.textContent).toContain("150 booked");
+    fireEvent.click(screen.getByRole("button", { name: "Grouped" }));
+    expect(screen.getByRole("button", { name: "2026-10 · At sea · 30" }).textContent).toBe("30");
+    fireEvent.click(screen.getByRole("button", { name: "Cumulative" }));
+    for (const name of ["Through 2026-09 · All · 100", "Through 2026-11 · All · 300", "Through 2026-10 · At sea · 70"]) {
+      expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Through 2026-10 · All · 250" }));
+    expect(screen.getByRole("table", { name: "Matching vehicles" }).querySelectorAll("tbody tr")).toHaveLength(250);
+    fireEvent.click(screen.getByRole("button", { name: "Stacked" }));
+    expect(screen.queryByRole("table", { name: "Matching vehicles" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "2026-10 · All · 150" }));
     fireEvent.click(screen.getByRole("button", { name: "Open B · ETD 2026-11-14 · 30 matching" }));
     expect(screen.getByRole("button", { name: "B · ETD 2026-11-14 · At sea · 70" })).toBeTruthy();
@@ -44,6 +54,27 @@ describe("business allocation search", () => {
     expect(screen.getByRole("button", { name: "A · ETD 2026-11-14 · Arrived · 80" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open 2026-09 · 40 matching" }));
     expect(screen.getByRole("table", { name: "Matching vehicles" }).querySelectorAll("tbody tr")).toHaveLength(100);
+  });
+  it("excludes undated rows from cumulative ETA and returns from a voyage to a single order month", () => {
+    const base = { ...vehicles[0], shipName: "A", orderMonth: "2026-11", logisticsStatus: "on_vessel" as const };
+    render(<VehicleOverview statusFlow={null} vehicles={[
+      { ...base, eta: "2027-01-01" },
+      { ...base, carCode: "DEC", eta: "2026-12-31", orderMonth: "2026-10" },
+      { ...base, carCode: "MISSING", eta: null },
+    ]} />);
+    const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    click("Port ETA");
+    click("Cumulative");
+    click("Through 2027-01 · At sea · 2");
+    expect(screen.getByText("DEC")).toBeTruthy();
+    expect(screen.queryByText("MISSING")).toBeNull();
+    click("Undated · All · 1");
+    expect(screen.getByText("MISSING")).toBeTruthy();
+    click("Open A · Sailing unconfirmed · 1 matching");
+    expect(screen.queryByRole("button", { name: "Cumulative" })).toBeNull();
+    click("Open 2026-11 · 2 matching");
+    expect(screen.getByRole("button", { name: "Stacked" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText("DEC")).toBeNull();
   });
   it("keeps repeat sailings and unassigned orders separate; dates validate progress, never customs", () => {
     const base = { ...vehicles[0], eta: "2020-02-01", shipName: "Sea Wind", etd: "2020-01-01" };

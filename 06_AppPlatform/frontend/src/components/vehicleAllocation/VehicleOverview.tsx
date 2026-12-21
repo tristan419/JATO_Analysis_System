@@ -10,6 +10,7 @@ interface Props {
 
 const axes = { orderMonth: "Order month", voyage: "Voyage", eta: "Port ETA" };
 type Axis = keyof typeof axes;
+const chartModes = ["Grouped", "Stacked", "Cumulative"] as const;
 const stages = ["Not shipped", "At sea", "Arrived", "Cancelled"] as const;
 type Stage = typeof stages[number];
 const colors: Record<Stage, string> = {
@@ -56,6 +57,7 @@ function units(n: number): string {
 
 export function VehicleOverview({ vehicles: scope, statusFlow, transferId }: Props): ReactElement {
   const [axis, setAxis] = useState<Axis>("orderMonth");
+  const [mode, setMode] = useState<typeof chartModes[number]>("Stacked");
   const [detail, setDetail] = useState<{ key: string; step?: Stage } | null>(null);
   const transfer = (v: PiVehicleUnit): string => transferId ? v.customValues?.[transferId]?.trim() ?? "" : "";
   const [route, setRoute] = useState("");
@@ -68,9 +70,31 @@ export function VehicleOverview({ vehicles: scope, statusFlow, transferId }: Pro
   const pastEta = (v: PiVehicleUnit): boolean => Boolean(v.eta && v.eta < today && stage(v) !== "Arrived" && stage(v) !== "Cancelled");
   const overdue = vehicles.filter(pastEta).length;
   const groups = groupsBy(vehicles, axis);
-  const periods = [...groups].sort(([a], [b]) => a.localeCompare(b));
-  const scale = 2 * Math.ceil(Math.max(1, ...periods.map(([, group]) => group.length)) / 2);
-  const selected = detail && groups.get(detail.key)?.filter(v => !detail.step || detail.step === stage(v));
+  const grouped = axis !== "voyage" && mode === "Grouped";
+  const cumulative = axis !== "voyage" && mode === "Cumulative";
+  const through = (key: string): boolean => cumulative && key !== "Undated";
+  const periodLabel = (key: string): string => through(key) ? "Through " + key : key;
+  const visibleStages = stages.filter(step => step !== "Cancelled" || totals.Cancelled > 0);
+  const running = counts([]);
+  let runningTotal = 0;
+  const periods = [...groups].sort(([a], [b]) => a.localeCompare(b)).map(([key, group]) => {
+    const summary = counts(group);
+    if (through(key)) {
+      for (const step of stages) {
+        running[step] += summary[step];
+        summary[step] = running[step];
+      }
+      runningTotal += group.length;
+    }
+    const total = through(key) ? runningTotal : group.length;
+    return { key, summary, total, peak: grouped ? Math.max(...Object.values(summary)) : total };
+  });
+  const scale = 2 * Math.ceil(Math.max(1, ...periods.map(period => period.peak)) / 2);
+  const selected = detail && groups.has(detail.key) ? vehicles.filter(v => {
+    const key = bucket(v, axis);
+    return (through(detail.key) ? key !== "Undated" && key <= detail.key : key === detail.key)
+      && (!detail.step || detail.step === stage(v));
+  }) : null;
   const linkedAxis = axis === "voyage" ? "orderMonth" : "voyage";
   const drill = (key: string, step?: Stage): void => setDetail({ key, step });
   const shipments = new Map<string, { vehicle: PiVehicleUnit; units: number; sailing: number; atPort: number; ready: number; cleared: number }>();
@@ -96,12 +120,17 @@ export function VehicleOverview({ vehicles: scope, statusFlow, transferId }: Pro
             <option value="">All vehicles</option>
             {routes.map(path => <option key={path}>{path}</option>)}
           </select></label>}
-          <div>{(["orderMonth", "voyage", "eta"] as const).map(key => <button type="button" key={key}
-            aria-pressed={axis === key} onClick={() => { setAxis(key); setDetail(null); }}>
-            {axes[key]}</button>)}</div>
+          <div className="va-chart-controls">
+            <div role="group" aria-label="Group vehicles by">{(["orderMonth", "voyage", "eta"] as const).map(key => <button type="button" key={key}
+              aria-pressed={axis === key} onClick={() => { setAxis(key); setDetail(null); }}>
+              {axes[key]}</button>)}</div>
+            {axis !== "voyage" && <div role="group" aria-label="Monthly chart style">{chartModes.map(style =>
+              <button key={style} type="button" aria-pressed={mode === style}
+                onClick={() => { setMode(style); setDetail(null); }}>{style}</button>)}</div>}
+          </div>
         </header>
         <div className="va-month-key" aria-label="Fulfilment totals">
-          {stages.map(label => (label !== "Cancelled" || totals[label] > 0) && <div key={label}>
+          {visibleStages.map(label => <div key={label}>
             <i style={{ background: colors[label] }} />{label} <b>{totals[label].toLocaleString()}</b>
             {label === "Not shipped" && <small>{booked} booked · {totals[label] - booked} awaiting vessel</small>}
             {label === "At sea" && <small>Departure confirmed</small>}
@@ -111,35 +140,40 @@ export function VehicleOverview({ vehicles: scope, statusFlow, transferId }: Pro
         <p>{axis === "voyage" ? "Grouped by vessel and ETD. If ETD is missing, actual departure (ATD) or an unconfirmed batch is shown separately."
           : axis === "eta" ? "Planned port arrival, not actual receipt. Undated = no ETA."
             : "Current status by order month. Undated = no order month."}
+          {cumulative && " Cumulative counts use current statuses, not historical stock. Undated vehicles are shown separately."}
           {overdue > 0 && <strong className="va-eta-alert">Past ETA without confirmed arrival: {overdue}</strong>}
         </p>
-        <div className={"va-month-plot" + (axis === "voyage" ? " is-voyage" : "")}>
+        <div className={"va-month-plot" + (axis === "voyage" ? " is-voyage" : grouped ? " is-grouped" : "")}>
           <div className="va-month-axis"><span>{scale}</span><span>{scale / 2}</span><span>0</span></div>
-          {periods.map(([key, group]) => {
-            const summary = counts(group);
+          {periods.map(({ key, summary, total }) => {
+            const label = periodLabel(key);
             return <div className="va-month-col" key={key}>
               <div className="va-month-stack">
-                <button className="va-month-total" type="button" aria-label={key + " · All · " + group.length}
-                  onClick={() => drill(key)}>{group.length}</button>
-                {stages.map(step => {
+                <button className="va-month-total" type="button" aria-label={label + " · All · " + total}
+                  onClick={() => drill(key)}>{grouped && "Total "}{total}</button>
+                {visibleStages.map(step => {
                   const count = summary[step];
-                  const caption = key + " · " + step + " · " + count;
-                  return count > 0 && <button key={step} type="button" title={caption} aria-label={caption}
+                  const caption = label + " · " + step + " · " + count;
+                  if (!count) return grouped ? <span key={step} aria-hidden="true" /> : null;
+                  return <button key={step} type="button" title={caption} aria-label={caption}
                     style={{ background: colors[step], height: (100 * count / scale) + "%" }}
-                    onClick={() => drill(key, step)} />;
+                    onClick={() => drill(key, step)}>{grouped && <span>{count}</span>}</button>;
                 })}
               </div>
-              <button className="va-group-name" type="button" aria-pressed={detail?.key === key} onClick={() => drill(key)}>{key}</button>
+              <button className="va-group-name" type="button" aria-pressed={detail?.key === key} onClick={() => drill(key)}>{label}</button>
             </div>;
           })}
         </div>
         {detail && selected?.length ? <div className="va-month-detail" aria-label="Allocation breakdown">
-          <header><strong>{detail.key} · {detail.step ?? "All"} · {units(selected.length)}</strong>
+          <header><strong>{periodLabel(detail.key)} · {detail.step ?? "All"} · {units(selected.length)}</strong>
             <button type="button" onClick={() => setDetail(null)}>Close details</button></header>
           <div className="va-cross-links">
             <strong>{linkedAxis === "voyage" ? "Voyages" : "Order months"}</strong>
             {[...groupsBy(selected, linkedAxis)].sort(([a], [b]) => a.localeCompare(b)).map(([key, group]) =>
-              <button type="button" key={key} onClick={() => { setAxis(linkedAxis); drill(key); }}
+              <button type="button" key={key} onClick={() => {
+                if (linkedAxis === "orderMonth" && mode === "Cumulative") setMode("Stacked");
+                setAxis(linkedAxis); drill(key);
+              }}
                 aria-label={"Open " + key + " · " + group.length + " matching"}>
                 {key} · {group.length} ↗
               </button>)}
