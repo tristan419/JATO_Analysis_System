@@ -24,21 +24,25 @@ server {
     add_header X-Frame-Options SAMEORIGIN always;
     add_header Referrer-Policy strict-origin-when-cross-origin always;
 
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+
+    # Both locations use application login, never browser Authorization.
+    proxy_set_header Authorization "";
+    proxy_connect_timeout 10s;
+    proxy_send_timeout 600s;
+    proxy_read_timeout 600s;
+    proxy_buffering off;
+
+    location = /v1/msrp/swiss-regions/preview {
+        client_max_body_size 128m;
+        proxy_pass http://127.0.0.1:__CANDIDATE_PREVIEW_PORT__;
+    }
+
     location / {
         proxy_pass http://127.0.0.1:__CANDIDATE_PREVIEW_PORT__;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-
-        # Candidate uses the same application login as www.  Browser
-        # Authorization credentials must never be forwarded to 8001.
-        proxy_set_header Authorization "";
-
-        proxy_connect_timeout 10s;
-        proxy_send_timeout 600s;
-        proxy_read_timeout 600s;
-        proxy_buffering off;
     }
 }

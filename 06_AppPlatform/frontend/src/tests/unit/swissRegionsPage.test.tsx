@@ -1268,20 +1268,12 @@ it("handles lookup failure without claiming the business is an authorized dealer
   expect(await screen.findByText(/尚未发布瑞士分州月报/)).toBeTruthy();
 });
 
-it("publishes a separate Swiss preview only on explicit admin confirmation", async () => {
+it("links admins to the shared monthly update page instead of a second uploader", async () => {
   user.role = "admin";
-  request.mockResolvedValueOnce({ months: {} })
-    .mockResolvedValueOnce({ id: "review", filename: "ch.xlsx", added: [], replaced: ["2026-11"] })
-    .mockResolvedValueOnce({ months: { "2026-11": { cars: { GE: 3 } } } });
-  render(<SwissRegionsPage />);
+  render(<MemoryRouter><SwissRegionsPage /></MemoryRouter>);
   fireEvent.click(screen.getByText("州级上牌"));
-  const input = await screen.findByLabelText(/上传含 Data Export/);
-  fireEvent.change(input, { target: { files: [new File(["test"], "ch.xlsx")] } });
-  await screen.findByText("整月替换：2026-11");
-  expect(request.mock.calls[1][0]).toBe("/msrp/swiss-regions/preview");
-  expect(request).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByText("确认发布"));
-  await screen.findByLabelText("Genève · 3");
-  expect(request.mock.calls[2][0]).toBe("/msrp/swiss-regions/publish");
-  expect(request.mock.calls[2][1].body.get("preview_id")).toBe("review");
+  await screen.findByText(/尚未发布瑞士分州月报/);
+  expect(screen.getByRole("link", { name: /瑞士分州月更/ }).getAttribute("href"))
+    .toBe("/data/jato-monthly-update?scope=swiss-regions");
+  expect(screen.queryByLabelText(/上传含 Data Export/)).toBeNull();
 });
