@@ -167,6 +167,30 @@ def test_transfer_mart_repeated_scope_filters_are_or_filters(monkeypatch: pytest
     assert result["losers"][0]["model"] == "Model A"
 
 
+@pytest.mark.parametrize("mode", ["month", "ytd", "rolling12"])
+def test_transfer_trends_keep_monthly_scope_and_missing_models(monkeypatch, mode):
+    fact = pd.DataFrame(
+        [
+            ("A", "2025-01", 2), ("A", "2025-01", 3), ("B", "2025-01", 5),
+            ("B", "2025-02", 0), ("A", "2026-01", 10),
+            ("A", "2026-02", 3), ("B", "2026-02", 9),
+        ], columns=["model", "period", "sales"],
+    )
+    fact["powertrain"] = "BEV"
+    fact.loc[len(fact)] = ["C", "2026-02", 500, "ICE"]
+    monkeypatch.setattr(advanced_analysis_service, "build_fact_sales_monthly", lambda **_: fact)
+    monkeypatch.setattr(advanced_analysis_service.repo, "current_dataset_token", lambda: "monthly")
+    result = advanced_analysis_service.compute_transfer_mart(
+        country="瑞典", base_period="2025-02", target_period="2026-02", sales_mode=mode,
+        scope_filters=[{"dim": "powertrain", "value": "BEV"}],
+    )
+    momentum = {row["model"]: row["recent_shares"] for row in result["momentum"]}
+    assert momentum == {"A": [0.5, 0, 1, 0.25], "B": [0.5, 0, 0, 0.75]}
+    for row in result["model_timeseries"]:
+        assert [v["share"] for v in row["shares"]] == [v * 100 for v in momentum[row["model"]]]
+    assert [row["share"] for row in result["powertrain_timeseries"]] == [1, 0, 1, 1]
+
+
 def test_list_available_countries_uses_active_dataset_options(monkeypatch: pytest.MonkeyPatch) -> None:
     class StubColumns:
         country_value = "国家"

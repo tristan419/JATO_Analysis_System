@@ -1735,19 +1735,24 @@ def compute_transfer_mart(
                     "sales": float(row.get("sales", 0)),
                 })
 
+        # Trends always use monthly sales, even when the comparison uses YTD or rolling windows.
+        if fact is source_fact:
+            monthly_totals = total_by_period.set_index("period")["M"].to_dict()
+            monthly_sales = model_market.set_index(["model", "period"])["sales"].to_dict()
+        else:
+            monthly_totals = source_fact.groupby("period")["sales"].sum().to_dict()
+            monthly_sales = source_fact.groupby(["model", "period"])["sales"].sum().to_dict()
+
         # ── Momentum (last 3 periods) ──
         momentum: list[dict[str, Any]] = []
         recent_periods = periods[-4:] if len(periods) >= 4 else periods
         if len(recent_periods) >= 2:
             for _, r in top_models.head(12).iterrows():
                 model_name = r["model"]
-                model_ts = source_fact[source_fact["model"] == model_name].groupby("period", as_index=False)["sales"].sum()
-                model_ts = model_ts[model_ts["period"].isin(recent_periods)]
-                model_ts = model_ts.sort_values("period")
                 shares = []
                 for p in recent_periods:
-                    total = source_fact[source_fact["period"] == p]["sales"].sum()
-                    m_sales = model_ts[model_ts["period"] == p]["sales"].sum()
+                    total = monthly_totals.get(p, 0)
+                    m_sales = monthly_sales.get((model_name, p), 0)
                     shares.append(float(m_sales / total) if total > 0 else 0.0)
                 if len(shares) >= 2:
                     slope = (shares[-1] - shares[0]) / max(len(shares) - 1, 1)
@@ -1775,10 +1780,9 @@ def compute_transfer_mart(
         if "powertrain" in source_fact.columns:
             pt_ts = source_fact.groupby(["period", "powertrain"], as_index=False)["sales"].sum()
             pt_ts = pt_ts.sort_values("period")
-            total_by_period = source_fact.groupby("period")["sales"].sum().to_dict()
             for _, row in pt_ts.iterrows():
                 p = str(row["period"])
-                total = total_by_period.get(p, 1)
+                total = monthly_totals.get(p, 0)
                 pwt_ts.append({
                     "period": p,
                     "powertrain": str(row.get("powertrain", "?")),
@@ -1790,13 +1794,11 @@ def compute_transfer_mart(
         model_ts: list[dict[str, Any]] = []
         top_model_names = [m["model"] for m in all_models[:15]]
         if top_model_names:
-            total_by_period = source_fact.groupby("period")["sales"].sum()
             for mn in top_model_names:
-                mf = source_fact[source_fact["model"] == mn].groupby("period")["sales"].sum()
                 shares = []
-                for p in sorted(periods):
-                    ts = total_by_period.get(p, 1)
-                    ms = mf.get(p, 0)
+                for p in periods:
+                    ts = monthly_totals.get(p, 0)
+                    ms = monthly_sales.get((mn, p), 0)
                     shares.append({"period": p, "share": round(float(ms / ts) * 100, 2) if ts > 0 else 0})
                 if shares:
                     model_ts.append({"model": mn, "shares": shares})
