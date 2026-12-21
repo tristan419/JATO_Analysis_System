@@ -135,7 +135,10 @@ describe("JATO monthly data scope", () => {
       .mockResolvedValueOnce({ months: {} });
     open();
     expect(screen.getByText(/已锁定全国月更/)).toBeTruthy();
+    document.documentElement.scrollTop = 44;
     fireEvent.click(screen.getByRole("button", { name: "瑞士分州" }));
+    expect(document.documentElement.scrollTop).toBe(0);
+    document.documentElement.scrollTop = 25;
     const input = screen.getByLabelText(/上传含 Data Export/);
     const file = new File(["test"], "ch.xlsx");
     fireEvent.change(input, { target: { files: [file] } });
@@ -143,6 +146,8 @@ describe("JATO monthly data scope", () => {
     expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/preview");
     expect(request.mock.calls[0][1].body.get("file")).toBe(file);
     fireEvent.click(screen.getByText("取消"));
+    expect(document.documentElement.scrollTop).toBe(25);
+    document.documentElement.scrollTop = 0;
     expect(request).toHaveBeenCalledTimes(1);
     fireEvent.change(input, { target: { files: [file] } });
     await screen.findByText("新增月份：2026-12");

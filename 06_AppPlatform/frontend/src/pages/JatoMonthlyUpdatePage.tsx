@@ -7,6 +7,7 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -524,6 +525,9 @@ type SwissPreview = { id: string; filename: string; added: string[]; replaced: s
 
 function SwissUpdate({ sandbox }: { sandbox: boolean }): ReactElement {
   const navigate = useNavigate();
+  useLayoutEffect(() => {
+    document.documentElement.scrollTop = 0;
+  }, []);
   const [preview, setPreview] = useState<SwissPreview | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [error, setError] = useState<string>("");
