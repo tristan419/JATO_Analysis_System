@@ -23,6 +23,15 @@
 }
 .swiss-streets { grid-column: 2; position: relative; background: #edf1f4; }
 .swiss-canvas { width: 100%; height: 100%; }
+.swiss-canvas .swiss-origin {
+  pointer-events: none; width: 12px; height: 12px; border-radius: 50%; background: #185fbd;
+  border: 2px solid white; box-shadow: 0 0 0 6px #236fdd38, 0 1px 4px #142e5855;
+}
+.swiss-legend button {
+  cursor: pointer; color: #135cbf; border: 0; background: #eaf2ff; border-radius: 14px; padding: 4px 9px; font: inherit;
+}
+.swiss-legend button:hover { background: #dbeaff; }
+.swiss-streets:has(.swiss-nearby[aria-pressed=true]) .maplibregl-canvas { cursor: crosshair; }
 .swiss-nearby, .swiss-streets [role="alert"] { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); }
 .swiss-nearby { box-shadow: 0 2px 8px #142e5840; padding: 11px 22px; }
 .swiss-streets [role="alert"] { top: 56px; background: white; padding: 8px; }
@@ -44,8 +53,21 @@
 .swiss-detail div a, .swiss-detail div button { padding: 5px 9px; background: white; font-size: 13px; border-radius: 18px; border: 1px solid #cee0fc; }
 .swiss-detail div button { color: #135cbf; cursor: pointer; }
 .swiss-detail div button:hover { background: #eaf2ff; }
+.swiss-detail div button[aria-expanded=true] { color: white; background: #1961bb; }
+.swiss-places:has(.swiss-demand) { gap: 9px; }
+.swiss-detail .swiss-demand {
+  order: 1; flex-basis: 100%; display: grid; gap: 3px; border-top: 1px solid #cee0fc;
+  padding-top: 8px; color: #445f79; font-size: 12px; line-height: 1.5;
+}
+.swiss-demand strong { color: #20344b; font-size: 13px; }
+.swiss-demand div { display: block; margin: 0; }
+.swiss-reach div button { flex: 1; }
+.swiss-reach div button[aria-pressed=true] { color: white; background: #1961bb; }
+.swiss-reach p strong { font-size: 18px; }
+.swiss-reach details { color: #445f79; font-size: 12px; }
 .swiss-detail div a:first-child { background: #1961bb; color: white; }
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
+.swiss-summary { display: grid; gap: 14px; overflow-y: auto; }
 .swiss-hits button, .swiss-ranking button {
   display: grid; gap: 4px; padding: 12px 10px; width: 100%; text-align: left; color: inherit;
   background: transparent; border: 0; border-bottom: 1px solid #e6ebf2; font: inherit; cursor: pointer;
@@ -70,14 +92,17 @@
 .swiss-popup .maplibregl-popup-content::first-line { font-weight: 700; }
 .swiss-controls, .swiss-legend { flex-wrap: wrap; }
 .swiss-controls select { width: 100%; padding: 8px; font: inherit; border: 1px solid var(--c-border-soft); }
-.swiss-controls .btn { flex: 1; letter-spacing: 0; padding-inline: 6px; font-size: 12px; }
+.swiss-controls .btn { flex: 1; letter-spacing: 0; text-transform: none; padding-inline: 6px; font-size: 12px; }
 .swiss-data { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; color: #577087; font-size: 12px; }
 .swiss-data strong { display: block; font-size: 22px; color: #20344b; }
 .swiss-legend i { width: 86px; height: 10px; background: linear-gradient(90deg, #deecff, #0649ac); }
 .swiss-ranking button { grid-template-columns: 32px 1fr auto; }
 .swiss-ranking b { color: var(--c-primary); }
 .swiss-tools summary { cursor: pointer; font-weight: 600; }
+.swiss-detail:has(> .swiss-tools:only-child) { padding: 7px 10px; font-size: 13px; }
+.swiss-detail > .swiss-tools:only-child:not([open]) summary span { display: none; }
 .swiss-tools label { display: grid; gap: 8px; margin: 12px 0; }
+.swiss-tools .swiss-gap-controls label { display: flex; gap: 4px; align-items: center; margin: 0; cursor: pointer; }
 .swiss-tools textarea { width: 100%; padding: 10px; resize: vertical; }
 .swiss-tools [role="alert"] { color: var(--c-danger); }
 @media (max-width: 760px) {

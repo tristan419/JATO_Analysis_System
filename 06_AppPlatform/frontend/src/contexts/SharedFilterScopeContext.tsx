@@ -346,16 +346,14 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
   const { user } = useAuth();
   const currentSearch = location.search;
   const bootSearchRef = useRef(currentSearch);
-  const cachedScopeRef = useRef<SharedFilterScopeCache | null>(null);
-
-  if (cachedScopeRef.current === null) {
+  // Reading our own first cache write would cancel the still-pending option request.
+  const [cachedScope] = useState<SharedFilterScopeCache | null>(() => {
     const cached = getCachedPageValue<SharedFilterScopeCache>(
       SHARED_FILTER_SCOPE_CACHE_KEY,
     );
-    cachedScopeRef.current = cached && (cached.search === currentSearch || currentSearch === "") ? cached : null;
-  }
+    return cached?.overview && (cached.search === currentSearch || currentSearch === "") ? cached : null;
+  });
 
-  const cachedScope = cachedScopeRef.current;
   const [columns, setColumns] = useState<string[]>(() => cachedScope?.columns ?? []);
   const [selections, setSelections] = useState<FilterSelections>(() =>
     createSharedSelections(cachedScope?.selections),
@@ -674,13 +672,16 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
     ],
   );
   useEffect(() => {
-    if (!filtersReady || columns.length === 0) return;
+    // Restoring this snapshot skips both requests. Never pair new selections with
+    // the previous overview, or persist a partially loaded list of options.
+    if (!filtersReady || !overview || error || loading || optionsSyncPending) return;
+    if (overviewAbortRef.current || deferredOptionsAbortRef.current) return;
     setCachedPageValue(
       SHARED_FILTER_SCOPE_CACHE_KEY,
       scopeCacheSnapshot,
       PAGE_CACHE_TTL_MS,
     );
-  }, [columns.length, filtersReady, scopeCacheSnapshot]);
+  }, [error, filtersReady, loading, optionsSyncPending, overview, scopeCacheSnapshot]);
 
   const applySelections = useCallback(
     async (next: FilterSelections, dimKey: FilterKey) => {

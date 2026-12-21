@@ -160,6 +160,36 @@ describe("Cloudflare edge cache function", () => {
     expect(runtime.originCalls[0]?.headers.get("cf-ray")).toBeNull();
   });
 
+  it("delivers a cold filter snapshot while both edge writes are still pending", async () => {
+    const runtime = createRuntime();
+    let release!: () => void;
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    runtime.cache.put.mockImplementation(() => blocked);
+    const received = vi.fn();
+    const read = callEdgeFunction(runtime, "metadata/filter-snapshot")
+      .then(response => response.json()).then(received);
+    try {
+      await vi.waitFor(() => expect(received).toHaveBeenCalledWith(expect.objectContaining({ sequence: 1 })));
+      expect(runtime.cache.put).toHaveBeenCalledTimes(2);
+      expect(runtime.waitUntil).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      await read;
+      await flushWaitUntil(runtime);
+    }
+  });
+
+  it("keeps a successful overview usable even if edge storage fails", async () => {
+    const runtime = createRuntime();
+    runtime.cache.put.mockRejectedValue(new Error("Storage unavailable"));
+    const response = await callEdgeFunction(runtime, "analysis/overview", { method: "POST", body: "{}" });
+    expect(response.headers.get("x-jato-edge-cache")).toBe("MISS");
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(await response.json()).toMatchObject({ sequence: 1 });
+    await flushWaitUntil(runtime);
+    expect(runtime.fetch).toHaveBeenCalledTimes(1);
+  });
+
   it("serves stale readonly responses while refreshing the fresh cache in the background", async () => {
     const runtime = createRuntime();
     const requestInit: RequestInit = {

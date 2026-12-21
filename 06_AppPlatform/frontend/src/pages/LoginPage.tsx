@@ -1,9 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { fetchAuthEndpoint } from "../utils/authFallback";
 import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { isKnownAppRoute, isRouteAllowedForRole } from "../utils/pageNavigation";
+import { startOpeningFilm } from "../utils/openingFilm";
 import "./LoginPage.css";
 
 function EyeIcon({ crossed = false }: { crossed?: boolean }) {
@@ -26,6 +27,7 @@ function loginTarget(value: string | null): string {
 }
 
 export function LoginPage() {
+  const navigation = useNavigationType();
   const { login, token, refreshUser } = useAuth();
   const [checking, setChecking] = useState(Boolean(token));
   const navigate = useNavigate();
@@ -62,6 +64,11 @@ export function LoginPage() {
       controller.abort();
     };
   }, [checking, navigate, redirect, refreshUser]);
+
+  useEffect(() => {
+    // Direct visits already attempted playback in the HTML shell, even if the network failed.
+    if (!checking && navigation !== "POP" && window.matchMedia?.("(min-width: 791px)").matches) startOpeningFilm();
+  }, [checking, navigation]);
 
   if (checking) return <div className="workspace-access-pending" />;
 

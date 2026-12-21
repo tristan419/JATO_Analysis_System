@@ -184,12 +184,17 @@ function buildDefaultFilterPayload(
     : configuredSelections.country?.length > 0
     ? configuredSelections.country
     : valuesFromSnapshot(snapshot, columns.country, FALLBACK_COUNTRIES);
+  // The edge key hashes the exact JSON bytes. Match dashboardFilters' default
+  // ordering and the request property order even when the snapshot is sorted.
+  const powertrainOptions = new Map(
+    valuesFromSnapshot(snapshot, columns.powertrain, DEFAULT_POWERTRAINS)
+      .map((value) => [String(value).trim().toUpperCase(), value]),
+  );
   const powertrains = configuredPowertrains.length > 0
     ? configuredPowertrains
     : configuredSelections.powertrain?.length > 0
     ? configuredSelections.powertrain
-    : valuesFromSnapshot(snapshot, columns.powertrain, DEFAULT_POWERTRAINS)
-      .filter((item) => DEFAULT_POWERTRAINS.includes(String(item).toUpperCase()));
+    : DEFAULT_POWERTRAINS.map((name) => powertrainOptions.get(name)).filter(Boolean);
   const selections = {
     ...configuredSelections,
     country: countries,
@@ -321,8 +326,8 @@ function buildGroupedTimeSeriesWarmups(filters, groupBys, shareSplitBy) {
             grain,
             group_by: groupBy,
             ...(splitValue ? { share_split_by: splitValue } : {}),
-            include_others: false,
             top_n: 10,
+            include_others: false,
           },
           label: [
             "time-series-grouped",
@@ -499,9 +504,9 @@ function buildAdvancedAnalysisWarmupRequests(configuredCountries = []) {
     ...countries.map((country) => ({
       body: {
         country,
-        fuel_types: [],
         sales_mode: "month",
         scope_filters: [],
+        fuel_types: [],
         top_n: 25,
       },
       label: `advanced-analysis-transfer-mart-${country}`,

@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { getDefaultPowertrainValues } from "../../dashboardFilters";
 
 interface PrewarmModule {
   buildAdvancedAnalysisWarmupRequests: (
@@ -67,6 +68,23 @@ const snapshot = {
 };
 
 describe("prewarm intl edge cache", () => {
+  it("matches the browser's serialized POST bodies, not just equivalent filter sets", () => {
+    const options = ["BEV", "HEV", "ICE", "MHEV", "PHEV", "EV"];
+    const unordered = { ...snapshot, options: { ...snapshot.options, 动总规整: options } };
+    const requests = prewarm.buildWarmupRequests(unordered, [], []);
+    const filters = { 国家: snapshot.options.国家, 动总规整: getDefaultPowertrainValues(options) };
+    const overview = requests.find((request) => request.label === "analysis-overview-default");
+    const grouped = requests.find((request) => request.label === "time-series-grouped-month-国家");
+    const transfer = prewarm.buildAdvancedAnalysisWarmupRequests().find((request) => request.method === "POST");
+    expect(JSON.stringify(overview?.body)).toBe(JSON.stringify({ filters, prefer_precomputed: true, top_n: 120 }));
+    expect(JSON.stringify(grouped?.body)).toBe(JSON.stringify({
+      filters, grain: "month", group_by: "国家", top_n: 10, include_others: false,
+    }));
+    expect(JSON.stringify(transfer?.body)).toBe(JSON.stringify({
+      country: "瑞典", sales_mode: "month", scope_filters: [], fuel_types: [], top_n: 25,
+    }));
+  });
+
   it("builds the default dashboard cascade batch body from the filter snapshot", () => {
     expect(prewarm.buildDefaultCascadePayloads(snapshot, [], [])).toEqual([
       {

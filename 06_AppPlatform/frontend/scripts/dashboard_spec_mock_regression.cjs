@@ -377,8 +377,8 @@ async function main() {
       return json(route, {
         page: payload.page || 1,
         pageSize: payload.page_size || 100,
-        total: items.length,
-        items,
+        total: payload.page_size === 50 ? 100 : items.length,
+        items: payload.page_size === 50 ? Array(50).fill(items[0]) : items,
       });
     }
 
@@ -528,6 +528,42 @@ async function main() {
     assert.equal(new URL(page.url()).search, '?powertrain=BEV&make=BMW&model=iX1', 'Specification refresh should preserve query');
 
     const afterSpecificationRefresh = snapshot();
+    assert.equal(afterSpecificationRefresh.detail, afterSpecification.detail,
+      'Restoring an unchanged table should not download the same detail again');
+
+    const pageSize = page.locator('.specification-toolbar select');
+    const changedDetail = page.waitForResponse(response =>
+      response.url().endsWith('/analysis/detail') && response.request().postDataJSON().page_size === 50);
+    await pageSize.selectOption('50');
+    assert.equal((await changedDetail).status(), 200);
+    await page.locator('.specification-toolbar button:enabled').first().waitFor();
+    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
+    assert.equal(counters.detail, afterSpecificationRefresh.detail + 1,
+      'Changing the page size should request the new projection once');
+    const next = page.locator('.pagination button').last();
+    const previous = page.locator('.pagination button').first();
+    await page.route('**/v1/analysis/detail', route => route.fulfill({
+      status: 503, json: { detail: 'Page temporarily unavailable' },
+    }), { times: 1 });
+    const attempted = page.waitForRequest(request => request.url().endsWith('/analysis/detail'));
+    await next.evaluate(button => { button.click(); button.click(); });
+    assert.equal((await attempted).postDataJSON().page, 2, 'Rapid clicks must not skip page 2');
+    await page.getByText(/Page temporarily unavailable/).first().waitFor({ timeout: 5000 });
+    assert.equal(await previous.isDisabled(), true, 'Failed page 2 must leave pagination on page 1');
+    await next.click();
+    await page.locator('.pagination-status').filter({ hasText: '第 2 页' }).waitFor({ timeout: 5000 });
+    assert.equal(await next.isDisabled(), true, 'A full final page must not lead to an empty page');
+    await previous.click();
+    await page.locator('.pagination-status').filter({ hasText: '第 1 页' }).waitFor({ timeout: 5000 });
+    assert.equal(counters.detail, afterSpecificationRefresh.detail + 3, 'Retry and previous each fetch exactly once');
+    await page.route('**/v1/analysis/detail', route => route.fulfill({
+      status: 503, json: { detail: 'Interrupted detail response' },
+    }), { times: 1 });
+    await pageSize.selectOption('100');
+    await page.getByText(/Interrupted detail response/).first().waitFor({ timeout: 5000 });
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.equal(await pageSize.inputValue(), '50', 'Failed refresh must not replace the last complete result');
+    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
 
     await page.goBack({ waitUntil: 'networkidle' });
     await page.waitForURL('**/?powertrain=BEV&make=BMW&model=iX1');
@@ -574,6 +610,24 @@ async function main() {
     await page.waitForURL((url) => url.pathname === '/');
     await page.getByRole('heading', { name: 'Dashboard Control View' }).waitFor();
 
+    // Inspect the first request, not just the selected label after the response.
+    await page.route('**/v1/market-scan/deck', route =>
+      route.fulfill({ status: 503, json: { detail: 'Offline route check' } }));
+    const firstScanView = async (open, expected) => {
+      const [request] = await Promise.all([
+        page.waitForRequest(r => r.url().endsWith('/market-scan/deck') && r.method() === 'POST'),
+        open(),
+      ]);
+      assert.equal(request.postDataJSON().view, expected);
+    };
+    const openScan = path => page.goto(baseUrl + path, { waitUntil: 'domcontentloaded' });
+    await firstScanView(() => openScan('/market/overview?activePage=suvA'), 'suvA');
+    await firstScanView(() => openScan('/market/segments'), 'segment');
+    await firstScanView(() => page.getByRole('button', { name: /01.*Overview/i }).click(), 'overview');
+    await firstScanView(() => page.reload({ waitUntil: 'domcontentloaded' }), 'overview');
+    await firstScanView(() => openScan('/market/overview?activePage=origin'), 'origin');
+    await firstScanView(() => openScan('/market/overview'), 'overview');
+
     console.log(JSON.stringify({
       status: 'ok',
       counters,
@@ -582,11 +636,15 @@ async function main() {
         'slow_route_replaces_previous_page_without_fetching_detail_early',
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',
+        'specification_reuses_complete_detail_until_page_size_changes',
+        'specification_rapid_paging_retry_and_full_last_page',
+        'specification_does_not_save_failed_detail_requests',
         'browser_back_query_preserved',
         'crud_redirect_to_data_management',
         'spec_share_link_back_query_preserved',
         'shared_filter_boot_not_repeated_on_route_switch',
         'not_found_route_renders_shell',
+        'market_scan_link_and_tab_determine_first_request',
       ],
     }, null, 2));
   } catch (error) {

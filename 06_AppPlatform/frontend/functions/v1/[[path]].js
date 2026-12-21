@@ -400,15 +400,15 @@ export async function onRequest(context) {
     statusText: originResponse.statusText,
     headers: sanitizeResponseHeaders(originResponse, ttlSeconds, path, "MISS"),
   });
-  const responseForCache = responseForClient.clone();
-  await putCacheableResponse(
+  // A cold read must not wait for either cache write or fail if storage is unavailable.
+  context.waitUntil(putCacheableResponse(
     cache,
     cacheKey,
     staleCacheKey,
-    responseForCache,
+    responseForClient.clone(),
     ttlSeconds,
     staleSeconds,
     path,
-  );
+  ).catch(() => undefined));
   return responseForClient;
 }

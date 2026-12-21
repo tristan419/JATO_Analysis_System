@@ -18,6 +18,7 @@ import {
   type ConfirmDialogTone,
 } from "../components/ConfirmDialog";
 import { LoadingSurface } from "../components/LoadingSurface";
+import { TaskFilm } from "../components/TaskFilm";
 import type {
   JatoHistoricalReclassificationDecision,
   JatoHistoricalReclassificationDecisionInput,
@@ -2101,8 +2102,16 @@ export function JatoMonthlyUpdatePage() {
       ? "谨慎删会在安全删之外删除 raw compare reviews、staging outputs、refresh backups 和 archived baselines/patches；当前 active baseline、active dataset 和最新 patch batch 会保留。"
       : "安全删会归档旧 baseline/patch，删除 upload session cache 和已结束任务的临时上传副本；当前 active baseline、最新 patch batch、staging、refresh backups 和报告会保留。";
 
+  const taskLabel = submitting
+    ? uploadProgress
+      ? `${getMonthlyUpdateUploadStageLabel(uploadProgress.stage)} · ${formatMonthlyUpdateFileSize(uploadProgress.uploadedBytes)} / ${formatMonthlyUpdateFileSize(uploadProgress.totalBytes)}`
+      : "Preparing upload…"
+    : selectedJob?.status === "running" || selectedJob?.status === "queued"
+      ? `JATO · ${formatMonthlyUpdatePhase(selectedJob.phase)}` : null;
+
   return (
     <section className="crud-shell">
+      {taskLabel && <TaskFilm clip="apex" label={taskLabel} />}
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
         onToggle={() => setHeroCollapsed((current) => !current)}

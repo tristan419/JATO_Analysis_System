@@ -1709,7 +1709,8 @@ export function DashboardPage() {
     : `${advItems.length} rows`;
 
   return (
-    <div className="dashboard-layout" aria-busy={!overview && !combinedError && (loading || (filtersReady && columns.length > 0))}>
+    <div className="dashboard-layout" data-overview-ready={overview && !combinedError ? "" : undefined}
+      aria-busy={!overview && !combinedError && (loading || (filtersReady && columns.length > 0))}>
       <CollapsibleFilterSidebar
         collapsed={sidebarCollapsed}
         onToggle={() => setSidebarCollapsed((current) => !current)}

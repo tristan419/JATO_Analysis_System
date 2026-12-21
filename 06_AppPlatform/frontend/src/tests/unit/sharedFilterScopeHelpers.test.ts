@@ -61,6 +61,8 @@ function SharedScopeProbe() {
     null,
     createElement("span", { "data-testid": "search" }, location.search),
     createElement("span", { "data-testid": "ready" }, String(scope.filtersReady)),
+    createElement("span", { "data-testid": "makes" }, scope.optionsMap.make?.join(",")),
+    createElement("span", { "data-testid": "rows" }, scope.overview?.kpis.totalRows),
     createElement(
       "button",
       {
@@ -280,6 +282,10 @@ describe("SharedFilterScopeProvider boot", () => {
   });
 
   it("keeps the overview request after boot syncs filters into the URL", async () => {
+    let finishOptions!: () => void;
+    apiMock.filterOptionsBatch.mockImplementationOnce(() => new Promise(resolve => {
+      finishOptions = () => resolve({ items: [{ column: "Make", options: ["Volvo"] }] });
+    }));
     render(
       createElement(
         MemoryRouter,
@@ -310,6 +316,9 @@ describe("SharedFilterScopeProvider boot", () => {
     expect(apiMock.filterOptionsBatch.mock.calls[0]?.[0]).toEqual([
       expect.objectContaining({ column: "Make" }),
     ]);
+    expect(apiMock.filterOptionsBatch.mock.calls[0]?.[1].signal.aborted).toBe(false);
+    await act(async () => finishOptions());
+    expect(screen.getByTestId("makes").textContent).toBe("Volvo");
     expect(apiMock.overview).toHaveBeenCalledWith({
       filters: {
         国家: ["丹麦"],
@@ -318,6 +327,31 @@ describe("SharedFilterScopeProvider boot", () => {
       prefer_precomputed: true,
       top_n: 120,
     }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+  });
+
+  it.each(["overview", "options"])("retries an interrupted %s on return, then reuses the complete view", async (pending) => {
+    const open = () => render(createElement(
+      MemoryRouter,
+      { initialEntries: ["/dashboard"] },
+      createElement(SharedFilterScopeProvider, { children: createElement(SharedScopeProbe) }),
+    ));
+    const request = pending === "overview" ? apiMock.overview : apiMock.filterOptionsBatch;
+    request.mockImplementationOnce(() => new Promise(() => {}));
+    const first = open();
+    await flushEffects();
+    expect(request).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    const second = open();
+    await flushEffects();
+    expect(screen.getByTestId("rows").textContent).toBe("12");
+    expect(request).toHaveBeenCalledTimes(2);
+    second.unmount();
+
+    open();
+    await flushEffects();
+    expect(screen.getByTestId("rows").textContent).toBe("12");
+    expect(request).toHaveBeenCalledTimes(2);
   });
 
   it("aborts the in-flight overview request before syncing a new filter selection", async () => {
@@ -330,9 +364,10 @@ describe("SharedFilterScopeProvider boot", () => {
         动总规整: ["ICE", "BEV"],
       },
     });
-    apiMock.filterOptionsBatch.mockResolvedValue({
-      items: [{ column: "Make", options: [] }],
-    });
+    apiMock.filterOptionsBatch.mockImplementationOnce((_items: FilterOptionsPayload[], init: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+      }));
     const overviewSignals: AbortSignal[] = [];
     apiMock.overview.mockImplementation((_payload: unknown, init?: RequestInit) => {
       if (init?.signal) overviewSignals.push(init.signal);
@@ -364,6 +399,8 @@ describe("SharedFilterScopeProvider boot", () => {
 
     await waitFor(() => expect(apiMock.overview).toHaveBeenCalledTimes(1));
     expect(overviewSignals[0]?.aborted).toBe(false);
+    const optionsSignal = apiMock.filterOptionsBatch.mock.calls[0]?.[1].signal;
+    expect(optionsSignal.aborted).toBe(false);
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Germany" }));
@@ -371,6 +408,7 @@ describe("SharedFilterScopeProvider boot", () => {
     });
 
     expect(overviewSignals[0]?.aborted).toBe(true);
+    expect(optionsSignal.aborted).toBe(true);
   });
 
   it("falls back to columns when the filter snapshot is too slow", async () => {
