@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
+import { warmPage } from "../pageImports";
 import { fetchAuthEndpoint } from "../utils/authFallback";
 import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { isKnownAppRoute, isRouteAllowedForRole } from "../utils/pageNavigation";
@@ -36,7 +37,9 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState(() => searchParams.get("oauthError") || "");
   const [showPassword, setShowPassword] = useState(false);
-  const [pending, setPending] = useState<"password" | "google" | null>(null);
+  const [pending, setPending] = useState<"password" | "google" | "entering" | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  const entering = pending === "entering";
   const candidateOrigin = isCandidatePreviewOrigin(window.location);
 
   const redirect = loginTarget(searchParams.get("redirect"));
@@ -70,6 +73,20 @@ export function LoginPage() {
     if (!checking && navigation !== "POP" && window.matchMedia?.("(min-width: 791px)").matches) startOpeningFilm();
   }, [checking, navigation]);
 
+  useEffect(() => {
+    if (!entering) return;
+    const animation = panel.current?.getAnimations?.()[0];
+    if (!animation) {
+      navigate(redirect, { replace: true });
+      return;
+    }
+    // Switching to reduced motion cancels the animation, not the sign-in.
+    let current = true;
+    const finish = (): void => { if (current) navigate(redirect, { replace: true }); };
+    void animation.finished.then(finish, finish);
+    return () => { current = false; };
+  }, [entering, navigate, redirect]);
+
   if (checking) return <div className="workspace-access-pending" />;
 
   async function handleSubmit(e: FormEvent) {
@@ -83,12 +100,12 @@ export function LoginPage() {
     setPending("password");
     try {
       await login(username.trim(), password);
-      navigate(redirect, { replace: true });
+      setPending("entering");
+      warmPage(redirect.split(/[?#]/)[0]);
     } catch (err) {
       setError(err instanceof Error && err.message.includes("Invalid credentials")
         ? "Incorrect username or password. Check your details and try again."
         : "Unable to sign in. Check your connection and try again.");
-    } finally {
       setPending(null);
     }
   }
@@ -115,7 +132,7 @@ export function LoginPage() {
   }
 
   return (
-    <main className="login-page">
+    <main className={entering ? "login-page is-entering" : "login-page"}>
       <div className="login-hero">
         <div className="login-mark" role="img" aria-label="OJEUR — OMODA / JAECOO" />
         <div className="login-caption">
@@ -123,7 +140,7 @@ export function LoginPage() {
           Market Intelligence
         </div>
       </div>
-      <section className="login-panel" aria-labelledby="login-title">
+      <section className="login-panel" ref={panel} aria-labelledby="login-title" inert={entering}>
         <form onSubmit={handleSubmit} aria-busy={!!pending}>
           <h1 id="login-title">Sign in</h1>
           <p>Access your OJEUR workspace.</p>
@@ -147,9 +164,9 @@ export function LoginPage() {
             </button>
           </div>
           <button type="submit" disabled={!!pending}>
-            {pending === "password" ? "Signing in…" : "Sign in"}
+            <span>{pending === "password" ? "Signing in…" : "Sign in"}</span>
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none"
-              stroke="currentColor" strokeWidth="1.8"><path d="M3 12h17m-7-7 7 7-7 7" /></svg>
+              stroke="currentColor" strokeWidth="1.8"><path d={entering ? "m4 12 5 5L20 6" : "M3 12h17m-7-7 7 7-7 7"} /></svg>
           </button>
           <div className="login-divider">or</div>
           {!candidateOrigin && (
@@ -174,6 +191,7 @@ export function LoginPage() {
           )}
         </form>
       </section>
+      {entering && <span className="login-enter-status" role="status">Opening workspace…</span>}
     </main>
   );
 }

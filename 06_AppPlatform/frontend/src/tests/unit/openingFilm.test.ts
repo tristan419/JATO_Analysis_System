@@ -89,6 +89,29 @@ describe("opening film", () => {
     expect(document.querySelector("video")?.getAttribute("src")).toBe(`/intro/apex${suffix}.mp4`);
   });
 
+  it.each([["av01", ".1080.av1"], ["hvc1", ".1080.hevc"], ["none", ""]])(
+    "loads just one desktop login loop (%s)", (codec, suffix) => {
+      history.replaceState(null, "", "/login");
+      vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation(type => type.includes(codec) ? "probably" : "");
+      vi.spyOn(Math, "random").mockReturnValue(0);
+      startOpeningFilm();
+      startOpeningFilm();
+      expect(document.querySelectorAll("video")).toHaveLength(1);
+      expect(document.querySelector("video")?.getAttribute("src")).toBe(`/intro/apex.login${suffix}.mp4`);
+    },
+  );
+
+  it("keeps the same video on focus when the root route resolves to sign in", async () => {
+    startOpeningFilm();
+    const video = document.querySelector("video")!;
+    document.getElementById("root")!.innerHTML = '<main class="login-page"><input /></main>';
+    video.dispatchEvent(new Event("playing"));
+    await vi.advanceTimersByTimeAsync(1);
+    document.querySelector("input")!.focus();
+    expect(document.querySelector(".is-playing video")).toBe(video);
+    expect(video.loop).toBe(true);
+  });
+
   it("does not delay returning accounts behind an intro download", () => {
     localStorage.setItem("jato_auth_token", "saved-session");
     startOpeningFilm();

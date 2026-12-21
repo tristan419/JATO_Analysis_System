@@ -1,12 +1,12 @@
-const films = ["apex", "afterhours", "twin-run", "flyby"] as const;
+export const films = ["apex", "afterhours", "twin-run", "flyby"] as const;
 export type FilmClip = typeof films[number];
 const soundKey = "ojeur:intro:sound";
 const seenKey = "ojeur:intro:seen";
 
-export function filmSource(video: HTMLVideoElement, film: FilmClip): string {
+export function filmSource(video: HTMLVideoElement, film: FilmClip, loginLoop = false): string {
   const suffix = video.canPlayType('video/mp4; codecs="av01.0.08M.08, mp4a.40.2"') === "probably" ? ".1080.av1"
     : video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"') === "probably" ? ".1080.hevc" : "";
-  return `/intro/${film}${suffix}.mp4`;
+  return `/intro/${film}${loginLoop ? ".login" : ""}${suffix}.mp4`;
 }
 
 export function filmBlocked(): boolean {
@@ -17,7 +17,8 @@ export function filmBlocked(): boolean {
 export function startOpeningFilm(): void {
   // Other routes release the intro at mount and handle long waits themselves.
   const dashboardEntry = location.pathname === "/" || location.pathname === "/dashboard";
-  const login = location.pathname === "/login";
+  // Signed-out Candidate entry goes straight to the form; select once, before React mounts.
+  const login = location.pathname === "/login" || (dashboardEntry && location.hostname === "candidate.ojeur.cloud");
   if (!dashboardEntry && !login) return;
 
   const shell = document.querySelector<HTMLElement>(".bootstrap-loading");
@@ -60,6 +61,7 @@ export function startOpeningFilm(): void {
       return;
     }
     if (desktop && root.querySelector(":scope > .login-page")) {
+      root.removeEventListener("focusin", stop);
       shell.classList.remove("is-opening-dashboard");
       video.loop = true;
       if (frame.classList.contains("is-playing")) window.clearTimeout(timer);
@@ -158,7 +160,7 @@ export function startOpeningFilm(): void {
   }, options);
 
   // Native playback can start as soon as the browser has enough frames.
-  video.src = filmSource(video, film);
+  video.src = filmSource(video, film, login && desktop);
   frame.append(video);
   if (root.firstElementChild) syncPage();
   if (events.signal.aborted) return;

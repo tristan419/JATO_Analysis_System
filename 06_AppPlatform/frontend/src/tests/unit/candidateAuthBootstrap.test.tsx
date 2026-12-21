@@ -156,6 +156,42 @@ describe("Candidate auth bootstrap", () => {
       .toBe("https://www.ojeur.cloud/dashboard");
   });
 
+  it.each(["finish", "cancel", "none"])("enters the requested page after sign-in (%s motion)", async mode => {
+    useOrigin("candidate.ojeur.cloud", "", "", "/login");
+    vi.mocked(fetchAuthEndpoint).mockResolvedValueOnce(Response.json({ token: "sample", role: "viewer", username: "guest" }));
+    render(<MemoryRouter initialEntries={["/login?redirect=/dashboard"]}><AuthProvider><Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/dashboard" element={<div>Dashboard</div>} />
+    </Routes></AuthProvider></MemoryRouter>);
+    const panel = screen.getByRole("region", { name: "Sign in" });
+    let settle: () => void = () => {};
+    const finished = new Promise<void>((resolve, reject) => { settle = mode === "finish" ? resolve : reject; });
+    if (mode !== "none") Object.defineProperty(panel, "getAnimations", { value: () => [{ finished }] });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "guest" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    if (mode !== "none") {
+      expect(await screen.findByRole("status")).toBeTruthy();
+      expect(panel.hasAttribute("inert")).toBe(true);
+      expect(screen.queryByText("Dashboard")).toBeNull();
+      settle();
+    }
+    expect(await screen.findByText("Dashboard")).toBeTruthy();
+    expect(fetchAuthEndpoint).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the form editable when credentials are rejected", async () => {
+    useOrigin("candidate.ojeur.cloud", "", "", "/login");
+    vi.mocked(fetchAuthEndpoint).mockResolvedValueOnce(new Response("Invalid credentials", { status: 401 }));
+    render(<MemoryRouter><AuthProvider><LoginPage /></AuthProvider></MemoryRouter>);
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "guest" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "test" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Incorrect username/);
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Sign in" }).disabled).toBe(false);
+  });
+
   it("keeps Google login visible on the Active origin", () => {
     useOrigin("www.ojeur.cloud", "");
 
