@@ -137,28 +137,86 @@ def _filtered_months(table: pa.Table, periods: list[str]) -> Months:
     return result
 
 
-def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: bool = False) -> dict:
+def _model_shares(table: pa.Table, focus: pa.ChunkedArray, period: str, codes: set[str]) -> dict:
+    # Peers come from the full passenger-car market, not from the selected brand/model.
+    scope = pc.and_(pc.equal(table["vehicle"], "cars"), pc.is_in(table["region"], value_set=pa.array(list(codes))))
+    market = table.filter(scope)
+    models = table.filter(pc.and_(scope, focus))
+
+    def totals(source: pa.Table, *keys: str) -> dict[tuple, int | None]:
+        rows = source.group_by([*keys, "region"]).aggregate([(period, "sum")])
+        values: dict[tuple, list[int]] = {}
+        for row in rows.to_pylist():
+            units = row[period + "_sum"]
+            group = values.setdefault(tuple(row[k] for k in keys), [])
+            if units is not None:
+                group.append(units)
+        # Missing cantons are not zero; a canton drill-down can still be calculated.
+        return {key: sum(group) if len(group) == len(codes) else None for key, group in values.items()}
+
+    segments = totals(market, "segment")
+    peers = totals(market, "segment", "powertrain")
+    # Aggregate each level directly: a model can span several powertrains and segments.
+    by_model = {
+        (make, model): {"make": make, "model": model, "units": units, "segments": []}
+        for (make, model), units in totals(models, "make", "model").items()
+    }
+    by_segment = {}
+    for key, units in totals(models, "make", "model", "segment").items():
+        segment = key[2]
+        entry = {"segment": segment, "units": units, "market": segments.get((segment,)) if segment else None,
+                 "powertrains": []}
+        by_segment[key] = entry
+        by_model[key[:2]]["segments"].append(entry)
+    for key, units in totals(models, "make", "model", "segment", "powertrain").items():
+        segment, engine = key[2:]
+        by_segment[key[:3]]["powertrains"].append({
+            "name": engine, "units": units, "market": peers.get((segment, engine)) if segment and engine else None,
+        })
+    return {"market": totals(market).get(()), "shares": list(by_model.values())}
+
+
+def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: bool = False,
+                       share_period: str | None = None, share_canton: str | None = None) -> dict:
     selected = {k: v for k, v in (filters or {}).items() if v}
     if selected.keys() - FILTERS.keys():
         raise HTTPException(422, "不支持的分州筛选字段。")
     if by_make and not 1 <= len(selected.get("make", [])) <= 20:
         raise HTTPException(422, "品牌对比请选择 1–20 个品牌。")
+    codes = set(REGIONS.values()) - {"FL", "unknown"}
+    if share_period is not None:
+        if by_make or not 1 <= len(selected.get("model", [])) <= 20:
+            raise HTTPException(422, "市占率请选择 1–20 个车型。")
+        if share_canton is not None and share_canton not in codes:
+            raise HTTPException(422, "市占率仅支持瑞士 26 州。")
     comparisons: dict[str, Months] = {}
     data = _published()
     sources = data.pop("sources", {})
     options: dict[str, set[str]] = {}
     months: Months = {}
     for batch, periods in sources.items():
+        if share_period is not None:
+            if share_period not in periods:
+                continue
+            periods = [share_period]
         path = ROOT / f"{batch}.parquet"
         if not path.exists():
             continue
         fields = set(pq.read_schema(path).names) & FILTERS.keys()
         if by_make:
             fields &= selected.keys() | {"powertrain"}
+        if share_period is not None:
+            required = {"make", "model", "segment", "powertrain"} | selected.keys()
+            if not required <= fields:
+                continue
+            fields = required
         table = pq.read_table(path, columns=[*fields, *(["region", "vehicle", *periods] if selected else [])])
         masks = {k: pc.is_in(table[k], value_set=pa.array(v)) for k, v in selected.items() if k in fields}
         if selected.keys() - fields:
             continue
+        if share_period is not None:
+            return _model_shares(table, reduce(pc.and_, masks.values()), share_period,
+                                 {share_canton} if share_canton else codes)
         if by_make:
             subset = table.filter(reduce(pc.and_, masks.values()))
             for make in subset["make"].unique().to_pylist():
@@ -173,6 +231,8 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
             options.setdefault(key, set()).update(column.drop_null().unique().to_pylist())
         if selected:
             months.update(_filtered_months(table.filter(reduce(pc.and_, masks.values())), periods))
+    if share_period is not None:
+        return {"shares": None}
     if by_make:
         return {"byMake": comparisons}
     if options or selected:

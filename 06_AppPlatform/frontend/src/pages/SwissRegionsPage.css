@@ -74,6 +74,14 @@
 .swiss-reach div button[aria-pressed=true] { color: white; background: #1961bb; }
 .swiss-reach p strong { font-size: 18px; }
 .swiss-reach details { color: #445f79; font-size: 12px; }
+.swiss-plan { margin: 8px 0; }
+.swiss-plan summary { cursor: pointer; color: #173d76; font-weight: 700; font-size: 13px; }
+.swiss-plan ul { max-height: 218px; overflow-y: auto; margin: 6px 0; padding: 0; list-style: none; }
+.swiss-plan li { border-top: 1px solid #cdddf4; padding: 7px 0; }
+.swiss-plan li :is(label, span, b) { display: block; }
+.swiss-plan li label { cursor: pointer; font-weight: 700; color: #163864; font-size: 13px; }
+.swiss-plan li b { color: #056c60; }
+.swiss-plan li button { background: none; color: #135cbf; border: none; padding: 2px 14px 0 0; cursor: pointer; }
 .swiss-detail div a:first-child { background: #1961bb; color: white; }
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
 .swiss-summary { display: grid; gap: 14px; overflow-y: auto; }
@@ -83,6 +91,8 @@
 .swiss-match div { border-top: 1px solid #d1dff3; margin: 8px 0; padding-top: 8px; }
 .swiss-match button, .swiss-match a { color: #135cbf; background: none; border: 0; padding: 0; text-align: left; font: inherit; cursor: pointer; }
 .swiss-match button:hover, .swiss-match a:hover { text-decoration: underline; }
+.swiss-match button { display: block; padding: 3px 0; }
+.swiss-match select { margin-left: 5px; border: 1px solid #cbd9ea; border-radius: 5px; padding: 3px 6px; }
 .swiss-match small { color: #43596f; font-size: 12px; }
 .swiss-hits button, .swiss-ranking button {
   display: grid; gap: 4px; padding: 12px 10px; width: 100%; text-align: left; color: inherit;
@@ -99,6 +109,7 @@
 }
 .swiss-pin::after { content: ""; position: absolute; top: 9px; left: 10px; width: 10px; height: 10px; background: white; border-radius: 50%; }
 .swiss-pin[data-local=true]::before { background: #018467; }
+.swiss-pin[data-candidate=true]::before { background: #a14baf; }
 .swiss-pin[aria-pressed=true] { z-index: 1; }
 .swiss-pin[aria-pressed=true]::before { background: #df382f; }
 .swiss-popup .maplibregl-popup-content {

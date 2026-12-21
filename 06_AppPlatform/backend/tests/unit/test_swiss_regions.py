@@ -113,6 +113,42 @@ def test_filter_details_follow_month_replacement_and_never_mix_with_unfiltered_t
     assert swiss.read_swiss_regions({"origin": ["EU"]})["unavailable"] == ["2026-10", "2026-11"]
 
 
+def test_model_shares_keep_all_competitors_and_split_powertrains_without_double_counting(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path)
+    period = "2026-11"
+    columns = [*COLUMNS[:4], "Make", "Model", "动总规整", "细分市场（按车长）"]
+    rows = [
+        ["Zuerich", CARS, 10, "A", "X", "BEV", "SUV C"],
+        ["Zuerich", CARS, 5, "A", "X", "PHEV", "SUV C"],
+        ["Zuerich", CARS, 10, "B", "X", "BEV", "SUV C"],
+        ["Zuerich", CARS, 25, "B", "Other", "PHEV", "SUV C"],
+        ["Zuerich", CARS, 50, "C", "Z", "BEV", "SUV A"],
+        ["Zuerich", LCV, 1000, "A", "X", "BEV", "SUV C"],
+        ["Furstentum Liechtenstein", CARS, 1000, "A", "X", "BEV", "SUV C"],
+        ["?", CARS, 1000, "A", "X", "BEV", "SUV C"],
+    ]
+    rows.extend([region, CARS, 1, "A", "X", "BEV", "SUV C"]
+                for region, code in swiss.REGIONS.items() if code not in ("FL", "unknown", "ZH"))
+    months = swiss._aggregate(iter([columns, *[["Switzerland", *row] for row in rows]]), tmp_path / "batch.parquet")
+    monkeypatch.setattr(swiss, "_published", lambda: {"months": months, "sources": {"batch": [period]}})
+    selected = {"make": ["A"], "model": ["X"]}
+    result = swiss.read_swiss_regions(selected, share_period=period, share_canton="ZH")
+    assert result["market"] == 100
+    model, = result["shares"]
+    assert model["units"] == 15
+    segment, = model["segments"]
+    assert (segment["units"], segment["market"]) == (15, 50)
+    assert {p["name"]: (p["units"], p["market"]) for p in segment["powertrains"]} == {
+        "BEV": (10, 20), "PHEV": (5, 30)}
+    ch = swiss.read_swiss_regions({**selected, "powertrain": ["BEV"]}, share_period=period)
+    assert ch["market"] == 125 and ch["shares"][0]["units"] == 35
+    assert ch["shares"][0]["segments"][0]["market"] == 75
+    assert swiss.read_swiss_regions({"model": ["Other"]}, share_period=period)["shares"][0]["units"] is None
+    assert swiss.read_swiss_regions(selected, share_period="2026-09") == {"shares": None}
+    with pytest.raises(HTTPException, match="422"):
+        swiss.read_swiss_regions(selected, share_period=period, share_canton="FL")
+
+
 def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch):
     monkeypatch.setattr(swiss, "ROOT", tmp_path / "swiss_regions")
     monkeypatch.setattr(swiss.monthly, "MONTHLY_UPDATE_JOB_ROOT", tmp_path / "national")
@@ -136,9 +172,11 @@ def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch)
     app.dependency_overrides[get_authenticated_user] = lambda: user
     assert client.get(read).status_code == 403
     assert client.post(read + "/query", json={"make": ["A"]}).status_code == 403
+    assert client.post(read + "/query?share_period=2026-11", json={"model": ["X"]}).status_code == 403
     account.secondary_country_codes = ["CH"]
     assert client.get(read).headers["cache-control"] == "private, no-store"
     assert client.get(read).json() == {"months": {}}
+    assert client.post(read + "/query?share_period=2026-11", json={"model": ["X"]}).json() == {"shares": None}
     user = UserContext("editor", "tester")
     assert client.post(preview, files=files).status_code == 403
     assert client.post(publish, data={"preview_id": "x"}).status_code == 403
