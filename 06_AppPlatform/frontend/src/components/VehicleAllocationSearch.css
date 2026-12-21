@@ -50,6 +50,22 @@
 .va-overview .va-tool-card { margin-bottom: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .va-overview .va-status-counts { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .va-overview h2 { font-size: 16px; margin: 0; }
+.va-months header, .va-month-key { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.va-months header { justify-content: space-between; }
+.va-months header select { padding: 6px 12px; color: #203c59; background: white; border: 1px solid #d7dfeb; }
+.va-months header button { background: #f4f7fb; color: #394e67; border: 1px solid #d7dfeb; padding: 7px 14px; cursor: pointer; }
+.va-months header button[aria-pressed=true] { background: #1d4e99; color: white; border-color: #1d4e99; }
+.va-months p, .va-months small, .va-month-key { margin: 0; font-size: 12px; color: #475c72; }
+.va-month-key i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
+.va-month-plot { display: flex; overflow-x: auto; padding-top: 27px; font: 12px/1.4 system-ui; color: #485e75; }
+.va-month-axis { background: white; position: sticky; left: 0; z-index: 1; padding-right: 10px; display: flex; flex-direction: column; justify-content: space-between; height: 172px; text-align: right; }
+.va-month-col { min-width: 88px; flex: 1; text-align: center; }
+.va-month-stack { height: 172px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; margin-bottom: 6px; background: linear-gradient(#edf1f6 1px, transparent 1px) 0 0 / 100% 50%; box-shadow: inset 0 -1px #bdc9d9; }
+.va-month-stack button { width: min(62%, 92px); flex: none; border: 0; padding: 0; cursor: pointer; }
+.va-month-stack button:hover, .va-month-stack button:focus-visible { outline: 2px solid #172e47; z-index: 1; }
+.va-month-stack .va-month-total { height: 23px; color: #203c59; background: transparent; font-weight: 700; }
+.va-month-detail .va-shipments { max-height: 280px; margin-top: 6px; }
+.va-month-detail thead { position: sticky; top: 0; background: #f4f7fb; }
 .va-shipments { overflow: auto; }
 .va-shipments table { width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .va-shipments :is(th, td) { padding: 9px; text-align: left; }

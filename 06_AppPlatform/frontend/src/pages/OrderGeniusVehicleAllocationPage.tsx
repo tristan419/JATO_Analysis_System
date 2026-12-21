@@ -35,7 +35,7 @@ import type {
 import { VehicleAllocationGrid, type VehicleGridView, type VehicleColumnKey } from "../components/VehicleAllocationPivotGrid";
 import { VehicleAllocationEditor } from "../components/VehicleAllocationEditor";
 import { VehicleAnalysisPivot, type VehiclePivotConfig } from "../components/VehicleAnalysisPivot";
-import { VEHICLE_COLUMNS, COLUMN_GROUPS, matchesVehicleText, parseVehicleSearch } from "../components/vehicleAllocationFields";
+import { VEHICLE_COLUMNS, COLUMN_GROUPS, TRANSFER_LABEL, matchesVehicleText, parseVehicleSearch } from "../components/vehicleAllocationFields";
 import { orderGeniusPowertrainColor as ptColor } from "../utils/orderGeniusBomAdmin";
 import { VehicleOverview } from "../components/vehicleAllocation/VehicleOverview";
 import { VehicleAllocationSearch } from "../components/VehicleAllocationSearch";
@@ -294,6 +294,15 @@ export function OrderGeniusVehicleAllocationPage() {
     selectedSheet?: string;
   }) | null>(null);
   const voyageSheets = [...new Set(importPreview?.workbookRows?.flatMap(row => row.sourceSheet ? [row.sourceSheet] : []))];
+  const voyageActions = new Map<string, Map<string, number>>();
+  if (importPreview?.workbookRows) {
+    for (const { sourceSheet, action } of importPreview.previewRows) {
+      if (!sourceSheet) continue;
+      const counts = voyageActions.get(sourceSheet) ?? new Map<string, number>();
+      counts.set(action, (counts.get(action) ?? 0) + 1);
+      voyageActions.set(sourceSheet, counts);
+    }
+  }
   const [importBusy, setImportBusy] = useState(false);
   const [allowReplacing, setAllowReplacing] = useState(false);
   const [removeVins, setRemoveVins] = useState(false);
@@ -995,6 +1004,9 @@ export function OrderGeniusVehicleAllocationPage() {
                     {voyageSheets.map(sheet => <option key={sheet} value={sheet}>{sheet}</option>)}
                   </select>
                 </label>}
+                {[...voyageActions].map(([sheet, counts]) => <small key={sheet}>
+                  <strong>{sheet}</strong> · {[...counts].map(([action, count]) => action + ": " + count).join(" · ")}
+                </small>)}
                 <VehicleImportDigestPanel preview={importPreview} busy={scopeBusy}
                   importedMatchCount={importedMatchCodes.size} onSelectImported={() => {
                     changeSelection(importedMatchCodes);
@@ -1028,7 +1040,8 @@ export function OrderGeniusVehicleAllocationPage() {
           {activeToolTab === "view" ? (
             <>
               <VehicleColumnSettings columns={customColumns} visible={visibleColumnKeys}
-                targets={vinPasteScopeVehicles.filter((v) => selectedCarCodes.has(v.carCode))} busy={scopeBusy} error={columnsError}
+                countries={canEdit ? countryCommandOptions.map(option => option.value) : []}
+                targets={canEdit ? vinPasteScopeVehicles.filter((v) => selectedCarCodes.has(v.carCode)) : []} busy={scopeBusy} error={columnsError}
                 onRetry={() => setColumnsRetry((n) => n + 1)} onVisible={saveVisibleColumns}
                 onCreate={async (label) => { const column = await api.createVehicleCustomColumn(label); setCustomColumns((previous) => [...previous, column]); saveVisibleColumns(new Set<VehicleColumnKey>([...visibleColumnKeys, `custom:${column.id}`])); }}
                 onDelete={async (id) => { await api.deleteVehicleCustomColumn(id); setCustomColumns((previous) => previous.filter((c) => c.id !== id)); const next = new Set(visibleColumnKeys); next.delete(`custom:${id}`); saveVisibleColumns(next); }}
@@ -1287,7 +1300,8 @@ export function OrderGeniusVehicleAllocationPage() {
           ) : null}
 
           {piLoading && analysisView !== "details" ? <LoadingSurface mode="inline" label="Loading PI / 正在读取 PI…" /> : null}
-          {analysisView === "overview" ? <VehicleOverview vehicles={gridVehicles.filter(v => ordinaryCodes.has(v.carCode))} statusFlow={statusFlow} /> : null}
+          {analysisView === "overview" ? <VehicleOverview vehicles={gridVehicles.filter(v => ordinaryCodes.has(v.carCode))}
+            transferId={customColumns.find(c => c.label === TRANSFER_LABEL)?.id} statusFlow={statusFlow} /> : null}
           {analysisView === "pivot" ? <VehicleAnalysisPivot vehicles={vinPasteScopeVehicles}
             statusLabels={statusLabels}
             filtered={vinPasteScopeVehicles.filter((v) => ordinaryCodes.has(v.carCode))} selected={selectedCarCodes} busy={scopeBusy || exporting}

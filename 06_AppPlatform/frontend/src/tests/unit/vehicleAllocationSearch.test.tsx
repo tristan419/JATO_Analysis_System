@@ -19,6 +19,27 @@ function setup(selectedCount = 0) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("business allocation search", () => {
+  it("groups current status once per unit and switches from order months to planned arrival without stale details", () => {
+    const base = { ...vehicles[0], orderMonth: "2026-11", countryCode: "HR", customValues: { route: "HR → CH" } };
+    render(<VehicleOverview statusFlow={null} transferId="route" vehicles={[
+      { ...base, logisticsStatus: "on_vessel", eta: "2027-01-04" },
+      { ...vehicles[1], orderMonth: "2026-11", allocationStatus: "cancelled", logisticsStatus: "on_vessel" },
+    ]} />);
+    expect(screen.getByRole("button", { name: "2026-11 · All · 2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "2026-11 · Cancelled · 1" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "2026-11 · At sea · 1" }));
+    expect(screen.getByText("CAR-1").closest("tr")?.textContent).toContain("HR → CH");
+    expect(screen.queryByText("CAR-2")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Port ETA" }));
+    expect(screen.queryByText("CAR-1")).toBeNull();
+    expect(screen.getByRole("button", { name: "2027-01 · At sea · 1" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undated · All · 1" }));
+    expect(screen.getByText("CAR-2").closest("tr")?.textContent).toContain("Cancelled");
+    fireEvent.change(screen.getByRole("combobox", { name: "Transfer route" }), { target: { value: "HR → CH" } });
+    expect(screen.queryByText("CAR-2")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Undated · All/ })).toBeNull();
+    expect(screen.getByText("Vehicle status by month · 1 unit")).toBeTruthy();
+  });
   it("shows the real location and counts only confirmed customs statuses per logistics number", () => {
     const base = { ...vehicles[0], countryCode: "HR", physicalCountryCode: "CH", logisticsNo: "LG-1", eta: "2020-01-01" };
     render(<VehicleOverview statusFlow={null} vehicles={[

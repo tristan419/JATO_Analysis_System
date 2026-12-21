@@ -1,6 +1,7 @@
 import type { PiVehicleUnit } from "../types/orderGeniusVehicle";
 
 export type VehicleColumnKey = keyof PiVehicleUnit | "config" | "cocPdf" | `custom:${string}`;
+export const TRANSFER_LABEL = "Transfer route / 调拨路径";
 export type VehicleTextField = "vin" | "engineId" | "logisticsNo" | "physicalCountryCode" | "productionDate" | "etd" | "eta" | "actualDepartureDate" | "actualArrivalDate" | "readyForPickupDate" | "shipName" | "dealerCode" | "dealerName" | "customerRef" | "remark";
 export interface VehicleColumn {
   key: VehicleColumnKey;
