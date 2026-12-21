@@ -38,6 +38,7 @@ import { VehicleAnalysisPivot, type VehiclePivotConfig } from "../components/Veh
 import { VEHICLE_COLUMNS, COLUMN_GROUPS, TRANSFER_LABEL, matchesVehicleText, parseVehicleSearch } from "../components/vehicleAllocationFields";
 import { orderGeniusPowertrainColor as ptColor } from "../utils/orderGeniusBomAdmin";
 import { VehicleOverview } from "../components/vehicleAllocation/VehicleOverview";
+import { VehicleOrderBackfill } from "../components/vehicleAllocation/VehicleOrderBackfill";
 import { VehicleAllocationSearch } from "../components/VehicleAllocationSearch";
 import { VehicleColumnSettings } from "../components/VehicleColumnSettings";
 import type { VehicleCustomColumn } from "../types/orderGeniusVehicle";
@@ -962,6 +963,13 @@ export function OrderGeniusVehicleAllocationPage() {
         <div className="va-tool-tab-body" ref={toolBodyRef}>
           {activeToolTab === "import" ? (
             <>
+              {canEdit && <VehicleOrderBackfill key={authorizationKey} countries={countryCommandOptions.map(option => option.value)}
+                busy={scopeBusy} onBusy={setImportBusy} onApplied={result => {
+                  setRefreshKey(key => key + 1);
+                  setToolDrawerOpen(false);
+                  setNotice(`Restored ${result.createdUnits} new PI units · ${result.updatedUnits} VINs filled · ${result.skippedUnits ?? 0} already recorded`);
+                  if (result.piCodes?.length) void readWorkspace(result.piCodes);
+                }} />}
               <section className="va-tool-card">
                 <strong>COC online library / 共享在线库</strong>
                 <p>Search whole PI by VIN; no changes to VINs or orders / 按 VIN 查整批 PI，不修改 VIN 或订单。</p>
@@ -1240,6 +1248,8 @@ export function OrderGeniusVehicleAllocationPage() {
               onClick={() => setSidebarOpen(open => !open)}>{sidebarOpen ? "Hide PIs" : "Show PIs"}</button>
             <strong>{checkedPiCodes.length} PIs / 已选PI · {[...new Set(workspaceVehicles.map((v) => v.countryCode))].sort().join(" / ")} · {workspaceVehicles.length} vehicles / 台</strong>
             <div className="va-button-row">
+              {canEdit && !checkedPiCodes.length && <button type="button" className="btn-secondary" disabled={scopeBusy}
+                onClick={() => openPiTool("import")}>Restore from XLSX / 补录订单</button>}
               <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace([])}>Clear PIs / 清空PI</button>
               <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace(checkedPiCodes)}>Re-read workspace / 重读联合范围</button>
 
@@ -1491,6 +1501,10 @@ export function OrderGeniusVehicleAllocationPage() {
         .va-tool-card-head span{color:#0f766e;font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase}
         .va-tool-card-head strong{color:#111827;font-size:13px}
         .va-tool-card p{margin:0;color:#64748b;font-size:12px;line-height:1.5}
+        .va-backfill-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+        .va-backfill-table :is(th,td){text-align:right;white-space:nowrap;padding:6px;border-bottom:1px solid #e2e8f0}
+        .va-backfill-table :is(th,td):first-child{text-align:left}
+        .va-backfill-table th{position:sticky;top:0;background:#f1f5f9;color:#475569}
         .va-tool-status-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
         .va-tool-status-grid div{display:grid;gap:2px;padding:10px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc}
         .va-tool-status-grid span{color:#64748b;font-size:10px;font-weight:800;text-transform:uppercase}

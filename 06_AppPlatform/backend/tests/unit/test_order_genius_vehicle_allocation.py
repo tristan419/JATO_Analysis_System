@@ -1051,6 +1051,108 @@ def _seed_batch_cell(vehicle_db):
     return code, saved
 
 
+def _backfill_rows(count):
+    return [dict(sourceRow=n, material_code="BATCH-001", vin=f"LAAAAAAAAAAAA{n:04d}") for n in range(1, count + 1)]
+
+
+def test_backfill_preview_apply_and_repeat_without_prior_selection(vehicle_db, monkeypatch, tmp_path):
+    code, _ = _seed_batch_cell(vehicle_db)
+    vehicle_db.delete(order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code))
+    vehicle_db.commit()
+    monkeypatch.setattr(vehicle_route, "IMPORT_SESSION_DIR", tmp_path)
+    user = SimpleNamespace(name="tester", role="admin")
+
+    def preview():
+        book = openpyxl.Workbook()
+        book.active.append(["Material Code", "VIN"])
+        for row in _backfill_rows(2):
+            book.active.append([code, row["vin"]])
+        stream = BytesIO()
+        book.save(stream)
+        stream.seek(0)
+        return vehicle_route.preview_import(UploadFile(stream), pi_code=None, pi_codes=None, include_hidden=False,
+            allow_replacing=False, remove_vins=False, backfill_country="CH", backfill_date=date(2026, 10, 15),
+            session=vehicle_db, user=user)
+
+    result = preview()
+    line = result["lines"][0]
+    assert line["newUnits"] == line["addQuantity"] == 2 and line["fobEur"] == 18000
+    assert order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code) is None
+    assert not vehicle_db.query(models.PiOrderHeader).count()
+    with pytest.raises(HTTPException) as wrong_user:
+        vehicle_route.apply_import(result["importId"], vehicle_db, SimpleNamespace(name="other", role="admin"))
+    assert wrong_user.value.status_code == 403
+    saved = vehicle_route.apply_import(result["importId"], vehicle_db, user)
+    assert saved["createdUnits"] == saved["updatedUnits"] == 2
+    assert order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code).quantity == 2
+    assert vehicle_db.query(models.PiOrderHeader).one().order_date == date(2026, 10, 15)
+    repeat = preview()
+    assert repeat["importId"] is None and repeat["lines"][0]["skipped"] == 2
+    assert vehicle_db.query(models.PiVehicleUnit).count() == 2
+
+
+def test_backfill_reuses_slots_and_selected_quantity_and_rolls_back(vehicle_db, monkeypatch):
+    code, saved = _seed_batch_cell(vehicle_db)
+    order_service.update_quantity_cell(vehicle_db, "CH", 2026, 10, code, 2, "tester", saved["row_version"])
+    generate_from_order_matrix(vehicle_db, {"countryCode": "CH", "orderYear": 2026, "orderMonth": 10,
+        "orderDate": "2026-10-15", "lineItems": [{"materialCode": code, "quantity": 1}]}, "tester")
+    vehicle_db.commit()
+    rows = _backfill_rows(3)
+    plan = vehicle_service.plan_order_backfill(vehicle_db, rows, "CH", date(2026, 10, 15), {"JAECOO"})
+    line = plan["lines"][0]
+    assert line["newUnits"] == 2 and line["reuse"] == line["addQuantity"] == 1
+    with pytest.raises(HTTPException):
+        vehicle_service.apply_order_backfill(vehicle_db, rows, plan, "tester", set())
+    with monkeypatch.context() as patch:
+        patch.setattr(vehicle_service, "apply_vehicle_import", Mock(side_effect=HTTPException(409, "stale VIN")))
+        with pytest.raises(HTTPException, match="stale VIN"):
+            vehicle_service.apply_order_backfill(vehicle_db, rows, plan, "tester", None)
+    assert vehicle_db.query(models.PiVehicleUnit).one().vin is None
+    assert order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code).quantity == 2
+    saved = vehicle_service.apply_order_backfill(vehicle_db, rows, plan, "tester", None)
+    assert len(saved["piCodes"]) == 2 and saved["updatedUnits"] == 3
+    with pytest.raises(HTTPException, match="changed"):
+        vehicle_service.apply_order_backfill(vehicle_db, rows, plan, "tester", None)
+    assert vehicle_db.query(models.PiVehicleUnit).count() == 3
+
+
+def test_backfill_one_voyage_respects_hidden_rows_and_existing_demand(vehicle_db, tmp_path, monkeypatch):
+    code, _ = _seed_batch_cell(vehicle_db)
+    monkeypatch.setattr(vehicle_route, "IMPORT_SESSION_DIR", tmp_path)
+    user = SimpleNamespace(name="tester", role="admin")
+    book = openpyxl.Workbook()
+    book.active.title = "Overview"
+    book.active.append(["Ship name", "ETD", "ETA"])
+    for ship in ("Delta", "Wave"):
+        book.active.append([ship, "2026-11-02", "2026-11-26"])
+        sheet = book.create_sheet("Nov-" + ship)
+        sheet.append(["BOM", "VIN", "Logistics No", "ETD", "ETA"])
+        for row in _backfill_rows(2):
+            sheet.append([code, row["vin"], "L-" + ship, "2026-11-02", "2026-11-26"])
+        sheet.row_dimensions[3].hidden = True
+
+    def preview(sheet=None):
+        stream = BytesIO()
+        book.save(stream)
+        stream.seek(0)
+        return vehicle_route.preview_import(UploadFile(stream), pi_code=None, pi_codes=None, include_hidden=False,
+            allow_replacing=False, remove_vins=False, backfill_country="CH", backfill_date=date(2026, 10, 15),
+            backfill_sheet=sheet, session=vehicle_db, user=user)
+
+    assert preview() == {"sheets": ["Nov-Delta", "Nov-Wave"]}
+    result = preview("Nov-Wave")
+    assert result["lines"][0]["addQuantity"] == 0 and result["lines"][0]["newUnits"] == 1
+    vehicle_route.apply_import(result["importId"], vehicle_db, user)
+    car = vehicle_db.query(models.PiVehicleUnit).one()
+    assert (car.ship_name, car.logistics_no, car.eta) == ("Wave", "L-Wave", date(2026, 11, 26))
+    assert order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code).quantity == 120
+    with pytest.raises(HTTPException, match="outside this order"):
+        vehicle_service.plan_order_backfill(vehicle_db, _backfill_rows(1), "CH", date(2026, 10, 14), None)
+    for extra in ({"country_code": "HR"}, {"order_date": "2026-11-01"}, {"vin": 12345678901234567}):
+        with pytest.raises(HTTPException, match="check unique VIN"):
+            vehicle_service.plan_order_backfill(vehicle_db, [{**_backfill_rows(1)[0], **extra}], "CH", date(2026, 10, 15), None)
+
+
 def test_pending_entry_adds_to_saved_pi_and_summary_excludes_unsubmitted_plan(vehicle_db, monkeypatch):
     if vehicle_db.bind.dialect.name == "sqlite":
         # This single-market fixture cannot execute PostgreSQL's JSONB @> operator.

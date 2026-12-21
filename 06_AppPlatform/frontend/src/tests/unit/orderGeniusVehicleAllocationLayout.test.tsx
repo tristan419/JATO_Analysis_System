@@ -619,6 +619,35 @@ async function uploadVinFile() {
 }
 
 describe("PI-scoped BOM + VIN import", () => {
+  it("restores a missing order without selecting a PI and invalidates preview when the date changes", async () => {
+    testRole.value = "editor";
+    const review = vi.spyOn(api, "previewVehicleOrderBackfill").mockResolvedValue({
+      importId: "restore-1", sheets: [], lines: [{ materialCode: "BOM-ONE", selected: 1, generated: 0,
+        addQuantity: 2, newUnits: 3, skipped: 0, reuse: 0, fobEur: 18000 }],
+    });
+    const save = vi.spyOn(api, "applyVehicleAllocationImport").mockResolvedValue({
+      piCodes: [PI], createdUnits: 3, updatedUnits: 3, warnings: [],
+    });
+    render(<OrderGeniusVehicleAllocationPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Restore from XLSX/ }));
+    fireEvent.click(screen.getByText(/Missing order or PI/));
+    fireEvent.change(screen.getByLabelText(/Order market/), { target: { value: "CH" } });
+    const date = screen.getByLabelText(/Actual order date/);
+    fireEvent.change(date, { target: { value: "2026-09-22" } });
+    const file = new File(["mock"], "voyage.xlsx");
+    fireEvent.change(screen.getByLabelText("Restore orders XLSX"), { target: { files: [file] } });
+    fireEvent.click(screen.getByText(/Preview order changes/));
+    expect(await screen.findByText("1 → 3")).toBeTruthy();
+    expect(review).toHaveBeenCalledWith(file, "CH", "2026-09-22", "");
+    fireEvent.change(date, { target: { value: "2026-09-23" } });
+    expect(screen.queryByText(/Confirm order changes/)).toBeNull();
+    expect(save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText(/Preview order changes/));
+    fireEvent.click(await screen.findByText(/Confirm order changes/));
+    await waitFor(() => expect(api.getVehicleAllocationPi).toHaveBeenCalledWith(PI));
+    expect(save).toHaveBeenCalledWith("restore-1");
+  });
+
   it("counts identical date issues across BOMs but keeps separate voyages and source dates distinct", async () => {
     const preview = vinPreview();
     const problem = "ETA precedes ETD; detail ETD 2026-12-01, ETA 2026-01-04; Overview ETD 2026-12-01, ETA 2027-01-02";

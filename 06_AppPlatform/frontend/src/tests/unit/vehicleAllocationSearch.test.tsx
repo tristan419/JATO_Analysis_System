@@ -19,6 +19,51 @@ function setup(selectedCount = 0) {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("business allocation search", () => {
+  it("uses only unallocated, cleared stock in the order market and divides by the unrounded monthly retail rate", () => {
+    const stock: PiVehicleUnit = { ...vehicles[0], allocationStatus: "unallocated", logisticsStatus: "in_warehouse",
+      physicalCountryCode: "CH", customsStatus: "cleared" };
+    const variants: Partial<PiVehicleUnit>[] = [
+      {}, { logisticsStatus: "ready_for_pickup" }, { customsStatus: "ready" }, { physicalCountryCode: "HR" },
+      { logisticsStatus: "arrived_at_port" }, { logisticsStatus: "on_vessel" }, { logisticsStatus: "delivered" },
+      { allocationStatus: "allocated" }, { allocationStatus: "delivered" }, { allocationStatus: "reserved" }, { allocationStatus: "cancelled" },
+    ];
+    render(<VehicleOverview statusFlow={null} vehicles={variants.map((v, i) => ({ ...stock, ...v, carCode: "CAR-" + i }))} />);
+    const cover = screen.getByLabelText("Estimated stock cover");
+    expect(cover.textContent).toBe("—");
+    fireEvent.change(screen.getByLabelText("Monthly retail sales"), { target: { value: "4" } });
+    expect(cover.textContent).toBe("0.5 months");
+    fireEvent.change(screen.getByLabelText("Sales period"), { target: { value: "3" } });
+    expect(cover.textContent).toBe("—");
+    fireEvent.change(screen.getByLabelText("3-month retail total"), { target: { value: "1" } });
+    expect(cover.textContent).toBe("6.0 months");
+    fireEvent.change(screen.getByLabelText("Sales period"), { target: { value: "6" } });
+    fireEvent.change(screen.getByLabelText("6-month retail total"), { target: { value: "0" } });
+    expect(cover.textContent).toBe("—");
+    expect(screen.getByText(/No retail sales/)).toBeTruthy();
+  });
+  it("requires verification for missing stock data, accepts a true zero and resets both inputs for a new fleet", () => {
+    const stock: PiVehicleUnit = { ...vehicles[0], allocationStatus: "unallocated", logisticsStatus: "in_warehouse" };
+    const { rerender } = render(<VehicleOverview statusFlow={null} vehicles={[stock]} />);
+    const cover = screen.getByLabelText("Estimated stock cover");
+    const verified = screen.getByLabelText("Saleable stock");
+    fireEvent.change(screen.getByLabelText("Monthly retail sales"), { target: { value: "2" } });
+    expect(cover.textContent).toBe("—");
+    expect(screen.getByText(/missing location or customs/)).toBeTruthy();
+    fireEvent.change(verified, { target: { value: "0" } });
+    expect(cover.textContent).toBe("0.0 months");
+    for (const value of ["-1", "1.5", "2"]) {
+      fireEvent.change(verified, { target: { value } });
+      expect(cover.textContent).toBe("—");
+      expect(screen.getByRole("alert")).toBeTruthy();
+    }
+    fireEvent.change(verified, { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Voyage" }));
+    expect(cover.textContent).toBe("0.5 months");
+    rerender(<VehicleOverview statusFlow={null} vehicles={[{ ...stock, carCode: "OTHER", countryCode: "GR" }]} />);
+    expect(screen.getByLabelText("Estimated stock cover").textContent).toBe("—");
+    expect(screen.getByLabelText("Saleable stock").getAttribute("value")).toBe("");
+    expect(screen.getByLabelText("Monthly retail sales").getAttribute("value")).toBe("");
+  });
   it("traces split orders to mixed sailings and back without counting a booking as shipped", () => {
     const lots = [
       ["2026-09", "A", 60], ["2026-09", "B", 40], ["2026-10", "A", 20],

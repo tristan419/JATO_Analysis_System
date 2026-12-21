@@ -9,13 +9,14 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.models import PiOrderHeader, PiOrderLine, PiOrderLineAllocation, PiVehicleUnit
 from app.infra import order_genius_repository as og_repo
 from app.infra import order_genius_vehicle_repository as repo
-from app.services.order_genius_service import resolve_date_effective_fob, resolve_month_effective_fob
+from app.services.order_genius_service import resolve_date_effective_fob, resolve_month_effective_fob, update_quantity_cell
 from app.services.order_genius_vehicle_exporter import generate_vehicle_allocation_excel, generate_vehicle_pivot_excel
 from app.services.vehicle_status_flow_config import get_vehicle_status_flow_config
 
@@ -699,6 +700,132 @@ def search_vehicle_allocation(session: Session, keyword: str, *, vins: list[str]
         allowed_countries=allowed_countries, allowed_brands=allowed_brands, page=page, page_size=page_size, status_labels=labels)
     result["vehicles"] = vehicles_to_dict(session, result["vehicles"])
     return result
+
+
+def plan_order_backfill(session: Session, rows: list[dict], country: str, order_date: date,
+                        allowed_brands: set[str] | None, *, lock: bool = False) -> dict:
+    """One confirmed order date per shipment. Never derive the order date from ETD/ETA."""
+    if not rows or not re.fullmatch(r"[A-Z]{2}", country) or order_date > date.today():
+        raise HTTPException(400, "Choose a market, actual order date and a non-empty shipment")
+    by_material: dict[str, list[str]] = {}
+    vins: set[str] = set()
+    for row in rows:
+        code = str(row.get("material_code") or row.get("bom") or "").strip().upper()
+        vin = str(row.get("vin") or "").strip().upper()
+        if (not code or not isinstance(row.get("vin"), str) or not VIN_CODE_RE.fullmatch(vin) or vin in vins
+                or any(row.get(key) for key in ("car_code", "pi_code", "old_vin", "official_pi_no"))
+                or str(row.get("country_code") or country).strip().upper() != country
+                or (row.get("order_date") and _parse_date(row["order_date"]) != order_date)):
+            raise HTTPException(400, f"Row {row.get('sheetRow') or row.get('sourceRow')}: check unique VIN, material, "
+                                     "market and order date. For explicit PI/car targets use regular VIN import.")
+        vins.add(vin)
+        by_material.setdefault(code, []).append(vin)
+    year, month = order_date.year, order_date.month
+    cells = {code: og_repo.get_quantity_cell(session, country, year, month, code, for_update=lock)
+             for code in sorted(by_material)}
+    allocation = get_order_matrix_allocation_plan(session, country, year, month, allowed_brands)
+    baseline = {line["materialCode"]: line for line in allocation["lineItems"]}
+    occupied = {v.vin: v for v in repo.list_vehicles_by_vins(session, vins)}
+    stmt = (select(PiVehicleUnit, PiOrderHeader.order_date)
+            .join(PiOrderHeader, PiVehicleUnit.pi_id == PiOrderHeader.pi_id)
+            .where(PiVehicleUnit.country_code == country, PiVehicleUnit.material_code.in_(list(by_material)),
+                   PiOrderHeader.order_month == order_date.strftime("%Y-%m"),
+                   PiOrderHeader.status.notin_(("closed", "cancelled")),
+                   PiVehicleUnit.allocation_status != "cancelled",
+                   (PiVehicleUnit.vin.is_(None) | PiVehicleUnit.vin.in_(vins)))
+            .order_by(PiVehicleUnit.car_code))
+    slots: dict[str, list[tuple[PiVehicleUnit, date | None]]] = {}
+    matches = set()
+    for vehicle, placed in session.execute(stmt.with_for_update() if lock else stmt):
+        if allowed_brands is not None and (vehicle.brand or "").upper() not in allowed_brands:
+            raise HTTPException(403, "Order contains an unassigned brand")
+        if vehicle.vin and placed == order_date:
+            matches.add(vehicle.vin)
+        elif not vehicle.vin and placed in (None, order_date):
+            slots.setdefault(vehicle.material_code, []).append((vehicle, placed))
+    lines, targets = [], {}
+    for code, file_vins in by_material.items():
+        sku = og_repo.get_current_baseline_sku_by_code(session, code)
+        if not sku or (allowed_brands is not None and (sku.brand or "").upper() not in allowed_brands):
+            raise HTTPException(403, f"{code}: unknown or unassigned material")
+        if any(v in occupied and (v not in matches or occupied[v].material_code != code) for v in file_vins):
+            raise HTTPException(409, f"{code}: VIN already assigned outside this order. Check market, date and PI.")
+        pending = [v for v in file_vins if v not in occupied]
+        available = slots.get(code, [])
+        if pending and (len({v.pi_line_code for v, _ in available}) > 1 or any(
+                not placed or v.logistics_no or v.engine_id or v.allocation_status != "unallocated"
+                or v.ship_name or v.etd or v.eta for v, placed in available)):
+            raise HTTPException(409, f"{code}: ambiguous or preassigned slots. Use regular VIN import with target PI.")
+        for vin, (vehicle, _) in zip(pending, available):
+            targets[vin] = [vehicle.car_code, vehicle.pi_code, vehicle.row_version]
+        new_units = max(0, len(pending) - len(available))
+        existing = baseline.get(code, {})
+        selected = existing.get("selectedQuantity", 0)
+        generated = existing.get("generatedQuantity", 0)
+        price = None
+        if new_units:
+            if generated != existing.get("generatedVehicleCount", 0) or generated > selected:
+                raise HTTPException(409, f"{code}: check the existing PI and selection totals first")
+            _validate_historical_backfill_request(session, country, [{"materialCode": code, "quantity": new_units}],
+                                                  year, month, order_date, False, False, False)
+            pricing_date = _resolve_pi_pricing_date(session, country, code, year, month, order_date)
+            price = _line_payload_from_material(session, country, code, {}, pricing_date=pricing_date).get("fobEur")
+            if not price or price <= 0:
+                raise HTTPException(409, f"{code}: no valid country price on the order date")
+        lines.append({"materialCode": code, "skipped": len(file_vins) - len(pending),
+                      "reuse": len(pending) - new_units, "newUnits": new_units,
+                      "selected": selected, "generated": generated, "fobEur": float(price) if price else None,
+                      "addQuantity": max(0, generated + new_units - selected) if new_units else 0,
+                      "version": cells[code].row_version if cells[code] else 0})
+    return {"country": country, "orderDate": order_date.isoformat(), "lines": lines,
+            "targets": targets, "skipVins": sorted(occupied)}
+
+
+def apply_order_backfill(session: Session, rows: list[dict], plan: dict, username: str,
+                         allowed_brands: set[str] | None) -> dict:
+    country, placed = plan["country"], date.fromisoformat(plan["orderDate"])
+    try:
+        with session.begin_nested():
+            if plan_order_backfill(session, rows, country, placed, allowed_brands, lock=True) != plan:
+                raise HTTPException(409, "Order, price or VIN changed. Preview again.")
+            items = []
+            for line in plan["lines"]:
+                code = line["materialCode"]
+                if line["addQuantity"]:
+                    update_quantity_cell(session, country, placed.year, placed.month, code,
+                                         line["selected"] + line["addQuantity"], username, line["version"])
+                if line["newUnits"]:
+                    items.append({"materialCode": code, "quantity": line["newUnits"]})
+            codes = sorted({slot[1] for slot in plan["targets"].values()})
+            if items:
+                generated = generate_from_order_matrix(session, {
+                    "countryCode": country, "orderYear": placed.year, "orderMonth": placed.month,
+                    "orderDate": placed.isoformat(), "lineItems": items, "remark": "Restored from VIN import",
+                }, username, allowed_brands)
+                codes.append(generated["piCode"])
+                prices = {line["materialCode"]: line["fobEur"] for line in plan["lines"] if line["newUnits"]}
+                header = repo.get_header_by_code(session, generated["piCode"])
+                if {line.material_code: _float(line.fob_eur) for line in repo.list_lines_by_pi(session, header.pi_id)} != prices:
+                    raise HTTPException(409, "Price changed. Preview again.")
+            skipped = set(plan["skipVins"])
+            pending = []
+            for row in rows:
+                vin = row["vin"].strip().upper()
+                if vin not in skipped:
+                    target = plan["targets"].get(vin)
+                    pending.append({**row, "car_code": target[0] if target else None})
+            if not pending:
+                raise HTTPException(409, "All VINs already exist. Nothing to restore.")
+            preview = preview_vehicle_import(session, pending, pi_codes=codes, allowed_countries={country},
+                                             allowed_brands=allowed_brands)
+            if preview["filledUnits"] != len(pending):
+                raise HTTPException(409, "VIN targets changed or ambiguous. Review selected PIs.")
+            result = apply_vehicle_import(session, pending, username, vin_preview=preview,
+                                          allowed_countries={country}, allowed_brands=allowed_brands)
+            return {**result, "piCodes": codes, "skippedUnits": len(skipped),
+                    "createdUnits": sum(item["quantity"] for item in items)}
+    except (ValueError, IntegrityError) as exc:
+        raise HTTPException(409, str(exc) if isinstance(exc, ValueError) else "Order changed. Preview again.") from exc
 
 
 def preview_vehicle_import(

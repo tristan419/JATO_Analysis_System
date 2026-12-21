@@ -50,6 +50,14 @@
 .va-overview .va-tool-card { margin-bottom: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .va-overview .va-status-counts { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .va-overview h2 { font-size: 16px; margin: 0; }
+.va-cover-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; color: #475c72; font-size: 12px; }
+.va-cover-fields > :is(div, label) { display: grid; gap: 5px; flex: 1 1 140px; }
+.va-cover-fields h2, .va-cover-fields strong { color: #152b47; }
+.va-cover-fields small { font-size: inherit; }
+.va-cover-fields :is(input, select) { min-width: 0; padding: 7px 10px; background: white; color: #203c59; border: 1px solid #d7dfeb; border-radius: 4px; }
+.va-cover-fields :is(strong, output) { font: 700 20px/1.4 system-ui; font-variant-numeric: tabular-nums; }
+.va-cover-fields output { color: #0c756c; }
+.va-cover p[role], .va-cover p strong { color: #a04908; }
 .va-months header, .va-month-key { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .va-months header { justify-content: space-between; }
 .va-chart-controls { display: flex; gap: 18px; flex-wrap: wrap; }

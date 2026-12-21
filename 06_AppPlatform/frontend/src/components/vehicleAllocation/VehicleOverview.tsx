@@ -55,6 +55,59 @@ function units(n: number): string {
   return n.toLocaleString() + (n === 1 ? " unit" : " units");
 }
 
+function unitInput(value: string): number | null {
+  return /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+}
+
+function StockCover({ vehicles }: { vehicles: PiVehicleUnit[] }): ReactElement {
+  const [months, setMonths] = useState(1);
+  const [sales, setSales] = useState("");
+  const [verified, setVerified] = useState("");
+  let tracked = 0;
+  let unknown = 0;
+  for (const v of vehicles) {
+    if (v.allocationStatus !== "unallocated" ||
+        (v.logisticsStatus !== "in_warehouse" && v.logisticsStatus !== "ready_for_pickup")) continue;
+    if (v.customsStatus === "ready" || (v.physicalCountryCode && v.physicalCountryCode !== v.countryCode)) continue;
+    if (!v.physicalCountryCode || v.customsStatus !== "cleared") unknown++;
+    else tracked++;
+  }
+  const stock = verified ? unitInput(verified) : unknown ? null : tracked;
+  const invalidStock = Boolean(verified) && (stock === null || stock > vehicles.length);
+  const sold = unitInput(sales);
+  const monthly = sold === null ? null : sold / months;
+  const cover = !invalidStock && stock !== null && monthly ? stock / monthly : null;
+  return <section className="va-tool-card va-cover" aria-label="Stock cover">
+    <div className="va-cover-fields">
+      <div><h2>Stock cover</h2><small>Filtered fleet · {units(vehicles.length)}</small></div>
+      <label>Saleable stock
+        <input inputMode="numeric" placeholder={unknown ? "Verify units" : "Est. " + tracked}
+          aria-invalid={invalidStock} value={verified} onChange={event => setVerified(event.target.value.trim())} />
+      </label>
+      <label>Sales period
+        <select value={months} onChange={event => { setMonths(Number(event.target.value)); setSales(""); }}>
+          <option value={1}>Monthly rate</option>
+          <option value={3}>Last 3 full months</option>
+          <option value={6}>Last 6 full months</option>
+        </select>
+      </label>
+      <label>{months === 1 ? "Monthly retail sales" : months + "-month retail total"}
+        <input inputMode="numeric" placeholder="Units sold" value={sales} aria-invalid={Boolean(sales) && sold === null}
+          onChange={event => setSales(event.target.value.trim())} />
+      </label>
+      <div>Avg. units / month<strong>{monthly === null ? "—" : monthly.toLocaleString("en-US", { maximumFractionDigits: 1 })}</strong></div>
+      <div>Estimated cover<output aria-label="Estimated stock cover">
+        {cover === null ? "—" : cover > 0 && cover < 0.1 ? "<0.1 months" : cover.toFixed(1) + " months"}
+      </output></div>
+    </div>
+    <p>Estimate: {units(tracked)} unallocated, in local warehouse or dealer stock and cleared in the order market.
+      {unknown > 0 && <strong> {units(unknown)} missing location or customs confirmation. Enter verified stock.</strong>}
+      {" "}Use net retail sales for the same fleet. Manual stock overrides the estimate. Inputs are not saved.</p>
+    {invalidStock || (sales && sold === null) ? <p role="alert">Enter non-negative whole units. Stock cannot exceed the filtered fleet.</p>
+      : sold === 0 && <p role="status">No retail sales in this period. Stock cover cannot be estimated.</p>}
+  </section>;
+}
+
 export function VehicleOverview({ vehicles: scope, statusFlow, transferId }: Props): ReactElement {
   const [axis, setAxis] = useState<Axis>("orderMonth");
   const [mode, setMode] = useState<typeof chartModes[number]>("Stacked");
@@ -196,6 +249,7 @@ export function VehicleOverview({ vehicles: scope, statusFlow, transferId }: Pro
           </tr>)}</tbody></table></div>
         </div> : <small>Select a bar or its total to trace orders and voyages. ETD and ETA alone never confirm shipment or arrival.</small>}
       </section>
+      <StockCover key={vehicles.map(v => v.carCode + ":" + v.rowVersion).join("|")} vehicles={vehicles} />
       <VehicleStatusBoard scopeLabel="Filtered vehicles" vehicles={vehicles} statusFlow={statusFlow} />
       <section className="va-tool-card">
         <h2>Shipments by ETA</h2>
