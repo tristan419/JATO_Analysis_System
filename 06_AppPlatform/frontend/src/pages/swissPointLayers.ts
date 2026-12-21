@@ -63,14 +63,13 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
       "circle-stroke-color": "#fff", "circle-stroke-width": 1.8,
     } });
   }
-  if (mode === "cluster" || mode === "grid") {
-    view.addLayer({ id: "site-labels", type: "symbol", source,
+  if (mode === "cluster") {
+    view.addLayer({ id: "site-labels", type: "symbol", source, filter: ["has", "point_count"],
       layout: {
-        "text-field": ["to-string", ["coalesce", ["get", mode === "grid" ? "count" : "point_count"], ""]],
-        "text-font": ["Noto Sans Bold"], "text-size": mode === "grid" ? 15 : 16, "text-allow-overlap": mode === "cluster",
+        "text-field": ["to-string", ["get", "point_count"]],
+        "text-font": ["Noto Sans Bold"], "text-size": 16, "text-allow-overlap": true,
       },
-      paint: mode === "grid" ? { "text-color": "#0b2949", "text-halo-width": 2.5, "text-halo-color": "#ffffff" }
-        : { "text-color": "#fff" },
+      paint: { "text-color": "#fff" },
     });
   }
 
@@ -96,6 +95,9 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
     if (indices.length === 1) { choose(points[indices[0]]); return; }
     const list = document.createElement("div");
     list.className = "swiss-cell-hits";
+    const title = document.createElement("strong");
+    title.textContent = "格内点位 · " + indices.length;
+    list.append(title);
     for (const i of indices) {
       const row = document.createElement("button");
       row.type = "button";
@@ -111,8 +113,10 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
     popup?.remove();
     view.off("click", target, click);
     if (!view.getSource(source)) return;
-    if (mode === "cluster" || mode === "grid") view.removeLayer("site-labels");
-    if (mode === "cluster") view.removeLayer("site-rings");
+    if (mode === "cluster") {
+      view.removeLayer("site-labels");
+      view.removeLayer("site-rings");
+    }
     view.removeLayer(target);
     if (mode === "heat") view.removeLayer("site-density");
     view.removeSource(source);
