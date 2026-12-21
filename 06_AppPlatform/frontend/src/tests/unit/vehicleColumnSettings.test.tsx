@@ -3,11 +3,11 @@ import { useState } from "react";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { VehicleColumnSettings } from "../../components/VehicleColumnSettings";
-import { VEHICLE_COLUMNS, type VehicleColumnKey } from "../../components/vehicleAllocationFields";
+import { TRANSFER_LABEL, VEHICLE_COLUMNS, type VehicleColumnKey } from "../../components/vehicleAllocationFields";
 import type { PiVehicleUnit } from "../../types/orderGeniusVehicle";
 
 afterEach(cleanup);
-function setup() {
+function setup(transfer = false) {
   const targets: PiVehicleUnit[] = [{ carCode: "CAR-A", rowVersion: 3, customValues: { mine: "old" },
     fobEur: 10000, freightEur: null, insuranceEur: null, vehicleUnitId: "A", piCode: "PI-CH-202608-001", piLineCode: "L1",
     officialPiNo: null, orderingAccountCode: null, orderingAccountName: null, shipmentBatchCode: null, portOfDischarge: null,
@@ -20,11 +20,29 @@ function setup() {
   const onCreate = vi.fn().mockResolvedValue(undefined), onDelete = vi.fn().mockResolvedValue(undefined), onSave = vi.fn().mockResolvedValue(undefined);
   function Panel() {
     const [visible, setVisible] = useState(new Set<VehicleColumnKey>(VEHICLE_COLUMNS.filter((c) => !c.optional).map((c) => c.key)));
-    return <VehicleColumnSettings columns={[{ id: "mine", label: "船批号", createdBy: "me", canDelete: true }, { id: "other", label: "提单说明", createdBy: "other", canDelete: false }]}
+    return <VehicleColumnSettings countries={["HR", "CH"]} columns={[{ id: "mine", label: transfer ? TRANSFER_LABEL : "船批号", createdBy: "me", canDelete: true }, { id: "other", label: "提单说明", createdBy: "other", canDelete: false }]}
       visible={visible} targets={targets} busy={false} error="" onRetry={vi.fn()} onVisible={setVisible} onCreate={onCreate} onDelete={onDelete} onSave={onSave} />;
   }
   render(<Panel />); return { targets, onCreate, onDelete, onSave };
 }
+it("creates one shared route and requires two distinct countries before confirming selected units", async () => {
+  const { onCreate } = setup();
+  fireEvent.click(screen.getByRole("button", { name: /Add transfer route/ }));
+  await waitFor(() => expect(onCreate).toHaveBeenCalledWith(TRANSFER_LABEL));
+  cleanup();
+  const { onSave, targets } = setup(true);
+  expect(screen.queryByRole("button", { name: /Add transfer route/ })).toBeNull();
+  fireEvent.click(screen.getAllByRole("button", { name: "填写已勾选 1 台" })[0]);
+  fireEvent.change(screen.getByLabelText(/From /), { target: { value: "HR" } });
+  expect(screen.getByText("保存内容").hasAttribute("disabled")).toBe(true);
+  expect(within(screen.getByLabelText(/To /)).getByText("HR").hasAttribute("disabled")).toBe(true);
+  fireEvent.change(screen.getByLabelText(/To /), { target: { value: "CH" } });
+  fireEvent.click(screen.getByText("保存内容"));
+  expect(screen.getByRole("dialog").textContent).toContain("HR → CH");
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("确认保存内容"));
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith("mine", "HR → CH", targets));
+});
 it("keeps Engine ID optional and exposes deletion only for server-authorized custom columns", async () => {
   const { onDelete, onCreate } = setup();
   fireEvent.click(screen.getByText("系统列"));

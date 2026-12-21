@@ -58,8 +58,23 @@ export function populationReach(grid: Grid, dealers: Point[], km: number, compar
   return { reached, total, extra, overlap };
 }
 
-export function SwissPopulation({ dealers, trial, brand }: {
+export type Candidate = { place: Business; included: boolean };
+
+function compareSites(grid: Grid, dealers: Point[], candidates: Candidate[], km: number) {
+  const selected = candidates.filter(c => c.included).map(c => c.place);
+  const reach = populationReach(grid, dealers, km, selected);
+  const rows = candidates.map(candidate => {
+    const others = selected.filter(site => site !== candidate.place);
+    const { extra, overlap } = populationReach(grid, [...dealers, ...others], km, [candidate.place]);
+    return { candidate, extra, overlap };
+  });
+  const next = rows.filter(row => !row.candidate.included).sort((a, b) => b.extra - a.extra)[0];
+  return { ...reach, rows, next, count: selected.length };
+}
+
+export function SwissPopulation({ dealers, trial, brand, candidates, onChange, locate }: {
   dealers: Point[]; trial: Business | null; brand?: { label: string; places: Point[] };
+  candidates: Candidate[]; onChange: (items: Candidate[]) => void; locate?: (site: Business) => void;
 }): ReactElement {
   const [km, setKm] = useState(20);
   const [grid, setGrid] = useState<Grid | null>(null);
@@ -73,14 +88,18 @@ export function SwissPopulation({ dealers, trial, brand }: {
     [grid, dealers, km, trial, brand]);
   const combined = reach ? reach.reached + (trial ? reach.extra : 0) : 0;
   const sampleTotal = reach ? reach.extra + reach.overlap : 0;
+  const plan = useMemo(() => grid && candidates.length ? compareSites(grid, dealers, candidates, km) : null,
+    [grid, dealers, candidates, km]);
+  const showBaseline = Boolean(dealers.length || trial);
+  const people = (n: number): string => n.toLocaleString("en-US") + " 人";
   return <section className="swiss-detail swiss-reach" aria-label="门店人口覆盖">
-    <strong>{trial ? "选址试算 · " + trial.name : "本页网点 · 瑞士人口覆盖估算"}</strong>
+    <strong>{trial ? "选址试算 · " + trial.name : dealers.length ? "本页网点 · 瑞士人口覆盖估算" : "候选选址 · 人口覆盖估算"}</strong>
     <div role="group" aria-label="直线半径">
       {[10, 20, 30].map(r => <button key={r} type="button" aria-pressed={km === r}
         onClick={() => setKm(r)}>{r} km</button>)}
     </div>
     <p aria-live="polite">{reach && reach.total > 0
-      ? <>
+      ? showBaseline && <>
         {trial && <>{dealers.length ? "合并后 " : "仅此地点 "}</>}
         <strong>{combined.toLocaleString("en-US")} 人 · {(100 * combined / reach.total).toFixed(2)}%</strong>
         {trial && dealers.length > 0 && <><br />新增 {reach.extra.toLocaleString("en-US")} 人 · 重叠 {reach.overlap.toLocaleString("en-US")} 人</>}
@@ -92,6 +111,29 @@ export function SwissPopulation({ dealers, trial, brand }: {
         <br />双方重叠 {reach.overlap.toLocaleString("en-US")} 人
         {sampleTotal > 0 && <> · 占样本 {(100 * reach.overlap / sampleTotal).toFixed(1)}%</>}</p>
       <small>仅取本次 3 km 搜索中 OSM 标注的销售点。按相同 {km} km 半径去重，扣除本页网点已覆盖人口。非品牌全国覆盖率。</small>
+    </details>}
+    {plan && plan.total > 0 && <details className="swiss-plan" open>
+      <summary>选址对比 · 已选 {plan.count}/{plan.rows.length} · {km} km</summary>
+      <p aria-live="polite">
+        {dealers.length ? "合并后" : "候选组合"} <b>{people(plan.reached + plan.extra)} · {((plan.reached + plan.extra) * 100 / plan.total).toFixed(2)}%</b>
+        <br />{dealers.length ? "较本页网点新增 " + people(plan.extra) + " · 重叠 " + people(plan.overlap) : "未提供基线，仅比较候选点。"}
+        <br />尚未覆盖 {people(plan.total - plan.reached - plan.extra)}
+      </p>
+      {plan.next && <p>{plan.next.extra
+        ? "未勾选中，" + plan.next.candidate.place.name + " 可再覆盖 " + people(plan.next.extra) + "，增量最高。"
+        : "未勾选地点均无新增覆盖。"}</p>}
+      <ul>{plan.rows.map(({ candidate, extra, overlap }) => {
+        const { place, included } = candidate;
+        return <li key={place.source}>
+          <label><input type="checkbox" checked={included} onChange={() => onChange(candidates.map(c =>
+            c === candidate ? { ...c, included: !included } : c))} /> {place.name}</label>
+          <span>{place.address}</span>
+          <b>{included ? "独有" : "可新增"} {people(extra)} · 重叠 {people(overlap)}</b>
+          {locate && <button type="button" onClick={() => locate(place)}>定位</button>}
+          <button type="button" onClick={() => onChange(candidates.filter(c => c !== candidate))}>移除</button>
+        </li>;
+      })}</ul>
+      <small>紫色为候选点。相对本页网点及其他已选点计算，组合按人口网格去重。仅本页试算，不代表授权门店或实际客流。</small>
     </details>}
     <details className="swiss-tools">
       <summary>2021 年 · 直线半径，重叠不重复计入</summary>

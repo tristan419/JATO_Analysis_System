@@ -28,6 +28,7 @@ from app.services.order_genius_vehicle_import_parser import (
     parse_vehicle_vin_list_xlsx,
 )
 from app.services.order_genius_vehicle_service import (
+    apply_order_backfill,
     apply_vehicle_import,
     bulk_update_vehicle_units,
     create_pi_header,
@@ -43,6 +44,7 @@ from app.services.order_genius_vehicle_service import (
     list_vehicle_units,
     parse_car_code,
     parse_pi_code,
+    plan_order_backfill,
     preview_vehicle_import,
     search_vehicle_allocation,
     update_pi_header,
@@ -1097,9 +1099,18 @@ def preview_import(
     include_hidden: bool = Query(default=False),
     allow_replacing: bool = Query(default=False),
     remove_vins: bool = Query(default=False),
+    backfill_country: str | None = None,
+    backfill_date: date | None = None,
+    backfill_sheet: str | None = None,
     session: Session = Depends(get_db_session),
     user: UserContext = Depends(require_roles("order_filler", "editor", "admin")),
 ) -> dict:
+    backfill = backfill_country is not None or backfill_date is not None or backfill_sheet is not None
+    if backfill:
+        country = (backfill_country or "").strip().upper()
+        if not country or not backfill_date or pi_code or pi_codes or include_hidden or allow_replacing or remove_vins:
+            raise HTTPException(400, "Use a market and actual order date only. Backfill is for visible rows.")
+        _validate_country(session, user, country)
     IMPORT_SESSION_DIR.mkdir(parents=True, exist_ok=True)
     import_id = str(uuid4())
     tmp_path = IMPORT_SESSION_DIR / f"{import_id}.xlsx"
@@ -1110,7 +1121,7 @@ def preview_import(
         file.file.close()
 
     try:
-        rows = parse_vehicle_allocation_xlsx(tmp_path, vin_fill=bool(pi_code or pi_codes))
+        rows = parse_vehicle_allocation_xlsx(tmp_path, vin_fill=bool(pi_code or pi_codes or backfill))
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to parse file: {exc}") from exc
     finally:
@@ -1119,6 +1130,20 @@ def preview_import(
     visible_rows = sum(not row.get("sourceHidden") for row in rows)
     if not include_hidden:
         rows = [row for row in rows if not row.get("sourceHidden")]
+    if backfill:
+        sheets = list(dict.fromkeys(row["sourceSheet"] for row in rows if row.get("sourceSheet")))
+        if len(sheets) > 1 and not backfill_sheet:
+            return {"sheets": sheets}
+        if backfill_sheet:
+            rows = [row for row in rows if row.get("sourceSheet") == backfill_sheet]
+        plan = plan_order_backfill(session, rows, country, backfill_date, ordering_brands(session, user))
+        if len(plan["skipVins"]) != len(rows):
+            with (IMPORT_SESSION_DIR / f"{import_id}.json").open("w") as handle:
+                json.dump({"owner": user.name, "rows": rows, "backfill": plan}, handle)
+        return {"sheets": sheets, "sheet": backfill_sheet or next(iter(sheets), None),
+                "importId": import_id if len(plan["skipVins"]) != len(rows) else None,
+                "lines": plan["lines"], "piCodes": sorted({target[1] for target in plan["targets"].values()}),
+                "warnings": list(dict.fromkeys(row["logisticsWarning"] for row in rows if row.get("logisticsWarning")))}
     preview = _store_import_preview(session, user, rows, import_id, _clean(pi_code.upper()) if pi_code else None,
         allow_replacing, remove_vins=remove_vins is True, pi_codes=pi_codes.split(",") if pi_codes is not None else None)
     return {**preview, "fileRows": file_rows, "visibleRows": visible_rows, "includeHidden": include_hidden}
@@ -1188,7 +1213,12 @@ def apply_import(
         raise HTTPException(status_code=400, detail="Failed to read import session data") from exc
 
     vin_preview = payload.get("vinPreview")
-    if vin_preview:
+    if backfill := payload.get("backfill"):
+        if payload.get("owner") != user.name:
+            raise HTTPException(403, "Preview belongs to another user. Upload again")
+        _validate_country(session, user, backfill["country"])
+        result = apply_order_backfill(session, rows, backfill, user.name, ordering_brands(session, user))
+    elif vin_preview:
         if payload.get("owner") != user.name:
             raise HTTPException(403, "Preview belongs to another user. Upload again / 此预览属于其他账号，请重新上传")
         if not vin_preview.get("piCodes"):

@@ -3,11 +3,17 @@ import inside from "point-in-polygon";
 import { Link } from "react-router-dom";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
+import network from "../assets/swiss-sales-network.json";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CollapsibleFilterSidebar } from "../components/CollapsibleFilterSidebar";
+import { SearchSelectFilter } from "../components/SearchSelectFilter";
+import { FILTER_ORDER, type FilterKey } from "../dashboardFilters";
 import { LoadingSurface } from "../components/LoadingSurface";
 import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
+import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { isAdminRole } from "../utils/pageNavigation";
+import { SwissMarketShare } from "./SwissMarketShare";
 import "./SwissRegionsPage.css";
 
 const SwissBusinessMap = lazy(() => import("./SwissBusinessMap"));
@@ -16,7 +22,13 @@ const vehicles = [["cars", "乘用车"], ["bev", "BEV 乘用车"], ["lcv", "轻�
 type Vehicle = typeof vehicles[number][0];
 type Counts = Record<string, number>;
 type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
-type Dataset = { months: Record<string, Month>; updatedAt?: string };
+type Dimension = Exclude<FilterKey, "country"> | "registration";
+type Selections = Partial<Record<Dimension, string[]>>;
+type Dataset = { months: Record<string, Month>; updatedAt?: string; options?: Selections; unavailable?: string[] };
+const dimensions: { key: Dimension; label: string }[] = [
+  ...FILTER_ORDER.filter((field): field is { key: Exclude<FilterKey, "country">; label: string } => field.key !== "country"),
+  { key: "registration", label: "注册类型" },
+];
 type Preview = { id: string; filename: string; added: string[]; replaced: string[] };
 
 const names: Record<string, string> = {
@@ -60,6 +72,128 @@ function registrationTotal(months: Dataset["months"], period: string, vehicle: V
     }
   }
   return total;
+}
+
+type BrandVolumes = Record<string, Dataset["months"]>;
+
+function sharedSites(makes: string[]) {
+  return network.sharedAddresses.map(({ makes: group, count }) => ({
+    makes: group.filter(make => makes.includes(make)), count,
+  })).filter(group => group.makes.length > 1);
+}
+
+function SharedAddresses({ points, shared }: { points: number; shared: ReturnType<typeof sharedSites> }): ReactElement {
+  const addresses = points - shared.reduce((sum, group) => sum + group.count * (group.makes.length - 1), 0);
+  const pairs = network.brands.flatMap(({ make, name }, i) => network.brands.slice(i + 1).flatMap(other => {
+    const count = shared.reduce((n, group) => n + (group.makes.includes(make) && group.makes.includes(other.make) ? group.count : 0), 0);
+    return count ? [{ label: name + " × " + other.name, count }] : [];
+  })).sort((a, b) => b.count - a.count);
+  return <div>
+    <strong>组内 {points} 个品牌网点 · {addresses} 个独立地址 · {shared.reduce((sum, group) => sum + group.count, 0)} 处多品牌共址</strong>
+    {pairs.length > 0 && <details>
+      <summary>{pairs[0].label} 共址最多（{pairs[0].count} 处）</summary>
+      {pairs.map(pair => <span key={pair.label}>{pair.label} · {pair.count} 处</span>)}
+      <small>同址三品牌会出现在三个组合中，组合数不能相加。</small>
+    </details>}
+    <small>{network.sharedAddressBasis}</small>
+  </div>;
+}
+
+function NetworkSnapshot({ canton }: { canton: string | null }): ReactElement {
+  const rows = network.brands.map(({ name, sites, residents20km }) => ({
+    name, total: Object.values(sites).reduce((sum, value) => sum + value, 0),
+    local: canton ? (sites as Partial<Counts>)[canton] ?? 0 : null, covered: 100 * residents20km / network.population,
+  })).sort((a, b) => b.covered - a.covered);
+  return <details className="swiss-match">
+    <summary>竞品销售网点 · 全国快照 {network.asOf}</summary>
+    <SharedAddresses points={rows.reduce((sum, row) => sum + row.total, 0)} shared={sharedSites(network.brands.map(b => b.make))} />
+    {rows.map(row => <span key={row.name}>{row.name} · 全国 {row.total} 店 · 人口覆盖 {row.covered.toFixed(1)}%{canton && ` · ${names[canton]} ${row.local} 店`}</span>)}
+    <small title={network.populationSource}>全国 20 km 直线去重人口估算，非车程；无月报时不推算单店销量。</small>
+    <a href={network.source} target="_blank" rel="noreferrer" title={network.basis}>查看快照来源 ↗</a>
+  </details>;
+}
+
+function BrandComparison({ filters, available, period, vehicle, select }: {
+  filters: Selections; available: string[]; period: string; vehicle: Vehicle; select: (make: string, code: string) => void;
+}): ReactElement {
+  const brands = useMemo(() => network.brands.filter(({ make }) =>
+    (filters.make?.length ? filters.make : available).includes(make)), [filters.make, available]);
+  const [result, setResult] = useState<{ filters: Selections; byMake?: BrandVolumes }>();
+  const [excludeAI, setExcludeAI] = useState(false);
+  const [ytd, setYtd] = useState(true);
+  useEffect(() => {
+    if (!brands.length) return;
+    const controller = new AbortController();
+    void request<{ byMake: BrandVolumes }>("/market-scan/swiss-regions/query?by_make=true", {
+      method: "POST", signal: controller.signal,
+      body: JSON.stringify({ ...filters, make: brands.map(b => b.make) }),
+    }).then(({ byMake }) => {
+      if (!controller.signal.aborted) setResult({ filters, byMake });
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult({ filters });
+    });
+    return () => controller.abort();
+  }, [brands, filters]);
+  if (!brands.length) return <p role="status">所选品牌暂无已核实的销售网络，不按零家计算。</p>;
+  if (result?.filters !== filters) return <span role="status">正在比较品牌网点与上牌…</span>;
+  if (!result.byMake) return <p role="alert">暂时无法比较品牌网点，地图仍可使用。</p>;
+  const codes = cantonCodes.filter(code => !excludeAI || code !== "AI");
+  const rows = brands.flatMap(({ make, name, sites, residents20km }) => {
+    const volumes = result.byMake?.[make];
+    if (!volumes) return [];
+    const locations: Partial<Counts> = sites;
+    const cantons = codes.flatMap(code => {
+      const units = registrationTotal(volumes, period, vehicle, code, ytd);
+      return units == null ? [] : [{ code, units, stores: locations[code] ?? 0 }];
+    });
+    const total = cantons.reduce((sum, c) => sum + c.units, 0);
+    const stores = cantons.reduce((sum, c) => sum + c.stores, 0);
+    if (!total || !stores || cantons.length !== codes.length) return [];
+    const covered = cantons.filter(c => c.stores > 0);
+    const reach = 100 * covered.reduce((sum, c) => sum + c.units, 0) / total;
+    const gaps = cantons.map(c => ({ ...c, gap: 100 * (c.units / total - c.stores / stores) }))
+      .sort((a, b) => b.gap - a.gap);
+    const match = 100 - gaps.reduce((sum, c) => sum + Math.abs(c.gap), 0) / 2;
+    return [{ name, make, match, reach, stores, total, residents20km, presence: covered.length, gaps: gaps.filter(c => c.gap >= 0.05).slice(0, 3) }];
+  }).sort((a, b) => b.match - a.match);
+  const first = rows[0], last = rows[rows.length - 1];
+  const units = rows.reduce((sum, row) => sum + row.total, 0);
+  const points = rows.reduce((sum, row) => sum + row.stores, 0);
+  const shared = sharedSites(rows.map(row => row.make));
+  const showOverlap = !excludeAI && rows.length > 1;
+  const omitted = (filters.make?.length ? filters.make : brands.map(b => b.make))
+    .filter(make => !rows.some(row => row.make === make));
+  return <details className="swiss-match">
+    <summary>
+      <strong>品牌网络匹配 · {period} {ytd ? "年内累计" : "当月"}{excludeAI && " · 不含 AI 州"}</strong>
+      {rows.length > 1 && first.match.toFixed(1) !== last.match.toFixed(1)
+        ? <span>{first.name} 分布最接近（{first.match.toFixed(1)}%）；{last.name} 偏差最大（{last.match.toFixed(1)}%）。</span>
+        : first ? <span>{first.name} 匹配 {first.match.toFixed(1)}% · 有店州覆盖 {first.reach.toFixed(1)}% 上牌</span>
+          : <span>{ytd ? "累计数据不足或无上牌，可展开查看当月。" : "当月数据不足或无上牌，暂不排名。"}</span>}
+    </summary>
+    <label>统计范围 <select value={ytd ? "ytd" : "month"} onChange={e => setYtd(e.target.value === "ytd")}>
+      <option value="ytd">年内累计</option><option value="month">当月</option>
+    </select></label>
+    <label><input type="checkbox" checked={excludeAI} onChange={e => setExcludeAI(e.target.checked)} /> 排除 AI 州复核（仅影响本对比）</label>
+    {showOverlap && <SharedAddresses points={points} shared={shared} />}
+    {rows.map(({ name, make, stores, total, presence, match, reach, gaps, residents20km }) =>
+      <div key={make}>
+        <b>{name} · 匹配 {match.toFixed(1)}%</b>
+        <span>{stores} 店 / {presence} 州 · 覆盖 {reach.toFixed(1)}% 上牌（共 {format(total)} 辆）</span>
+        <span>单点上牌 {format(Math.round(total / stores))} 辆{!excludeAI && ` · 20 km 人口覆盖 ${(100 * residents20km / network.population).toFixed(1)}%`}</span>
+        {rows.length > 1 && <span>组内网点 {(100 * stores / points).toFixed(1)}% · 上牌 {(100 * total / units).toFixed(1)}%</span>}
+        {showOverlap && <span>与组内其他品牌共址 {shared.reduce((sum, group) =>
+          sum + (group.makes.includes(make) ? group.count : 0), 0)} / {stores} 店</span>}
+        {gaps.length > 0 && <small>优先复核 · 上牌占比高于网点占比</small>}
+        {gaps.map(c => <button key={c.code} type="button" onClick={() => select(make, c.code)}>
+          {names[c.code]} · {format(c.units)} 辆 / {c.stores} 店 · +{c.gap.toFixed(1)} 个百分点 ↗
+        </button>)}
+      </div>)}
+    {omitted.length > 0 && <small>网点未核实、数据不足或无上牌，未排名：{omitted.join("、")}</small>}
+    <small>匹配度为各州品牌上牌占比与门店占比取小后相加。覆盖指有销售店州的上牌占比。单点为上牌量除以快照店数，非门店实销。组内仅含参与排名的品牌。点击州查看该品牌当月上牌。</small>
+    {!excludeAI && <small title={network.populationSource}>人口按 Eurostat GISCO 2021 年瑞士 1 km 网格、20 km 直线范围去重估算，非车程覆盖。</small>}
+    <a href={network.source} target="_blank" rel="noreferrer" title={network.basis}>销售网点快照 · {network.asOf} ↗</a>
+  </details>;
 }
 
 function lastYearPeriod(period: string): string {
@@ -187,8 +321,11 @@ export default function SwissRegionsPage(): ReactElement {
 }
 
 function SwissMap({ admin }: { admin: boolean }): ReactElement {
-  const [data, setData] = useState<Dataset | null>(null);
-  const [error, setError] = useState<string>("");
+  const [report, setReport] = useState<Dataset | null>(null);
+  const [loadError, setLoadError] = useState<string>("");
+  const [collapsed, setCollapsed] = useState(true);
+  const [filters, setFilters] = useState<Selections>({});
+  const [result, setResult] = useState<{ filters: Selections; data?: Dataset; error?: string }>();
   const [month, setMonth] = useState<string>("");
   const [vehicle, setVehicle] = useState<Vehicle>("cars");
   const [rankYtd, setRankYtd] = useState(false);
@@ -198,16 +335,36 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [registrations, setRegistrations] = useState(false);
   const [showDemand, setShowDemand] = useState(false);
   const needsReport = registrations || showDemand;
+  const active = dimensions.filter(({ key }) => filters[key]?.length);
+  const filtering = registrations && active.length > 0;
+  const response = result?.filters === filters ? result : undefined;
+  const data = filtering ? response?.data : report;
+  const error = filtering ? response?.error : loadError;
 
   useEffect(() => {
-    if (!needsReport || data) return;
-    setError("");
+    if (!filtering || response) return;
     const controller = new AbortController();
-    request<Dataset>("/market-scan/swiss-regions", { signal: controller.signal }).then(setData).catch(reason => {
-      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "无法读取月报");
+    const timer = window.setTimeout(() => {
+      void request<Dataset>("/market-scan/swiss-regions/query", {
+        method: "POST", body: JSON.stringify(filters), signal: controller.signal,
+      }).then(next => {
+        if (!controller.signal.aborted) setResult({ filters, data: next });
+      }).catch(() => {
+        if (!controller.signal.aborted) setResult({ filters, error: "筛选失败，请重试或重置筛选。" });
+      });
+    }, 180);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [filtering, filters, response]);
+
+  useEffect(() => {
+    if (!needsReport || report) return;
+    setLoadError("");
+    const controller = new AbortController();
+    request<Dataset>("/market-scan/swiss-regions", { signal: controller.signal }).then(setReport).catch(reason => {
+      if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : "无法读取月报");
     });
     return () => controller.abort();
-  }, [needsReport, data]);
+  }, [needsReport, report]);
 
   const periods = Object.keys(data?.months ?? {}).sort().reverse();
   const period = month || periods[0];
@@ -285,6 +442,27 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         <button aria-pressed={registrations} onClick={() => setRegistrations(true)}>州级上牌</button>
       </div>
     </header>
+    <div className="swiss-workspace">
+      {registrations && report?.options && <CollapsibleFilterSidebar
+        collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)}
+        kicker="CH / Filter Stack" title="上牌筛选" summary={active.length ? `已选 ${active.length} 项` : "瑞士 · 全部"}
+        expandedLabel="展开上牌筛选" collapsedLabel="收起上牌筛选"
+        expandedTitle="Expand filters" collapsedTitle="Collapse filters">
+        <div className="filter-sidebar-hint">瑞士 · 仅筛选上牌量，不改变商家或人口覆盖。</div>
+        <button className="btn btn-sm btn-secondary" onClick={() => setFilters({})}>重置筛选</button>
+        {!collapsed && dimensions.map(({ key, label }) => {
+          if (!report.options?.[key]?.length) return null;
+          const selectedValues = filters[key] ?? [];
+          const choices = (response?.data?.options ?? report.options)[key] ?? [];
+          return <SearchSelectFilter key={key} label={label}
+            options={selectedValues.length ? [...new Set([...selectedValues, ...choices])] : choices}
+            selected={selectedValues} showSuvShortcut={key === "segment"}
+            onChange={values => {
+              if (key === "powertrain" && values.length && vehicle === "bev") setVehicle("cars");
+              setFilters({ ...filters, [key]: values });
+            }} />;
+        })}
+      </CollapsibleFilterSidebar>}
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
       <SwissBusinessMap dealers={dealers} layer={registrations ? {
         counts, selected, name: names[selected], select: setSelected, showShops: () => setRegistrations(false),
@@ -316,23 +494,39 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             </section>}
           </>;
         }}>
-        {error ? <p role="alert">{error}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
+        <>{filtering && <div className="swiss-applied">
+          {active.map(({ key, label }) => <button key={key} type="button"
+            onClick={() => setFilters({ ...filters, [key]: [] })}>
+            {label} · {filters[key]?.slice(0, 2).join(" / ")}{(filters[key]?.length ?? 0) > 2 && "…"} ×
+          </button>)}
+        </div>}
+        {error ? <p role="alert">{error}{filtering && <button onClick={() => setResult(undefined)}>重试</button>}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
           <div className="swiss-summary">
             <div className="swiss-controls">
               <select aria-label="上牌月份" value={period ?? ""} disabled={!period} onChange={e => setMonth(e.target.value)}>
                 {!period && <option value="">暂无月份</option>}
                 {periods.map(key => <option key={key}>{key}</option>)}
               </select>
-              {vehicles.map(([key, label]) => <button key={key} aria-pressed={key === vehicle}
+              {vehicles.map(([key, label]) => key === "bev" && filters.powertrain?.length ? null : <button key={key} aria-pressed={key === vehicle}
                 className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
             </div>
+            {period && report?.options?.make?.length && (vehicle === "cars" || vehicle === "bev") ?
+              <BrandComparison filters={filters} available={report.options.make} period={period} vehicle={vehicle} select={(make, code) => {
+                setSelected(code);
+                setFilters({ ...filters, make: [make] });
+              }} /> : !period || !report?.options?.make?.length ? <NetworkSnapshot canton={selected} /> : null}
             <div className="swiss-data">
               <div>分州文件合计<strong>{format(Object.keys(counts).length ? total : undefined)}</strong></div>
               <div>瑞士州合计 ({mapped.length}/26)<strong>{format(mapped.length ? mappedTotal : undefined)}</strong></div>
               <div>列支敦士登 FL<strong>{format(counts.FL)}</strong></div>
               <div>未知地区<strong>{format(counts.unknown)}</strong></div>
             </div>
+            {period && filters.model?.length && (vehicle === "cars" || vehicle === "bev") ?
+              <SwissMarketShare period={period} canton={selected} filters={filters} bev={vehicle === "bev"} /> : null}
             {!period && <p role="status">尚未发布瑞士分州月报。请联系管理员导入数据。</p>}
+            {filtering && data.unavailable?.includes(period)
+              ? <p role="status">本月缺少所选字段的分州明细，请重新导入完整月表。</p>
+              : filtering && !Object.keys(counts).length && <p role="status">本月没有符合筛选条件的记录。</p>}
             {period && vehicle === "bev" && !current.bev && <p role="status">本月没有 BEV 乘用车记录。请使用含动力分类的分州月报，缺失不代表零辆。</p>}
             {partial && <p role="status">部分州缺少乘用车或轻型商用车记录，合计仅含已提供的数据。</p>}
             {(dealers.length > 0 || showLeaders) && <section className="swiss-detail" aria-label={dealers.length ? "本页网点与上牌" : "瑞士各州上牌排名"}>
@@ -396,8 +590,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             <b>{code}</b><span>{names[code]}{pinned.has(code) && " · 有标点"}</span><strong>{format(count)}</strong>
           </button>)}</div>
         </>}
+        </>
       </SwissBusinessMap>
     </Suspense>
+    </div>
     {registrations && <p>JATO 瑞士分州月报 · 合计含列支敦士登和未知地区，地图仅显示瑞士 26 州。
       {data?.updatedAt && `最近发布：${new Date(data.updatedAt).toLocaleString()}`}
       <a href={geo.source}> © swisstopo · geoBoundaries (2022)</a></p>}
@@ -409,6 +605,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </label>
       {invalid > 0 && <p role="alert">{invalid} 行格式无效或超出地图范围，未显示。</p>}
     </details>
-    {registrations && admin && data && <SwissUpdate onPublish={next => { setData(next); setMonth(""); }} />}
+    {registrations && admin && report && !isCandidatePreviewOrigin(window.location) && <SwissUpdate onPublish={next => {
+      setReport(next); setMonth(""); setFilters({}); setResult(undefined);
+    }} />}
   </section>;
 }

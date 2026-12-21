@@ -475,7 +475,26 @@ export interface VehicleImportParsedRowsPayload {
   removeVins?: boolean;
 }
 
+export interface VehicleBackfillPreview {
+  sheets: string[];
+  sheet?: string | null;
+  importId?: string | null;
+  piCodes?: string[];
+  warnings?: string[];
+  lines?: {
+    materialCode: string;
+    skipped: number;
+    reuse: number;
+    newUnits: number;
+    selected: number;
+    generated: number;
+    addQuantity: number;
+    fobEur: number | null;
+  }[];
+}
+
 export interface VehicleImportResult {
+  piCodes?: string[];
   createdUnits: number;
   updatedUnits: number;
   warnings: string[];

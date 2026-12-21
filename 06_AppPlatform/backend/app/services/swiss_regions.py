@@ -3,6 +3,8 @@
 from collections.abc import Iterator, Sequence
 from contextlib import closing
 from datetime import datetime
+from functools import reduce
+from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
 from xml.etree.ElementTree import ParseError
@@ -11,6 +13,9 @@ from zipfile import BadZipFile
 from fastapi import HTTPException, UploadFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 
 from app.services import jato_monthly_update_service as monthly
 
@@ -27,9 +32,14 @@ REGIONS = {
 VEHICLES = {"Cars registrations": "cars", "Light Commercial Vehicles registrations": "lcv"}
 ROOT = monthly.MONTHLY_UPDATE_JOB_ROOT.parent / "swiss_regions"
 Months = dict[str, dict[str, dict[str, int]]]
+FILTERS = {
+    "body_type": "Body type", "segment": "细分市场（按车长）", "origin": "车系",
+    "make": "Make", "model": "Model", "version": "Version name",
+    "registration": "Registration type", "powertrain": "动总规整",
+}
 
 
-def _aggregate(rows: Iterator[Sequence[object]]) -> Months:
+def _aggregate(rows: Iterator[Sequence[object]], detail: Path | None = None) -> Months:
     columns = [str(value).strip() for value in next(rows, [])]
     labels = monthly._detect_month_columns(columns)
     dimensions = ("Countries", "Region level 1", "Vehicle/Volumes type")
@@ -46,6 +56,11 @@ def _aggregate(rows: Iterator[Sequence[object]]) -> Months:
         raise HTTPException(422, "月度列重复，请检查 Data Export。")
     last_column = max(country, region, vehicle, *(index for index, _ in indexes))
     months: Months = {}
+    fields = {k: columns.index(v) for k, v in FILTERS.items() if columns.count(v) == 1}
+    if powertrain is not None:
+        fields["powertrain"] = powertrain
+    # Keep one wide row, not one record per month; no source file or unrelated columns.
+    values: dict[str, list] = {key: [] for key in ("region", "vehicle", *fields, *[k for _, k in indexes])}
     for line, row in enumerate(rows, 2):
         if all(value is None or value == "" for value in row):
             continue
@@ -61,8 +76,17 @@ def _aggregate(rows: Iterator[Sequence[object]]) -> Months:
             kind == "cars" and powertrain is not None and powertrain < len(row)
             and str(row[powertrain]).strip().upper() == "BEV"
         )
+        if detail is not None:
+            values["region"].append(code)
+            values["vehicle"].append(kind)
+            for field, index in fields.items():
+                raw = row[index] if index < len(row) else None
+                label = str(raw).strip() if raw is not None else ""
+                values[field].append((label.upper() if field == "powertrain" else label) or None)
         for index, key in indexes:
             value = row[index]
+            if detail is not None:
+                values[key].append(None if value == "" else value)
             if value is None or value == "":
                 continue
             if type(value) not in (float, int) or value < 0 or not float(value).is_integer():
@@ -75,21 +99,148 @@ def _aggregate(rows: Iterator[Sequence[object]]) -> Months:
                 electric[code] = electric.get(code, 0) + int(value)
     if not months:
         raise HTTPException(422, "Data Export 没有月度上牌数据。")
+    if detail is not None and fields:
+        table = pa.table({k: pa.array(v, type=pa.int64() if k in months else pa.string())
+                          for k, v in values.items() if k in months or k in fields or k in ("region", "vehicle")})
+        pq.write_table(table, detail, compression="zstd")
     return months
 
 
-def digest_swiss_regions(source: BinaryIO) -> Months:
+def digest_swiss_regions(source: BinaryIO, detail: Path | None = None) -> Months:
     try:
         with closing(load_workbook(source, read_only=True, data_only=True, keep_links=False)) as workbook:
             sheet = workbook[monthly.DEFAULT_UPLOAD_SHEET_NAME]
-            return _aggregate(sheet.iter_rows(values_only=True))
+            return _aggregate(sheet.iter_rows(values_only=True), detail)
     except (InvalidFileException, BadZipFile, KeyError, ValueError, OSError, ParseError) as exc:
         raise HTTPException(422, "无法读取 Excel，请检查 Data Export 工作表。") from exc
 
 
-def read_swiss_regions() -> dict:
+def _published() -> dict:
     path = ROOT / "registrations.json"
     return monthly._read_json(path) if path.exists() else {"months": {}}
+
+
+def _filtered_months(table: pa.Table, periods: list[str]) -> Months:
+    result: Months = {p: {} for p in periods}
+    for vehicle in ("cars", "lcv", "bev"):
+        mask = pc.equal(table["vehicle"], "lcv" if vehicle == "lcv" else "cars")
+        if vehicle == "bev":
+            if "powertrain" not in table.column_names:
+                continue
+            mask = pc.and_(mask, pc.equal(table["powertrain"], "BEV"))
+        sums = table.filter(mask).group_by("region").aggregate([(p, "sum") for p in periods])
+        for row in sums.to_pylist():
+            for period in periods:
+                count = row[period + "_sum"]
+                if count is not None:
+                    result[period].setdefault(vehicle, {})[row["region"]] = count
+    return result
+
+
+def _model_shares(table: pa.Table, focus: pa.ChunkedArray, period: str, codes: set[str]) -> dict:
+    # Peers come from the full passenger-car market, not from the selected brand/model.
+    scope = pc.and_(pc.equal(table["vehicle"], "cars"), pc.is_in(table["region"], value_set=pa.array(list(codes))))
+    market = table.filter(scope)
+    models = table.filter(pc.and_(scope, focus))
+
+    def totals(source: pa.Table, *keys: str) -> dict[tuple, int | None]:
+        rows = source.group_by([*keys, "region"]).aggregate([(period, "sum")])
+        values: dict[tuple, list[int]] = {}
+        for row in rows.to_pylist():
+            units = row[period + "_sum"]
+            group = values.setdefault(tuple(row[k] for k in keys), [])
+            if units is not None:
+                group.append(units)
+        # Missing cantons are not zero; a canton drill-down can still be calculated.
+        return {key: sum(group) if len(group) == len(codes) else None for key, group in values.items()}
+
+    segments = totals(market, "segment")
+    peers = totals(market, "segment", "powertrain")
+    # Aggregate each level directly: a model can span several powertrains and segments.
+    by_model = {
+        (make, model): {"make": make, "model": model, "units": units, "segments": []}
+        for (make, model), units in totals(models, "make", "model").items()
+    }
+    by_segment = {}
+    for key, units in totals(models, "make", "model", "segment").items():
+        segment = key[2]
+        entry = {"segment": segment, "units": units, "market": segments.get((segment,)) if segment else None,
+                 "powertrains": []}
+        by_segment[key] = entry
+        by_model[key[:2]]["segments"].append(entry)
+    for key, units in totals(models, "make", "model", "segment", "powertrain").items():
+        segment, engine = key[2:]
+        by_segment[key[:3]]["powertrains"].append({
+            "name": engine, "units": units, "market": peers.get((segment, engine)) if segment and engine else None,
+        })
+    return {"market": totals(market).get(()), "shares": list(by_model.values())}
+
+
+def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: bool = False,
+                       share_period: str | None = None, share_canton: str | None = None) -> dict:
+    selected = {k: v for k, v in (filters or {}).items() if v}
+    if selected.keys() - FILTERS.keys():
+        raise HTTPException(422, "不支持的分州筛选字段。")
+    if by_make and not 1 <= len(selected.get("make", [])) <= 20:
+        raise HTTPException(422, "品牌对比请选择 1–20 个品牌。")
+    codes = set(REGIONS.values()) - {"FL", "unknown"}
+    if share_period is not None:
+        if by_make or not 1 <= len(selected.get("model", [])) <= 20:
+            raise HTTPException(422, "市占率请选择 1–20 个车型。")
+        if share_canton is not None and share_canton not in codes:
+            raise HTTPException(422, "市占率仅支持瑞士 26 州。")
+    comparisons: dict[str, Months] = {}
+    data = _published()
+    sources = data.pop("sources", {})
+    options: dict[str, set[str]] = {}
+    months: Months = {}
+    for batch, periods in sources.items():
+        if share_period is not None:
+            if share_period not in periods:
+                continue
+            periods = [share_period]
+        path = ROOT / f"{batch}.parquet"
+        if not path.exists():
+            continue
+        fields = set(pq.read_schema(path).names) & FILTERS.keys()
+        if by_make:
+            fields &= selected.keys() | {"powertrain"}
+        if share_period is not None:
+            required = {"make", "model", "segment", "powertrain"} | selected.keys()
+            if not required <= fields:
+                continue
+            fields = required
+        table = pq.read_table(path, columns=[*fields, *(["region", "vehicle", *periods] if selected else [])])
+        masks = {k: pc.is_in(table[k], value_set=pa.array(v)) for k, v in selected.items() if k in fields}
+        if selected.keys() - fields:
+            continue
+        if share_period is not None:
+            return _model_shares(table, reduce(pc.and_, masks.values()), share_period,
+                                 {share_canton} if share_canton else codes)
+        if by_make:
+            subset = table.filter(reduce(pc.and_, masks.values()))
+            for make in subset["make"].unique().to_pylist():
+                rows = subset.filter(pc.equal(subset["make"], make))
+                comparisons.setdefault(make, {}).update(_filtered_months(rows, periods))
+            continue
+        for key in fields:
+            column = table[key]
+            others = [mask for other, mask in masks.items() if other != key]
+            if others:
+                column = column.filter(reduce(pc.and_, others))
+            options.setdefault(key, set()).update(column.drop_null().unique().to_pylist())
+        if selected:
+            months.update(_filtered_months(table.filter(reduce(pc.and_, masks.values())), periods))
+    if share_period is not None:
+        return {"shares": None}
+    if by_make:
+        return {"byMake": comparisons}
+    if options or selected:
+        data["options"] = {k: sorted(v) for k, v in options.items()}
+    if selected:
+        data["unavailable"] = sorted(data["months"].keys() - months.keys())
+        data["months"] = {p: months.get(p, {}) for p in data["months"]}
+    return data
 
 
 def preview_swiss_regions(file: UploadFile, username: str) -> dict:
@@ -100,14 +251,24 @@ def preview_swiss_regions(file: UploadFile, username: str) -> dict:
     with monthly._exclusive_file_lock(ROOT / ".update.lock", blocking=False) as acquired:
         if not acquired:
             raise HTTPException(409, "另一份瑞士州级数据正在处理，请稍后再试。")
-        months = digest_swiss_regions(file.file)
-        current = read_swiss_regions()["months"]
-        preview = {"id": uuid4().hex, "owner": username, "filename": filename, "months": months}
-        monthly._write_json(ROOT / "preview.json", preview)
+        current = _published()
+        preview_path = ROOT / "preview.json"
+        previous = monthly._read_json(preview_path) if preview_path.exists() else {}
+        batch = uuid4().hex
+        detail = ROOT / f"{batch}.parquet"
+        try:
+            months = digest_swiss_regions(file.file, detail)
+            preview = {"id": batch, "owner": username, "filename": filename, "months": months}
+            monthly._write_json(preview_path, preview)
+        except Exception:
+            detail.unlink(missing_ok=True)
+            raise
+        if previous and previous["id"] not in current.get("sources", {}):
+            (ROOT / f"{previous['id']}.parquet").unlink(missing_ok=True)
         return {
             "id": preview["id"], "filename": filename,
-            "added": sorted(months.keys() - current.keys()),
-            "replaced": sorted(months.keys() & current.keys()),
+            "added": sorted(months.keys() - current["months"].keys()),
+            "replaced": sorted(months.keys() & current["months"].keys()),
         }
 
 
@@ -117,9 +278,19 @@ def publish_swiss_regions(preview_id: str, username: str) -> dict:
         preview = monthly._read_json(path) if path.exists() else {}
         if preview.get("id") != preview_id or preview.get("owner") != username:
             raise HTTPException(409, "瑞士州级预览已失效，请重新上传并核对。")
-        data = read_swiss_regions()
+        data = _published()
+        sources = data.setdefault("sources", {})
+        for batch, periods in sources.items():
+            sources[batch] = sorted(set(periods) - preview["months"].keys())
+        expired = [batch for batch in sources if not sources[batch]]
+        for batch in expired:
+            del sources[batch]
+        if (ROOT / f"{preview_id}.parquet").is_file():
+            sources[preview_id] = sorted(preview["months"])
         data["months"].update(preview["months"])
         data["updatedAt"] = monthly._utc_now().isoformat()
         monthly._write_json(ROOT / "registrations.json", data)
         path.unlink()
-        return data
+        for batch in expired:
+            (ROOT / f"{batch}.parquet").unlink(missing_ok=True)
+        return read_swiss_regions()

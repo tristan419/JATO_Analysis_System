@@ -50,10 +50,55 @@
 .va-overview .va-tool-card { margin-bottom: 10px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .va-overview .va-status-counts { grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); }
 .va-overview h2 { font-size: 16px; margin: 0; }
+.va-cover-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; color: #475c72; font-size: 12px; }
+.va-cover-fields > :is(div, label) { display: grid; gap: 5px; flex: 1 1 140px; }
+.va-cover-fields h2, .va-cover-fields strong { color: #152b47; }
+.va-cover-fields small { font-size: inherit; }
+.va-cover-fields :is(input, select) { min-width: 0; padding: 7px 10px; background: white; color: #203c59; border: 1px solid #d7dfeb; border-radius: 4px; }
+.va-cover-fields :is(strong, output) { font: 700 20px/1.4 system-ui; font-variant-numeric: tabular-nums; }
+.va-cover-fields output { color: #0c756c; }
+.va-cover p[role], .va-cover p strong { color: #a04908; }
+.va-months header, .va-month-key { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.va-months header { justify-content: space-between; }
+.va-chart-controls { display: flex; gap: 18px; flex-wrap: wrap; }
+.va-chart-controls [role=group] { display: flex; }
+.va-months header select { padding: 6px 12px; color: #203c59; background: white; border: 1px solid #d7dfeb; }
+.va-months header button { background: #f4f7fb; color: #394e67; border: 1px solid #d7dfeb; padding: 7px 14px; cursor: pointer; }
+.va-months header button[aria-pressed=true] { background: #1d4e99; color: white; border-color: #1d4e99; }
+.va-months p, .va-months small, .va-month-key { margin: 0; font-size: 12px; color: #475c72; }
+.va-month-key i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
+.va-month-key > div { flex: 1 1 165px; border-left: 1px solid #dee5ef; padding-left: 16px; }
+.va-month-key > div:first-child { border: 0; padding-left: 0; }
+.va-month-key b { font-size: 20px; color: #152b47; margin-left: 8px; font-variant-numeric: tabular-nums; }
+.va-month-key small { display: block; }
+.va-eta-alert { color: #a04908; }
+.va-months p .va-eta-alert { margin-left: 12px; }
+.va-month-plot.is-voyage .va-month-col { min-width: 185px; }
+.va-group-name { width: 100%; background: transparent; color: #30496a; padding: 5px 8px; font: inherit; font-weight: 600; overflow-wrap: anywhere; border: 0; cursor: pointer; }
+.va-group-name:hover, .va-group-name[aria-pressed=true], .va-cross-links button:hover { background: #eaf2ff; color: #184b9a; }
+.va-cross-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 13px; }
+.va-cross-links button { padding: 6px 10px; background: white; border: 1px solid #cddcf2; color: #184b9a; border-radius: 4px; cursor: pointer; overflow-wrap: anywhere; }
+.va-month-detail { min-width: 0; border-top: 1px solid #e0e7f0; padding-top: 10px; }
+.va-month-detail header strong { overflow-wrap: anywhere; }
+.va-month-plot { display: flex; overflow-x: auto; padding-top: 44px; font: 12px/1.4 system-ui; color: #485e75; }
+.va-month-axis { background: white; position: sticky; left: 0; z-index: 1; padding-right: 10px; display: flex; flex-direction: column; justify-content: space-between; height: 172px; text-align: right; }
+.va-month-col { min-width: 88px; flex: 1; text-align: center; }
+.va-month-stack { height: 172px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; margin-bottom: 6px; background: linear-gradient(#edf1f6 1px, transparent 1px) 0 0 / 100% 50%; box-shadow: inset 0 -1px #bdc9d9; }
+.va-month-stack button { width: min(62%, 92px); flex: none; border: 0; padding: 0; cursor: pointer; }
+.va-month-stack button:hover, .va-month-stack button:focus-visible { outline: 2px solid #172e47; z-index: 1; }
+.va-month-stack .va-month-total { height: 23px; color: #203c59; background: transparent; font-weight: 700; }
+.is-grouped .va-month-col { min-width: 160px; }
+.is-grouped .va-month-stack { position: relative; flex-direction: row; align-items: flex-end; justify-content: center; gap: 5px; }
+.is-grouped .va-month-stack > :not(.va-month-total) { width: min(19%, 42px); position: relative; }
+.is-grouped .va-month-total { position: absolute; top: -44px; }
+.is-grouped .va-month-stack button span { position: absolute; inset: -18px 0 auto; font-size: 12px; color: #354865; }
+.is-grouped .va-month-stack button:focus-visible span { font-weight: bold; }
+.va-month-detail .va-shipments { max-height: 280px; margin-top: 6px; }
+.va-month-detail thead { position: sticky; top: 0; background: #f4f7fb; }
 .va-shipments { overflow: auto; }
 .va-shipments table { width: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .va-shipments :is(th, td) { padding: 9px; text-align: left; }
-.va-shipments :is(th, td):nth-last-child(-n+5) { text-align: right; }
+.va-tool-card > .va-shipments :is(th, td):nth-last-child(-n+5) { text-align: right; }
 .va-search-shipment { padding: 5px 0; overflow-wrap: anywhere; color: #344054; }
 @media (max-width: 960px) {
   .vehicle-allocation-page .va-header { flex-wrap: wrap; }
