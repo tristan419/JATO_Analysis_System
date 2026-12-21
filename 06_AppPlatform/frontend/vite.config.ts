@@ -17,6 +17,32 @@ function isDashboardCoreModule(id: string): boolean {
   return DASHBOARD_CORE_MODULES.some((modulePath) => normalizedId.endsWith(modulePath));
 }
 
+// Keep small controls used together in the same request, outside the login shell.
+// Do not group page entries or the chart, map and grid runtimes here.
+const sharedModules = new Map<string, string>();
+for (const [chunk, modules] of Object.entries({
+  App: ["contexts/AuthContext"],
+  client: ["api/client"],
+  "page-controls": [
+    "components/LoadingActionButton", "components/PageFeedback", "components/SearchSelectFilter",
+    "components/deckControls/DebouncedNumberInput", "components/deckControls/DeckControlTabs",
+    "components/deckControls/DeckExportDrawer", "components/deckControls/DeckFloatingDrawer",
+    "hooks/useResolvedCountry", "utils/jatoCountries", "utils/searchMatching",
+  ],
+  "chart-helpers": ["components/ExportPanelHelpers", "utils/colors", "utils/plotlyDefaults", "utils/bubbleSizing"],
+  "deck-layout": [
+    "components/DeckSubpageNav", "utils/useArrowCountryNavigation", "hooks/usePageTransition",
+    "hooks/useDeckLayoutControls", "utils/useFixedCanvasPreview",
+  ],
+  "order-controls": [
+    "hooks/useOrderingBrands", "components/RoleUpgradeModal", "components/CommandSelect",
+    "hooks/useAccountCountryOptions", "components/UploadDigestPanel", "utils/orderGeniusColourSwatch",
+    "utils/orderGeniusBomAdmin", "utils/orderGeniusRowId",
+  ],
+})) {
+  for (const path of modules) sharedModules.set(path, chunk);
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const devProxyTarget =
@@ -88,7 +114,8 @@ export default defineConfig(({ mode }) => {
               return "dashboard-core";
             }
             if (!id.includes("node_modules")) {
-              return undefined;
+              const path = id.match(/\/src\/(.+)\.tsx?$/)?.[1];
+              return path ? sharedModules.get(path) : undefined;
             }
             // Keep feature-only libraries out of the first app shell on low-bandwidth links.
             if (

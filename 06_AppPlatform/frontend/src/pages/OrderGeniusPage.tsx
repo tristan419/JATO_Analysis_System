@@ -14,10 +14,9 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { animate } from "animejs";
 import { createPortal } from "react-dom";
 import { BomTemplateLifecycleEditor } from "../components/orderGenius/BomTemplateLifecycleEditor";
-import { LoadingSurface } from "../components/LoadingSurface";
+import { GridLoadingRows, LoadingSurface } from "../components/LoadingSurface";
 import { BomCountryColumns } from "../components/orderGenius/BomCountryColumns";
 import { MaterialTimelineBoard } from "../components/orderGenius/MaterialTimelineBoard";
 import { MaterialReplacementEditor } from "../components/orderGenius/MaterialReplacementEditor";
@@ -56,11 +55,8 @@ import { resolveCommonParentMaterialRemark } from "../utils/orderGeniusRemarks";
 import { getCachedPageValue, setCachedPageValue } from "../utils/pageCache";
 import type { CellValueChangedEvent, GridApi } from "ag-grid-community";
 import { orderGeniusIssue, type OrderGeniusIssue } from "../utils/orderGeniusIssue";
-import {
-  getOrderGeniusRowId,
-  OrderGeniusGrid,
-  type OrderGeniusGridRow,
-} from "../components/OrderGeniusGrid";
+import type { OrderGeniusGridRow } from "../components/OrderGeniusGrid";
+import { getOrderGeniusRowId } from "../utils/orderGeniusRowId";
 import { CommandSelect } from "../components/CommandSelect";
 import { DeckFloatingDrawer, FlipToolCard } from "../components/deckControls";
 import { MaterialFinanceMatrix, MaterialFinanceWorkbench } from "../components/finance";
@@ -102,6 +98,7 @@ import type {
   VehicleAllocationPlanLine,
 } from "../types/orderGeniusVehicle";
 
+const OrderGeniusGrid = lazy(() => import("../components/OrderGeniusGrid").then(module => ({ default: module.OrderGeniusGrid })));
 const MaterialAssetsPanel = lazy(() => import("./MaterialAssetsPage").then(module => ({ default: module.MaterialAssetsPage })));
 const EMPTY_COMPARISON: MaterialIdentity[] = [];
 const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB
@@ -961,7 +958,8 @@ export function OrderGeniusPage() {
       })
       .catch(() => { if (active) { setError("Failed to load countries"); setLoading(false); } });
     return () => { active = false; };
-  }, [allCountriesISO, authorizationKey]);
+    // authorizationKey includes both country lists; identical profile refreshes must not reset the selection.
+  }, [authorizationKey]);
 
   const loadFobCountries = useCallback(async () => {
     try {
@@ -3426,6 +3424,9 @@ export function OrderGeniusPage() {
 
       {/* ── Matrix grid (AG Grid) ─────────────────────────────────── */}
       {loading || combinedMatrix.totalRows > 0 ? (
+        <Suspense fallback={<div className="og-grid-wrapper" style={{ position: "relative", height: "70vh", marginTop: 36 }}>
+          <GridLoadingRows label="Loading orders…" />
+        </div>}>
         <OrderGeniusGrid
           loading={loading}
           rows={loading ? [] : displayRows}
@@ -3446,6 +3447,7 @@ export function OrderGeniusPage() {
           onToggleComparison={compareMode ? toggleComparison : undefined}
           columnWidthStorageScope={user?.username}
         />
+        </Suspense>
       ) : (
         <div style={{ padding: 32, textAlign: "center", color: "#64748b" }}>
           {missingFobCountryCodes.length > 0 ? (
@@ -3935,6 +3937,12 @@ function formatBomSourceLabel(
 // ── Payment Terms Admin Panel ──────────────────────────────────────────
 
 // ── BOM Admin Panel ──────────────────────────────────────────────────
+
+function animateBom(target: HTMLElement, options: Parameters<typeof import("animejs").animate>[1]): void {
+  void import("animejs").then(({ animate }) => {
+    if (target.isConnected) animate(target, options);
+  }).catch(() => { /* decorative only */ });
+}
 
 export function BomAdminPanel({
   onClose,
@@ -6233,16 +6241,12 @@ export function BomAdminPanel({
     if (typeof document === "undefined") return;
     const card = document.querySelector<HTMLElement>(".bom-admin-tools-card");
     if (!card) return;
-    try {
-      animate(card, {
-        opacity: [0.92, 1],
-        translateY: toolsFlipped ? [-4, 0] : [3, 0],
-        duration: 220,
-        ease: "outQuad",
-      });
-    } catch {
-      /* decorative only */
-    }
+    animateBom(card, {
+      opacity: [0.92, 1],
+      translateY: toolsFlipped ? [-4, 0] : [3, 0],
+      duration: 220,
+      ease: "outQuad",
+    });
   }, [toolsFlipped]);
 
   useEffect(() => {
@@ -6250,16 +6254,12 @@ export function BomAdminPanel({
     const frame = window.requestAnimationFrame(() => {
       const shell = document.querySelector<HTMLElement>(".bom-finance-modal-shell");
       if (!shell) return;
-      try {
-        animate(shell, {
-          opacity: [0, 1],
-          scale: [0.985, 1],
-          duration: 260,
-          ease: "outQuad",
-        });
-      } catch {
-        /* decorative only */
-      }
+      animateBom(shell, {
+        opacity: [0, 1],
+        scale: [0.985, 1],
+        duration: 260,
+        ease: "outQuad",
+      });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [financeDrawerScope]);
@@ -6269,16 +6269,12 @@ export function BomAdminPanel({
     const frame = window.requestAnimationFrame(() => {
       const shell = document.querySelector<HTMLElement>(".bom-finance-quick-modal-shell");
       if (!shell) return;
-      try {
-        animate(shell, {
-          opacity: [0, 1],
-          translateY: [14, 0],
-          duration: 240,
-          ease: "outQuad",
-        });
-      } catch {
-        /* decorative only */
-      }
+      animateBom(shell, {
+        opacity: [0, 1],
+        translateY: [14, 0],
+        duration: 240,
+        ease: "outQuad",
+      });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [financeQuickCard]);
@@ -6403,16 +6399,12 @@ export function BomAdminPanel({
 
     const body = bomGroupRefs.current[groupKey]?.querySelector<HTMLElement>(".bom-admin-model-group-body");
     if (!body) return;
-    try {
-      animate(body, {
-        opacity: [0, 1],
-        translateY: [10, 0],
-        duration: 260,
-        ease: "outQuad",
-      });
-    } catch {
-      /* decorative only */
-    }
+    animateBom(body, {
+      opacity: [0, 1],
+      translateY: [10, 0],
+      duration: 260,
+      ease: "outQuad",
+    });
   }, [expandedGroups]);
 
   useEffect(() => {

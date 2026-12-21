@@ -317,6 +317,7 @@ describe("SharedFilterScopeProvider boot", () => {
       expect.objectContaining({ column: "Make" }),
     ]);
     expect(apiMock.filterOptionsBatch.mock.calls[0]?.[1].signal.aborted).toBe(false);
+    expect(apiMock.filterOptionsBatch.mock.calls[0]?.[1].priority).toBe("low");
     await act(async () => finishOptions());
     expect(screen.getByTestId("makes").textContent).toBe("Volvo");
     expect(apiMock.overview).toHaveBeenCalledWith({
@@ -326,7 +327,7 @@ describe("SharedFilterScopeProvider boot", () => {
       },
       prefer_precomputed: true,
       top_n: 120,
-    }, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    }, expect.objectContaining({ signal: expect.any(AbortSignal), priority: "high" }));
   });
 
   it.each(["overview", "options"])("retries an interrupted %s on return, then reuses the complete view", async (pending) => {

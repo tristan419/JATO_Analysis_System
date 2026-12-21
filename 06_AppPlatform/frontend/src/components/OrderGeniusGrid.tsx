@@ -23,6 +23,7 @@ import {
 } from "ag-grid-community";
 import { AgGridReact } from "ag-grid-react";
 import { GridLoadingRows } from "./LoadingSurface";
+import { getOrderGeniusRowId } from "../utils/orderGeniusRowId";
 
 import { parseOrderGeniusColourSwatch } from "../utils/orderGeniusColourSwatch";
 import type { MonthCell } from "../types/orderGenius";
@@ -177,18 +178,6 @@ function PiSelectHeader({ summary }: { summary?: PiSelectionSummary }) {
       <span>PI</span>
     </label>
   );
-}
-
-export function getOrderGeniusRowId(row: OrderGeniusGridRow): string {
-  return [
-    row._countryCode || "",
-    row.materialCode,
-    row.__groupKey || "",
-    row.lifecycleStatus || "active",
-    row.version || "",
-    row.colour || "",
-    row.interiorColorName || "",
-  ].join("|");
 }
 
 export function getOrderGeniusColumnWidthStorageKey(scope?: string): string {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useNavigationType, useSearchParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { warmPage } from "../pageImports";
 import { fetchAuthEndpoint } from "../utils/authFallback";
@@ -61,6 +61,7 @@ export function LoginPage() {
         setError("We couldn’t verify your session. Try again or sign in.");
       })
       .finally(() => window.clearTimeout(timer));
+    warmPage(redirect.split(/[?#]/)[0]);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -99,9 +100,10 @@ export function LoginPage() {
     setError("");
     setPending("password");
     try {
-      await login(username.trim(), password);
-      setPending("entering");
+      const signingIn = login(username.trim(), password);
       warmPage(redirect.split(/[?#]/)[0]);
+      await signingIn;
+      setPending("entering");
     } catch (err) {
       setError(err instanceof Error && err.message.includes("Invalid credentials")
         ? "Incorrect username or password. Check your details and try again."
@@ -187,7 +189,11 @@ export function LoginPage() {
           ) : token ? (
             <button className="login-viewer" type="button" onClick={() => setChecking(true)}>Retry session check</button>
           ) : (
-            <a className="login-viewer" href={viewerTarget}><EyeIcon /> Continue as Viewer</a>
+            <Link className="login-viewer" to={viewerTarget}
+              onPointerEnter={() => warmPage(viewerTarget.split(/[?#]/)[0])}
+              onFocus={() => warmPage(viewerTarget.split(/[?#]/)[0])}>
+              <EyeIcon /> Continue as Viewer
+            </Link>
           )}
         </form>
       </section>

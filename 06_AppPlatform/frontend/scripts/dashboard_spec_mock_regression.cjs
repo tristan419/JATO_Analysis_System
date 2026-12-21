@@ -460,9 +460,13 @@ async function main() {
     }
 
     const dashboardUrl = `${baseUrl}/?powertrain=BEV&make=BMW&model=iX1`;
-    // Hold the first column response until we see the chart download, not the other way around.
+    // Even when the page component is stalled the chart should already be on its way.
     let releaseColumns;
     const columnsGate = new Promise(resolve => { releaseColumns = resolve; });
+    await page.route('**/DashboardPage-*.js', async route => {
+      await columnsGate;
+      await route.continue();
+    }, { times: 1 });
     await page.route('**/v1/metadata/columns*', async route => {
       await columnsGate;
       await route.fallback();
@@ -474,7 +478,7 @@ async function main() {
     try {
       await Promise.all([
         page.waitForRequest('**/plotly-vendor-*.js', { timeout: 10000 }),
-        page.goto(dashboardUrl, { waitUntil: 'domcontentloaded' }),
+        page.goto(dashboardUrl, { waitUntil: 'commit' }),
       ]);
       assert.equal(counters.overview, 0, 'Do not query sales without resolved filters');
     } finally {

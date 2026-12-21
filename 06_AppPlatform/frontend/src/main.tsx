@@ -55,6 +55,13 @@ async function bootApp(): Promise<void> {
       }
     }
     warmPage(pathname);
+    // Only the actual entry route (not a menu hover) can start a chart before auth settles.
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+    if (network?.saveData || network?.effectiveType?.endsWith("2g")) return;
+    if (["/", "/dashboard", "/market/overview", "/market/segments", "/market/powertrain",
+      "/market/ranking/brand", "/market/ranking/model"].includes(pathname)) {
+      void import("./components/PlotlyChart").catch(() => undefined);
+    }
   });
 
   const cssPromise = import("./index.css");
