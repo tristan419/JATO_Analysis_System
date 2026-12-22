@@ -114,8 +114,50 @@ it("shows the brand distribution gap and updates sales per site with the canton 
   const verdict = await screen.findByLabelText("竞品网络结论");
   expect(verdict.textContent).toContain("优先复核 Zürich");
   fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "ZH" } });
-  expect(verdict.querySelector("tbody tr")?.lastChild?.textContent).toBe("50");
+  expect(verdict.querySelector("tbody tr")?.lastChild?.firstChild?.textContent).toBe("50");
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("uses launch-to-date per site including zeros, switches basis locally and compares the last month to three previous months", async () => {
+  const months = Object.fromEntries([0, 26, 0, 13, 65].map((ZH, i) => ["2026-0" + (i + 1), { cars: { ...zeros, ZH } }]));
+  request.mockResolvedValueOnce({ months, options: { make: ["TESLA"] } }).mockResolvedValueOnce({ byMake: { TESLA: months } });
+  render(<SwissRegionsPage />);
+  const verdict = await screen.findByLabelText("竞品网络结论");
+  const output = () => verdict.querySelector("td:last-child")?.firstChild?.textContent;
+  expect(output()).toBe("2");
+  expect(verdict.textContent).toContain("2026-02 起 · 4 个月");
+  expect(verdict.textContent).toContain("Tesla · 2026-05 · 单月突增 +400% · 单店 5，此前三个月均 1");
+  fireEvent.click(screen.getByText("年内累计"));
+  fireEvent.click(screen.getByText("区间月均"));
+  expect(output()).toBe("1.6");
+  expect(verdict.textContent).toContain("2026-01 起 · 5 个月");
+  fireEvent.click(screen.getByText("区间累计"));
+  expect(output()).toBe("8");
+  fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "ZH" } });
+  expect(output()).toBe("52");
+  fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "AI" } });
+  expect(output()).toBe("—");
+  expect(verdict.querySelector(".swiss-spike")).toBeNull();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  [[0, 0, 0, 26], "起量"],
+  [[1, 1, 1, 2], ""],
+  [[26, 26, 26, 38], ""],
+  [[26, 26, 26, 39], "突增 +50%"],
+  [[26, null, 26, 78], ""],
+  [[26, 26, 26, 52, 52, 52], "近三月均突增 +100%"],
+  [[0, 0, 0, 13, 13, 13], "近三月均起量"],
+] as const)("distinguishes zero baseline, noise, threshold and missing data: %j", async (series, expected) => {
+  const months = Object.fromEntries(series.map((ZH, i) => ["2026-0" + (i + 1), { cars: { ...zeros, ZH } }]));
+  request.mockResolvedValueOnce({ months, options: { make: ["TESLA"] } }).mockResolvedValueOnce({ byMake: { TESLA: months } });
+  render(<SwissRegionsPage />);
+  const verdict = await screen.findByLabelText("竞品网络结论");
+  const spike = verdict.querySelector("span.swiss-spike");
+  if (expected) expect(spike?.textContent).toContain(expected);
+  else expect(spike).toBeNull();
+  if (series[1] == null) expect(verdict.textContent).toContain("缺少 2026-02");
 });
 
 it("ignores a cancelled report when switching from the network to a shop", async () => {
@@ -473,7 +515,7 @@ it("compares sales sites with complete brand YTD, excluding FL, unknown and inco
   fireEvent.click(await screen.findByText(/品牌网络匹配/));
   expect(request.mock.calls[1][0]).toContain("by_make=true");
   expect(screen.getByText(/13 店 .*覆盖 50.0% .*100 辆/)).toBeTruthy();
-  expect(screen.getByText(/单点上牌 8 辆 .*20 km 人口覆盖 60.6%/)).toBeTruthy();
+  expect(screen.getByText(/全国单店上市月均 7.69 辆 .*20 km 人口覆盖 60.6%/)).toBeTruthy();
   expect(screen.getByText(/组内网点 14.9% · 上牌 50.0%/)).toBeTruthy();
   expect(screen.getByText(/87 个品牌网点 · 87 个独立地址 · 0 处多品牌共址/)).toBeTruthy();
   expect(screen.getByText(/未排名：AUDI/)).toBeTruthy();
@@ -519,7 +561,7 @@ it("keeps address evidence separate from sales when no monthly report is publish
   fireEvent.click(screen.getByText("州级上牌"));
   fireEvent.click(await screen.findByText(/竞品销售网点 · 全国快照/));
   expect(screen.getByText(/Tesla · 全国 13 店 · 人口覆盖 60.6%/)).toBeTruthy();
-  expect(screen.queryByText(/单点上牌/)).toBeNull();
+  expect(screen.queryByText(/全国单店上市月均/)).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
 

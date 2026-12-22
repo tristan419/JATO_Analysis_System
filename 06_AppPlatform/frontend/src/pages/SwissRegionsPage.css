@@ -65,6 +65,14 @@
 .swiss-network-counts span + span { border-left: 1px solid #d3e2eb; }
 .swiss-network-counts b { display: block; margin-top: 3px; font: 650 22px/1.2 system-ui; font-variant-numeric: tabular-nums; color: #143656; }
 .swiss-network-counts span:last-child b { color: #00746d; }
+.swiss-productivity { display: grid; gap: 6px; }
+.swiss-productivity .swiss-switch { display: flex; gap: 2px; background: #edf2f7; padding: 3px; }
+.swiss-productivity button { flex: 1; padding: 6px 2px; white-space: nowrap; }
+.swiss-productivity small, .swiss-verdict td small { display: block; font-size: 12px; color: #526983; line-height: 1.5; }
+.swiss-verdict td small { font-size: 11px; }
+.swiss-verdict th .swiss-spike { display: block; padding: 0; border: 0; color: #964811; }
+.swiss-verdict summary { cursor: pointer; color: #526983; font-size: 12px; }
+.swiss-spike { color: #964811; border-left: 3px solid #db812c; padding-left: 7px; }
 .swiss-verdict { display: grid; gap: 7px; font-size: 13px; line-height: 1.5; }
 .swiss-verdict button {
   padding: 10px 12px; border: 0; border-radius: 8px; color: #005b53; background: #e4f5f1;
