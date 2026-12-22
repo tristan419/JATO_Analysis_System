@@ -1964,7 +1964,7 @@ def warm_dashboard_overview_cache() -> dict[str, int]:
                 query_overview(
                     filters=filters,
                     prefer_precomputed=True,
-                    top_n=10,
+                    top_n=120,  # SharedFilterScopeContext requests 120 months; this is part of the cache key.
                     cache_scope=scope,
                 )
                 warmed += 1
@@ -2268,41 +2268,21 @@ def _query_overview_impl(
     version_col = _resolve_existing_column(VERSION_CANDIDATES, columns)
 
     total_rows = repo.count_rows(filters)
-    country_count = repo.count_distinct(country_col, filters) if country_col else 0
-    brand_count = repo.count_distinct(make_col, filters) if make_col else 0
-    model_count = repo.count_distinct(model_col, filters) if model_col else 0
-    version_count = repo.count_distinct(version_col, filters) if version_col else 0
+    dimensions = [country_col, make_col, model_col, version_col]
+    options = repo.load_distinct_options_batch([col for col in dimensions if col], filters)
 
     kpi_items = {
         "totalRows": int(total_rows),
-        "countryCount": int(country_count),
-        "brandCount": int(brand_count),
-        "modelCount": int(model_count),
-        "versionCount": int(version_count),
+        "countryCount": len(options.get(country_col, [])),
+        "brandCount": len(options.get(make_col, [])),
+        "modelCount": len(options.get(model_col, [])),
+        "versionCount": len(options.get(version_col, [])),
     }
 
-    year_cols = _year_columns(columns)
-    supplemental_year_groups = _supplemental_month_year_groups(columns)
-    year_load_columns = [*year_cols]
-    for month_columns in supplemental_year_groups.values():
-        year_load_columns.extend(month_columns)
-    if year_load_columns:
-        df_years = repo.load_slice(columns=year_load_columns, filters=filters, limit=200_000, offset=0)
-        if not df_years.empty:
-            df_years, effective_year_columns = _prepare_effective_year_value_columns(
-                df_years,
-                supplemental_year_groups,
-            )
-            total_sales = 0.0
-            for source_column in effective_year_columns.values():
-                if source_column in df_years.columns:
-                    total_sales += float(
-                        pd.to_numeric(
-                            df_years[source_column],
-                            errors="coerce",
-                        ).sum(skipna=True)
-                    )
-            kpi_items["cumulativeSales"] = total_sales
+    # Each observed year needs at least one source column. Sum before slicing for the chart.
+    years = query_time_series(filters=filters, grain="year", top_n=len(columns))["items"]
+    if years:
+        kpi_items["cumulativeSales"] = sum(point["value"] for point in years)
 
     if msrp_col:
         df = repo.load_slice(columns=[msrp_col], filters=filters, limit=5000, offset=0)
@@ -2311,7 +2291,6 @@ def _query_overview_impl(
             kpi_items["avgMsrp"] = float(numeric.mean(skipna=True))
 
     month_series = query_time_series(filters=filters, grain="month", top_n=top_n)
-    year_series = query_time_series(filters=filters, grain="year", top_n=max(5, min(30, top_n)))
 
     route = "raw"
     if prefer_precomputed and sum(1 for vals in filters.values() if vals) <= 1:
@@ -2325,7 +2304,7 @@ def _query_overview_impl(
         "route": route,
         "kpis": kpi_items,
         "monthSeries": month_series["items"],
-        "yearSeries": year_series["items"],
+        "yearSeries": years[:max(5, min(30, top_n))],
     }
 
 

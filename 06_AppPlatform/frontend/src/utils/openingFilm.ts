@@ -54,6 +54,7 @@ export function startOpeningFilm(): void {
   const events = new AbortController();
   const options = { signal: events.signal };
   const desktop = !window.matchMedia("(max-width: 790px)").matches;
+  let playbackStarted = false;
   let dockedAt: Element | undefined;
   const syncPage = () => {
     if (dockedAt) {
@@ -64,7 +65,7 @@ export function startOpeningFilm(): void {
       root.removeEventListener("focusin", stop);
       shell.classList.remove("is-opening-dashboard");
       video.loop = true;
-      if (frame.classList.contains("is-playing")) window.clearTimeout(timer);
+      if (playbackStarted) window.clearTimeout(timer);
       return;
     }
     if (video.loop) return stop();
@@ -137,6 +138,11 @@ export function startOpeningFilm(): void {
   document.addEventListener("visibilitychange", stop, options);
   motion.addEventListener("change", stop, options);
   video.addEventListener("error", stop, options);
+  // Show the decoded login frame while the browser is still buffering playback.
+  // Keep the timeout, sound controls and seen flag tied to actual playback.
+  if (login && desktop) {
+    video.addEventListener("loadeddata", () => frame.classList.add("is-playing"), { ...options, once: true });
+  }
   video.addEventListener("ended", () => {
     if (!shell.classList.contains("film-dock")) return stop();
     window.clearTimeout(timer);
@@ -145,6 +151,7 @@ export function startOpeningFilm(): void {
     timer = window.setTimeout(stop, 820);
   }, options);
   video.addEventListener("playing", () => {
+    playbackStarted = true;
     window.clearTimeout(timer);
     if (!video.loop) timer = window.setTimeout(stop, 8000);
     remember("played");

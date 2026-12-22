@@ -40,7 +40,9 @@
   }
   .login-page .login-mark, .login-page .login-caption { z-index: 1; }
   /* Never blend two different cars while the first decoded frame takes over. */
-  #root:has(+ .bootstrap-loading.is-intro .is-playing) .login-hero::before { visibility: hidden; }
+  #root:has(+ .bootstrap-loading.is-intro .is-playing) .login-hero::before {
+    visibility: hidden; background-image: none;
+  }
   #root:has(> .login-page) + .bootstrap-loading .opening-frame {
     width: 100%; height: 100%; aspect-ratio: auto; animation: none;
   }

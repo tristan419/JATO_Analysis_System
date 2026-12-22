@@ -460,10 +460,10 @@ async function main() {
     }
 
     const dashboardUrl = `${baseUrl}/?powertrain=BEV&make=BMW&model=iX1`;
-    // Even when the page component is stalled the chart should already be on its way.
+    // A returning dashboard user should request Plotly even with the entry JS stalled.
     let releaseColumns;
     const columnsGate = new Promise(resolve => { releaseColumns = resolve; });
-    await page.route('**/DashboardPage-*.js', async route => {
+    await page.route('**/assets/index-*.js', async route => {
       await columnsGate;
       await route.continue();
     }, { times: 1 });

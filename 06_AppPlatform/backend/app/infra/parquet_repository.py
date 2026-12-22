@@ -594,17 +594,17 @@ def time_series(
     grain: str,
     top_n: int,
 ) -> pd.DataFrame:
-    precomputed = load_precomputed("yearMonth")
-    if grain == "month" and not filters and not precomputed.empty:
-        limit = max(1, int(top_n))
-        return _select_latest_time_rows(precomputed, limit)
+    if grain == "month" and not filters:
+        precomputed = load_precomputed("yearMonth")
+        if not precomputed.empty:
+            return _select_latest_time_rows(precomputed, top_n)
 
     dataset = _open_dataset()
     all_cols = [str(name).strip() for name in dataset.schema.names]
     if grain == "year":
         time_cols = sorted(_year_columns(all_cols))
     else:
-        time_cols = _sort_month_columns_chrono(_month_columns(all_cols))
+        time_cols = _sort_month_columns_chrono(_month_columns(all_cols))[-max(1, int(top_n)):]
 
     if not time_cols:
         return pd.DataFrame(columns=["time", "value"])

@@ -112,6 +112,19 @@ describe("opening film", () => {
     expect(video.loop).toBe(true);
   });
 
+  it("reveals a buffered login frame without marking a stalled video as played", () => {
+    history.replaceState(null, "", "/login");
+    startOpeningFilm();
+    const video = document.querySelector("video")!;
+    video.dispatchEvent(new Event("loadeddata"));
+    expect(document.querySelector(".is-playing video")).toBe(video);
+    expect(sessionStorage.getItem("ojeur:intro:seen")).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>(".opening-sound")!.hidden).toBe(true);
+    vi.advanceTimersByTime(12000);
+    expect(video.isConnected).toBe(false);
+    expect(document.querySelector(".is-playing")).toBeNull();
+  });
+
   it("does not delay returning accounts behind an intro download", () => {
     localStorage.setItem("jato_auth_token", "saved-session");
     startOpeningFilm();
