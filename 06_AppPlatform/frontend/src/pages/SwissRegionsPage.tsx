@@ -101,8 +101,8 @@ function periodMonth(months: Dataset["months"], period: string, mode: Mode): Mon
   return result;
 }
 
-function registrationTotal(month: Month, vehicle: Vehicle, code: string | null): number | undefined {
-  const codes = code === null ? cantonCodes : [code];
+function registrationTotal(month: Month, vehicle: Vehicle, scope: string | string[] | null): number | undefined {
+  const codes = typeof scope === "string" ? [scope] : scope ?? cantonCodes;
   const counts = countsFor(month, vehicle);
   let total = 0;
   for (const canton of codes) {
@@ -113,6 +113,42 @@ function registrationTotal(month: Month, vehicle: Vehicle, code: string | null):
 }
 
 type BrandVolumes = Record<string, Dataset["months"]>;
+
+const productivityModes = { launch: "上市月均", window: "区间月均", total: "区间累计" };
+type ProductivityMode = keyof typeof productivityModes;
+
+function siteProductivity(months: Dataset["months"], vehicle: Vehicle, codes: string[], period: string,
+  mode: Mode, basis: ProductivityMode, area?: { units: number; stores: number; code?: string }) {
+  if (!area?.stores) return { value: "—" };
+  const { stores, code } = area;
+  const unitsAt = (key: string, local = false) =>
+    registrationTotal(months[key] ?? {}, vehicle, local && code ? code : codes);
+  const perSite = (units: number) => (units / stores).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const recent = [0, 1, 2, 3, 4, 5].map(n => unitsAt(shiftPeriod(period, -n), true));
+  function mean(from: number) {
+    const values = recent.slice(from, from + 3);
+    return values.every(value => value != null) ? values.reduce((a, b) => a + b, 0) / 3 : undefined;
+  }
+  function growth(label: string, current?: number, previous?: number) {
+    if (current == null || previous == null || current < previous * 1.5 || current - previous < Math.max(5, stores)) return;
+    const change = previous ? "突增 +" + Math.round(100 * (current / previous - 1)) + "%" : "起量";
+    return label + change + " · 单店 " + perSite(current) + "，此前三个月均 " + perSite(previous);
+  }
+  const spike = [growth("单月", recent[0], mean(1)), growth("近三月均", mean(0), mean(3))].filter(Boolean).join("；");
+  if (basis === "total") return { value: perSite(area.units), spike };
+  const keys = Object.keys(months).filter(key => /^\d{4}-(0[1-9]|1[0-2])$/.test(key) && key <= period).sort();
+  const start = basis === "window" ? startOf(period, mode) : keys.find(key => (unitsAt(key) ?? 0) > 0);
+  if (!start) return { value: "—", spike };
+  let units = 0, count = 0;
+  for (let key = start; key <= period; key = shiftPeriod(key, 1)) {
+    const value = unitsAt(key, true);
+    if (value == null) return { value: "—", note: "缺少 " + key, spike };
+    units += value;
+    count++;
+  }
+  const note = start + (basis === "launch" && unitsAt(shiftPeriod(start, -1)) == null ? " 可见起点" : " 起") + " · " + count + " 个月";
+  return { value: perSite(units / count), note, spike };
+}
 
 function sharedSites(makes: string[]) {
   return network.addresses.map(site => site.listings.map(row => row.make).filter(make => makes.includes(make)))
@@ -160,6 +196,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   const brands = useMemo(() => network.brands.filter(({ make, partial }) =>
     !partial && (filters.make?.length ? filters.make : available).includes(make)), [filters.make, available]);
   const [result, setResult] = useState<{ filters: Selections; byMake?: BrandVolumes; market?: Dataset["months"] }>();
+  const [basis, setBasis] = useState<ProductivityMode>("launch");
   const [expanded, setRadiusOpen] = useState<boolean>();
   const radiusOpen = expanded ?? (radius.auto && Boolean(planned?.length));
   const { excludeAI, setExcludeAI } = radius;
@@ -180,6 +217,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
     ? "仅核实部分销售地址，不计算全国匹配度、覆盖率或选址排名。" : "所选品牌暂无已核实的销售网络，不按零家计算。"}</p>;
   if (result?.filters !== filters) return <span role="status">正在比较品牌网点与上牌…</span>;
   if (!result.byMake) return <p role="alert">暂时无法比较品牌网点，地图仍可使用。</p>;
+  const { byMake } = result;
   const codes = cantonCodes.filter(code => !excludeAI || code !== "AI");
   const market = periodMonth(result.market ?? {}, period, mode);
   const volumesByMake = Object.fromEntries(Object.entries(result.byMake).map(([make, months]) =>
@@ -201,7 +239,9 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
       .sort((a, b) => b.gap - a.gap);
     const match = 100 - gaps.reduce((sum, c) => sum + Math.abs(c.gap), 0) / 2;
     const local = gaps.find(c => c.code === region);
-    return [{ name, make, match, reach, stores, total, residents20km, local, presence: covered.length, gaps: gaps.filter(c => c.gap >= 0.05).slice(0, 3) }];
+    const national = siteProductivity(byMake[make], vehicle, codes, period, mode, basis, { units: total, stores });
+    const productivity = region ? siteProductivity(byMake[make], vehicle, codes, period, mode, basis, local) : national;
+    return [{ name, make, match, reach, stores, total, residents20km, local, national, productivity, presence: covered.length, gaps: gaps.filter(c => c.gap >= 0.05).slice(0, 3) }];
   }).sort((a, b) => b.match - a.match);
   const first = rows[0], last = rows[rows.length - 1];
   const units = rows.reduce((sum, row) => sum + row.total, 0);
@@ -224,6 +264,14 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
           (make ? volumesByMake[make] : market) ?? {}, bev ? "bev" : vehicle, code)} />
     </Suspense>}
   </details>}
+  {rows.length > 0 && <div className="swiss-productivity">
+    <div role="group" aria-label="单店销能口径" className="swiss-switch">
+      {(Object.keys(productivityModes) as ProductivityMode[]).map(key =>
+        <button type="button" key={key} aria-pressed={basis === key} onClick={() => setBasis(key)}>{productivityModes[key]}</button>)}
+    </div>
+    <small>{basis === "launch" ? "从所选产品在瑞士首次观测到上牌起算至截止月，含零销量月，非官方上市日。" :
+      basis === "window" ? "按时间轴所选全部月份平均，含零销量月。" : "按时间轴所选区间累计。"}按当前网点数估算，非门店实销。</small>
+  </div>}
   {region !== undefined && rows.length > 0 && <section className="swiss-verdict" aria-label="竞品网络结论">
     <strong>{region ? names[region] : "全国"} · {period} {modeLabel(mode)}</strong>
     {rows.length === 1 && <span>{first.name} · {codes.length} 州分布匹配度 {first.match.toFixed(1)}%
@@ -232,14 +280,20 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
       优先复核 {names[priority.code]} · {priority.name} 的上牌占比高于网点占比 {priority.gap.toFixed(1)} 个百分点 ↗
     </button> : <span>{region && excludeAI && region === "AI" ? "本次对比已排除 AI 州" : "未见上牌占比明显高于网点占比的区域。"}</span>}
     <table>
-      <thead><tr><th>品牌</th><th>网点</th><th>上牌</th><th>辆 / 点</th></tr></thead>
+      <thead><tr><th>品牌</th><th>网点</th><th>区间上牌</th><th>{basis === "total" ? "辆 / 店" : "辆 / 店 / 月"}</th></tr></thead>
       <tbody>{rows.map(row => {
         const area = region ? row.local : { stores: row.stores, units: row.total };
-        return <tr key={row.make}><th>{row.name}</th><td>{format(area?.stores)}</td>
-          <td>{format(area?.units)}</td><td>{area?.stores ? format(Math.round(area.units / area.stores)) : "—"}</td></tr>;
+        return <tr key={row.make}><th>{row.name}{row.productivity.spike && <small className="swiss-spike">异动</small>}</th><td>{format(area?.stores)}</td>
+          <td>{format(area?.units)}</td><td>{row.productivity.value}
+            {row.productivity.note && <small>{row.productivity.note}</small>}</td></tr>;
       })}</tbody>
     </table>
-    <small>单点为上牌量 ÷ 销售网点，非门店实销。占比按品牌全国分布计算。</small>
+    {rows.map(row => row.productivity.spike && <span key={row.make} className="swiss-spike">
+      {row.name} · {period} · {row.productivity.spike}
+    </span>)}
+    <details><summary>单店突增判定</summary>
+      <small>截止月、近 3 个月月均分别与各自此前 3 个月均值比较。增长 ≥50%，每店多 ≥1 辆且合计多 ≥5 辆；零基数标起量，缺月不提示。</small>
+    </details>
   </section>}
   <details className="swiss-match">
     <summary>
@@ -251,11 +305,11 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
     </summary>
     <label><input type="checkbox" checked={excludeAI} onChange={e => setExcludeAI(e.target.checked)} /> 排除 AI 州复核（仅影响本对比）</label>
     {showOverlap && <SharedAddresses points={points} shared={shared} />}
-    {rows.map(({ name, make, stores, total, presence, match, reach, gaps, residents20km }) =>
+    {rows.map(({ name, make, stores, total, presence, match, reach, gaps, residents20km, national }) =>
       <div key={make}>
         <b>{name} · 匹配 {match.toFixed(1)}%</b>
         <span>{stores} 店 / {presence} 州 · 覆盖 {reach.toFixed(1)}% 上牌（共 {format(total)} 辆）</span>
-        <span>单点上牌 {format(Math.round(total / stores))} 辆{!excludeAI && ` · 20 km 人口覆盖 ${(100 * residents20km / network.population).toFixed(1)}%`}</span>
+        <span>全国单店{productivityModes[basis]} {national.value} 辆{national.note && " · " + national.note}{!excludeAI && ` · 20 km 人口覆盖 ${(100 * residents20km / network.population).toFixed(1)}%`}</span>
         {rows.length > 1 && <span>组内网点 {(100 * stores / points).toFixed(1)}% · 上牌 {(100 * total / units).toFixed(1)}%</span>}
         {showOverlap && <span>与组内其他品牌共址 {shared.filter(group => group.includes(make)).length} / {stores} 店</span>}
         {gaps.length > 0 && <small>优先复核 · 上牌占比高于网点占比</small>}
@@ -264,7 +318,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
         </button>)}
       </div>)}
     {omitted.length > 0 && <small>网点未核实、数据不足或无上牌，未排名：{omitted.join("、")}</small>}
-    <small>匹配度为各州品牌上牌占比与门店占比取小后相加。覆盖指有销售店州的上牌占比。单点为上牌量除以快照店数，非门店实销。组内仅含参与排名的品牌。点击州查看该品牌同期上牌。</small>
+    <small>匹配度为各州品牌上牌占比与门店占比取小后相加。覆盖指有销售店州的上牌占比。单店按当前网点快照估算，非门店实销。组内仅含参与排名的品牌。点击州查看该品牌同期上牌。</small>
     {!excludeAI && <small title={network.populationSource}>人口按瑞士联邦统计局 STATPOP 2025 常住人口校准，1 km 网格、20 km 直线范围去重估算，非车程覆盖。</small>}
     <small>{network.basis}</small>
     {brands.map(b => <a key={b.make} href={b.url} target="_blank" rel="noreferrer">{b.name} · {b.asOf ?? network.asOf} ↗</a>)}
