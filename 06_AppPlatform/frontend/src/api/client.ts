@@ -53,6 +53,7 @@ import type {
   JatoMonthlyUpdateRefreshSummary,
   JatoMonthlyUpdateFailureDigest,
   JatoMonthlyUpdateIngestDigest,
+  SwissRegionsPreview,
   JatoMonthlyUpdateIngestIssue,
   JatoMonthlyUpdateSmartMergeSummary,
   JatoMonthlyUpdateSmartMergeResumeRequest,
@@ -2498,6 +2499,7 @@ function mapJatoMonthlyUpdateIngestDigest(
 ): JatoMonthlyUpdateIngestDigest {
   const route = raw.route;
   const normalizedRoute = route === "single_country"
+    || route === "swiss_regions"
     || route === "partial_country"
     || route === "full_batch"
     ? route
@@ -4268,23 +4270,29 @@ export const api = {
       uploadedChunks: session.totalChunks,
       totalChunks: session.totalChunks,
       chunkSize: session.chunkSize,
-      detail: session.fileSha256
-        ? `${session.ingestDigest?.countries.join("、") || "工作簿"} · ${session.ingestDigest?.latestMonth || "-"} · SHA ${session.fileSha256.slice(0, 12)}...`
-        : "准备创建月更任务",
+      detail: session.ingestDigest?.route === "swiss_regions"
+        ? "已识别瑞士分州表，正在核对月份及上牌量"
+        : session.fileSha256
+          ? `${session.ingestDigest?.countries.join("、") || "工作簿"} · ${session.ingestDigest?.latestMonth || "-"} · SHA ${session.fileSha256.slice(0, 12)}...`
+          : "准备创建月更任务",
       ingestDigest: session.ingestDigest,
       failureDigest: session.failureDigest,
     });
 
     const uploadId = session.uploadId;
-    const requestJobFromUpload = () => request<{ item: Record<string, unknown> }>(
+    const requestJobFromUpload = () => request<{
+      item: Record<string, unknown> & { swissPreview?: SwissRegionsPreview };
+    }>(
       "/msrp/monthly-update-jobs/from-upload",
       {
         method: "POST",
         body: JSON.stringify({ uploadId }),
       }
-    ).then((res) => mapJatoMonthlyUpdateJob(res.item));
+    ).then(({ item }) => item.swissPreview
+      ? { swissPreview: item.swissPreview }
+      : mapJatoMonthlyUpdateJob(item));
 
-    let item: JatoMonthlyUpdateJob;
+    let item: JatoMonthlyUpdateJob | { swissPreview: SwissRegionsPreview };
     try {
       // Always replay through the idempotent creation endpoint. Even consumed
       // sessions must re-check the active dataset version before an old job is
@@ -4349,6 +4357,7 @@ export const api = {
         }
     }
     clearStoredMonthlyUpdateUploadId(resumeKey);
+    if ("swissPreview" in item) return item;
 
     emitProgress({
       stage: "queued",
@@ -5542,7 +5551,8 @@ export const api = {
   previewVehicleOrderBackfill: (file: File, country: string, orderDate: string, sheet: string) => {
     const form = new FormData();
     form.append("file", file);
-    const params = new URLSearchParams({ backfill_country: country, backfill_date: orderDate });
+    const params = new URLSearchParams({ backfill_country: country });
+    if (orderDate) params.set("backfill_date", orderDate);
     if (sheet) params.set("backfill_sheet", sheet);
     return request<VehicleBackfillPreview>(
       `/order-genius/vehicle-allocation/import/preview?${params}`, { method: "POST", body: form },

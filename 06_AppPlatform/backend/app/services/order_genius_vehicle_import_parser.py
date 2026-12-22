@@ -39,6 +39,8 @@ HEADER_MAP = {
     "interior colour": "interior_color_name",
     "interior color": "interior_color_name",
     "order date": "order_date",
+    "order time": "order_month_hint",
+    "order month": "order_month_hint",
     "production date": "production_date",
     "etd": "etd",
     "eta": "eta",
@@ -59,13 +61,14 @@ HEADER_MAP = {
 VIN_HEADER_LABELS = {"vin", "vin code", "vin no", "vin number", "车架号", "车辆识别码"}
 
 
-def parse_vehicle_allocation_xlsx(file_path: Path, *, vin_fill: bool = False) -> list[dict[str, Any]]:
+def parse_vehicle_allocation_xlsx(file_path: Path, *, vin_fill: bool = False,
+                                  unmatched_overview: list[str] | None = None) -> list[dict[str, Any]]:
     wb = openpyxl.load_workbook(file_path, data_only=True)
     try:
         ws = wb[wb.sheetnames[0]]
         header_row = _find_header_row(ws, vin_fill=vin_fill)
         if vin_fill and header_row is None and len(wb.worksheets) > 1 and (overview_header := _overview_header(ws)):
-            return _logistics_rows(wb, overview_header)
+            return _logistics_rows(wb, overview_header, unmatched_overview)
         if header_row is None:
             raise ValueError("Use BOM / Material Code / 物料号 + VIN headers / 请提供完整物料号与 VIN 表头，不使用物料号组" if vin_fill else "Missing PI vehicle allocation headers")
         return list(_sheet_rows(ws, header_row))
@@ -96,8 +99,9 @@ def _ship_key(value: object) -> str:
     return "".join(str(value or "").casefold().split())
 
 
-def _logistics_rows(wb, header_row: int) -> list[dict[str, Any]]:
+def _logistics_rows(wb, header_row: int, unmatched_overview: list[str] | None) -> list[dict[str, Any]]:
     voyages = [r for r in _sheet_rows(wb.worksheets[0], header_row) if r["ship_name"] and not r.get("sourceHidden")]
+    matched = set()
     result: list[dict[str, Any]] = []
     for sheet in wb.worksheets[1:]:
         if sheet.sheet_state != "visible" or not (header := _find_header_row(sheet, vin_fill=True)):
@@ -110,10 +114,31 @@ def _logistics_rows(wb, header_row: int) -> list[dict[str, Any]]:
                 continue
             row.update(sourceSheet=sheet.title, sheetRow=row["sourceRow"], sourceRow=len(result) + 1)
             _check_voyage(row, matches)
+            if len(matches) == 1 and row.get("ship_name") and row.get("vin") and not row.get("sourceHidden"):
+                matched.add(matches[0]["sourceRow"])
+                if matches[0].get("order_month_hint"):
+                    row["overview_order_month"] = matches[0]["order_month_hint"]
             result.append(row)
+    if unmatched_overview is not None:
+        unmatched_overview.extend(str(v["ship_name"]) for v in voyages if v["sourceRow"] not in matched)
     if not result:
         raise ValueError("No visible detail sheets with BOM / Material Code and VIN data")
     return result
+
+
+def describe_voyages(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Show the source months side by side, never turn a month or sailing date into an order date."""
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if row.get("sourceSheet"):
+            grouped.setdefault(row["sourceSheet"], []).append(row)
+    return [{
+        "sheet": sheet,
+        "rows": len(batch),
+        "detailMonths": sorted({str(r["order_month_hint"]) for r in batch if r.get("order_month_hint")}),
+        "overviewMonths": sorted({str(r["overview_order_month"]) for r in batch if r.get("overview_order_month")}),
+        "scheduleIssues": sum(bool(r.get("logisticsWarning")) for r in batch),
+    } for sheet, batch in grouped.items()]
 
 
 def _check_voyage(row: dict[str, Any], matches: list[dict[str, Any]]) -> None:

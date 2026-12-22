@@ -45,6 +45,28 @@ describe("JATO monthly update upload job creation", () => {
     vi.unstubAllGlobals();
   });
 
+  it("returns the Swiss preview from the assembled file, without a second file POST or a national queued state", async () => {
+    const preview = { id: "preview", filename: "patch.xlsx", added: ["2026-11"], replaced: [] };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/msrp/monthly-update-uploads/initiate")) {
+        return Response.json({ item: { ...uploadSession("ready"), ingestDigest: { route: "swiss_regions" } } });
+      }
+      if (url.endsWith("/msrp/monthly-update-jobs/from-upload")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ uploadId: "upload-123" });
+        return Response.json({ item: { swissPreview: preview } });
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("crypto", { subtle: { digest: vi.fn(async () => new Uint8Array(32).buffer) } });
+    const progress = vi.fn();
+    const result = await api.createJatoMonthlyUpdateJob(new File(["rows"], "patch.xlsx"), progress);
+    expect(result).toEqual({ swissPreview: preview });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(progress).not.toHaveBeenCalledWith(expect.objectContaining({ stage: "queued" }));
+  });
+
   it("does not repeat the create-job POST after a generic server error", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -106,7 +128,7 @@ describe("JATO monthly update upload job creation", () => {
       new File([new Uint8Array([1, 2, 3, 4])], "patch.xlsx")
     );
 
-    expect(response.item.jobId).toBe("jato-update-existing");
+    expect(response).toMatchObject({ item: { jobId: "jato-update-existing" } });
     expect(fetchMock.mock.calls.filter(([input, init]) => (
       String(input).endsWith("/msrp/monthly-update-jobs/from-upload")
       && init?.method === "POST"
@@ -174,7 +196,7 @@ describe("JATO monthly update upload job creation", () => {
       (progress) => progressStages.push(progress.stage),
     );
 
-    expect(response.item.jobId).toBe("jato-update-recovered");
+    expect(response).toMatchObject({ item: { jobId: "jato-update-recovered" } });
     expect(progressStages).toContain("retrying");
     expect(fetchMock.mock.calls.filter(([_input, init]) => init?.method === "PUT")).toHaveLength(0);
     expect(fetchMock.mock.calls.filter(([input, init]) => (

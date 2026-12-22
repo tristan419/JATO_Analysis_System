@@ -1150,25 +1150,41 @@ def test_backfill_one_voyage_respects_hidden_rows_and_existing_demand(vehicle_db
     user = SimpleNamespace(name="tester", role="admin")
     book = openpyxl.Workbook()
     book.active.title = "Overview"
-    book.active.append(["Ship name", "ETD", "ETA"])
+    book.active.append(["Ship name", "ETD", "ETA", "Order Month"])
+    book.active.append(["Plan only", "2026-11-03", "2026-12-02", "Nov"])
+    book.active.append(["Hidden plan", "2026-11-04", "2026-12-03", "Nov"])
+    book.active.row_dimensions[3].hidden = True
     for ship in ("Delta", "Wave"):
-        book.active.append([ship, "2026-11-02", "2026-11-26"])
+        book.active.append([ship, "2026-11-02", "2026-11-26", "Oct"])
         sheet = book.create_sheet("Nov-" + ship)
-        sheet.append(["BOM", "VIN", "Logistics No", "ETD", "ETA"])
+        sheet.append(["BOM", "VIN", "Logistics No", "ETD", "ETA", "Order Time"])
         for row in _backfill_rows(2):
-            sheet.append([code, row["vin"], "L-" + ship, "2026-11-02", "2026-11-26"])
+            sheet.append([code, row["vin"], "L-" + ship, "2026-11-02", "2026-11-26" if ship == "Wave" else "2026-01-01",
+                          "2026-Oct" if ship == "Wave" else "2026-Sep"])
         sheet.row_dimensions[3].hidden = True
 
-    def preview(sheet=None):
+    def preview(sheet=None, placed=None):
         stream = BytesIO()
         book.save(stream)
         stream.seek(0)
         return vehicle_route.preview_import(UploadFile(stream), pi_code=None, pi_codes=None, include_hidden=False,
-            allow_replacing=False, remove_vins=False, backfill_country="CH", backfill_date=date(2026, 10, 15),
+            allow_replacing=False, remove_vins=False, backfill_country="CH", backfill_date=placed,
             backfill_sheet=sheet, session=vehicle_db, user=user)
 
-    assert preview() == {"sheets": ["Nov-Delta", "Nov-Wave"]}
-    result = preview("Nov-Wave")
+    summary = preview()
+    assert summary == {
+        "sheets": ["Nov-Delta", "Nov-Wave"],
+        "voyages": [
+            {"sheet": "Nov-Delta", "rows": 1, "detailMonths": ["2026-Sep"], "overviewMonths": ["Oct"], "scheduleIssues": 1},
+            {"sheet": "Nov-Wave", "rows": 1, "detailMonths": ["2026-Oct"], "overviewMonths": ["Oct"], "scheduleIssues": 0},
+        ],
+        "unmatchedOverview": ["Plan only"],
+    }
+    assert preview("Nov-Wave") == preview(placed=date(2026, 10, 15)) == summary
+    assert not list(tmp_path.iterdir()) and vehicle_db.query(models.PiOrderHeader).count() == 0
+    with pytest.raises(HTTPException, match="visible shipment"):
+        preview("Unknown", date(2026, 10, 15))
+    result = preview("Nov-Wave", date(2026, 10, 15))
     assert result["lines"][0]["addQuantity"] == 0 and result["lines"][0]["newUnits"] == 1
     vehicle_route.apply_import(result["importId"], vehicle_db, user)
     car = vehicle_db.query(models.PiVehicleUnit).one()

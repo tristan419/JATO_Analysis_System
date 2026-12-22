@@ -43,6 +43,12 @@ def test_profile_options_match_monthly_fact_without_expansion(tmp_path, monkeypa
     monkeypatch.setattr(service.repo, "current_dataset_token", lambda: "profile-test")
     monthly = service.build_fact_sales_monthly(country=country)
     compact = service.build_fact_sales_monthly(country=country, profile_only=True)
+    for frame in (monthly, compact):
+        expected = {"Zero": ("4WD", "Business"), "Only zero": ("2WD", "Private")} if country != "AT" else {}
+        if country is None:
+            expected["Other country"] = ("OTHER", "Other")
+        assert {row.model: (row.drive_type, row.registration_type) for row in frame.itertuples()} == expected
+    assert monthly["sales"].sum() == {"CH": 11, None: 17, "AT": 0}[country]
     assert "sales" not in compact and "period" not in compact
     assert len(compact) == {"CH": 2, None: 3, "AT": 0}[country]
     result = service.list_profile_filter_options(country=country)
@@ -189,6 +195,35 @@ def test_transfer_trends_keep_monthly_scope_and_missing_models(monkeypatch, mode
     for row in result["model_timeseries"]:
         assert [v["share"] for v in row["shares"]] == [v * 100 for v in momentum[row["model"]]]
     assert [row["share"] for row in result["powertrain_timeseries"]] == [1, 0, 1, 1]
+
+
+def test_transfer_comparison_keeps_intermediate_channels_only_in_trends(monkeypatch):
+    service = advanced_analysis_service
+    fact = pd.DataFrame(
+        [
+            ("A", "2025-01", "Business", "2WD", "BEV", "EU", 10),
+            ("A", "2025-08", "Private", "4WD", "PHEV", "Asia", 40),
+            ("B", "2025-08", "Private", "4WD", "PHEV", "Asia", 60),
+            ("A", "2026-01", "Business", "2WD", "BEV", "EU", 20),
+        ],
+        columns=["model", "period", "registration_type", "drive_type", "powertrain", "origin", "sales"],
+    )
+    monkeypatch.setattr(service, "build_fact_sales_monthly", lambda **_: fact)
+    monkeypatch.setattr(service.repo, "current_dataset_token", lambda: "comparison")
+    scope = dict(country="瑞士", base_period="2025-01", target_period="2026-01", sales_mode="month")
+    transfer = service.compute_transfer_mart(**scope)
+    assert transfer["channel_drive_heatmap"] == [{"channel": "Business", "drive": "2WD", "net_shift": 10}]
+    assert transfer["powertrain_origin_breakdown"] == [
+        {"powertrain": "BEV", "origin": "EU", "sales": 20, "shift": 10},
+    ]
+    assert transfer["channel_timeseries"][1] == {"period": "2025-08", "channel": "Private", "volume": 100}
+    assert transfer["model_timeseries"][0]["shares"][1] == {"period": "2025-08", "share": 40}
+
+    rivals = service.compute_competitor_set(target_model="A", **scope)
+    assert rivals["scope_model_count"] == 1
+    assert [(row["period"], row["volume"]) for row in rivals["model_channel_timeseries"]] == [
+        ("2025-01", 10), ("2025-08", 40), ("2026-01", 20),
+    ]
 
 
 def test_list_available_countries_uses_active_dataset_options(monkeypatch: pytest.MonkeyPatch) -> None:

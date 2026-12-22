@@ -146,13 +146,10 @@ REGISTRATION_NORMALIZE_RULES: dict[str, list[str]] = {
 }
 
 
-def _build_normalize_map(rules: dict[str, list[str]]) -> dict[str, str]:
-    """Flatten {label: [patterns]} into {pattern: label} for fast pandas .map()."""
-    out: dict[str, str] = {}
-    for label, patterns in rules.items():
-        for p in patterns:
-            out[p] = label
-    return out
+def _normalize_dimension(series: pd.Series, rules: dict[str, list[str]], default: str) -> pd.Series:
+    """Normalize distinct raw labels, not every repeated model-month string."""
+    labels = {pattern: label for label, patterns in rules.items() for pattern in patterns}
+    return series.map({value: labels.get(str(value).strip().lower(), default) for value in series.unique()})
 
 
 def _normalize_cache_scope(cache_scope: str | None) -> str:
@@ -602,7 +599,8 @@ def build_fact_sales_monthly(
                 )
                 # Match UNPIVOT: zero sales count, but a row with no observed months does not.
                 sql = raw_sql + f"SELECT DISTINCT {dimensions} FROM raw WHERE COALESCE({unpivot_cols}) IS NOT NULL"
-            df = con.execute(sql).df()
+            # Arrow's pandas conversion reuses repeated strings across the unpivoted months.
+            df = con.execute(sql).fetch_arrow_table().to_pandas(split_blocks=True)
             con.close()
         except Exception as _e:
             con.close()
@@ -612,17 +610,16 @@ def build_fact_sales_monthly(
                 country, fuel_types, segments,
             )
 
-        # Normalize using vectorized map (much faster than .apply())
         if not profile_only:
             df["sales"] = pd.to_numeric(df["sales"], errors="coerce").fillna(0.0)
         if "drive_type" in df.columns:
-            drive_map = _build_normalize_map(DRIVE_NORMALIZE_RULES)
-            df["drive_type"] = df["drive_type"].str.strip().str.lower().map(drive_map).fillna("OTHER")
+            df["drive_type"] = _normalize_dimension(df["drive_type"], DRIVE_NORMALIZE_RULES, "OTHER")
         else:
             df["drive_type"] = "OTHER"
         if "registration_type" in df.columns:
-            reg_map = _build_normalize_map(REGISTRATION_NORMALIZE_RULES)
-            df["registration_type"] = df["registration_type"].str.strip().str.lower().map(reg_map).fillna("Other")
+            df["registration_type"] = _normalize_dimension(
+                df["registration_type"], REGISTRATION_NORMALIZE_RULES, "Other",
+            )
         else:
             df["registration_type"] = "Other"
         for field in PRODUCT_SPEC_CANDIDATES:
@@ -1517,10 +1514,13 @@ def compute_transfer_mart(
         tgt = target_period or periods[-1]
         base = base_period or _shift_period(tgt, -12, periods) or periods[0]
         fact = _aggregate_fact_for_sales_mode(source_fact, periods, tgt, base, sales_mode)
+        # Scope totals and mix breakdowns need only two periods. Keep the full fact
+        # for dimension availability and monthly trends, even on a custom comparison.
+        comparison = fact[fact["period"].isin([base, tgt])] if fact is source_fact else fact
 
         # ── Scope summary ──
-        total_tgt = float(fact[fact["period"] == tgt]["sales"].sum())
-        total_base = float(fact[fact["period"] == base]["sales"].sum())
+        total_tgt = float(comparison.loc[comparison["period"] == tgt, "sales"].sum())
+        total_base = float(comparison.loc[comparison["period"] == base, "sales"].sum())
         dM = total_tgt - total_base
         threshold = abs(total_base) * 0.02 if total_base > 0 else 1.0
         market_state = "growth" if dM > threshold else ("decline" if dM < -threshold else "stable")
@@ -1575,8 +1575,8 @@ def compute_transfer_mart(
 
         # Channel/drive/powertrain mix contributions per model
         if chan_available:
-            chan_data = fact.groupby(["model", "registration_type", "period"], as_index=False)["sales"].sum()
-            chan_total = fact.groupby(["registration_type", "period"], as_index=False)["sales"].sum().rename(columns={"sales": "C"})
+            chan_data = comparison.groupby(["model", "registration_type", "period"], as_index=False)["sales"].sum()
+            chan_total = comparison.groupby(["registration_type", "period"], as_index=False)["sales"].sum().rename(columns={"sales": "C"})
             chan_data = chan_data.merge(chan_total, on=["registration_type", "period"], how="left")
             chan_data["chan_share"] = np.where(chan_data["C"] > 0, chan_data["sales"] / chan_data["C"], 0.0)
 
@@ -1600,8 +1600,8 @@ def compute_transfer_mart(
             merged["channel_mix"] = 0.0
 
         if drive_available:
-            drive_data = fact.groupby(["model", "drive_type", "period"], as_index=False)["sales"].sum()
-            drive_total = fact.groupby(["drive_type", "period"], as_index=False)["sales"].sum().rename(columns={"sales": "D"})
+            drive_data = comparison.groupby(["model", "drive_type", "period"], as_index=False)["sales"].sum()
+            drive_total = comparison.groupby(["drive_type", "period"], as_index=False)["sales"].sum().rename(columns={"sales": "D"})
             drive_data = drive_data.merge(drive_total, on=["drive_type", "period"], how="left")
             drive_data["drive_share"] = np.where(drive_data["D"] > 0, drive_data["sales"] / drive_data["D"], 0.0)
             drive_base = drive_data[drive_data["period"] == base]
@@ -1624,8 +1624,8 @@ def compute_transfer_mart(
             merged["drive_mix"] = 0.0
 
         if pwr_available:
-            pwr_data = fact.groupby(["model", "powertrain", "period"], as_index=False)["sales"].sum()
-            pwr_total = fact.groupby(["powertrain", "period"], as_index=False)["sales"].sum().rename(columns={"sales": "P"})
+            pwr_data = comparison.groupby(["model", "powertrain", "period"], as_index=False)["sales"].sum()
+            pwr_total = comparison.groupby(["powertrain", "period"], as_index=False)["sales"].sum().rename(columns={"sales": "P"})
             pwr_data = pwr_data.merge(pwr_total, on=["powertrain", "period"], how="left")
             pwr_data["pwr_share"] = np.where(pwr_data["P"] > 0, pwr_data["sales"] / pwr_data["P"], 0.0)
             pwr_base = pwr_data[pwr_data["period"] == base]
@@ -1701,7 +1701,7 @@ def compute_transfer_mart(
         # ── Channel × Drive heatmap ──
         heatmap: list[dict[str, Any]] = []
         if chan_available and drive_available:
-            cd_data = fact.groupby(["registration_type", "drive_type", "period"], as_index=False)["sales"].sum()
+            cd_data = comparison.groupby(["registration_type", "drive_type", "period"], as_index=False)["sales"].sum()
             cd_base = cd_data[cd_data["period"] == base]
             cd_tgt = cd_data[cd_data["period"] == tgt]
             cd_merged = cd_tgt.merge(cd_base, on=["registration_type", "drive_type"], how="outer", suffixes=("", "_0"))
@@ -1719,7 +1719,7 @@ def compute_transfer_mart(
         # ── Powertrain × Origin breakdown ──
         pwr_origin: list[dict[str, Any]] = []
         if "powertrain" in fact.columns and "origin" in fact.columns:
-            po_data = fact.groupby(["powertrain", "origin", "period"], as_index=False)["sales"].sum()
+            po_data = comparison.groupby(["powertrain", "origin", "period"], as_index=False)["sales"].sum()
             po_base = po_data[po_data["period"] == base]
             po_tgt = po_data[po_data["period"] == tgt]
             po_merged = po_tgt.merge(po_base, on=["powertrain", "origin"], how="outer", suffixes=("", "_0"))
@@ -2043,6 +2043,8 @@ def compute_competitor_set(
             base = _shift_period(tgt, -12, periods) or periods[0]
 
         fact = _aggregate_fact_for_sales_mode(source_fact, periods, tgt, base, sales_mode)
+        if fact is source_fact:
+            fact = source_fact[source_fact["period"].isin([base, tgt])]
         metrics = _model_metrics_from_fact(fact, base, tgt)
         if len(metrics) == 0:
             return {"error": "No model metrics for selected scope"}

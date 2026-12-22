@@ -2790,9 +2790,17 @@ export type JatoMonthlyUpdateUploadStatus =
   | "expired";
 
 export type JatoMonthlyUpdateUploadRoute =
+  | "swiss_regions"
   | "single_country"
   | "partial_country"
   | "full_batch";
+
+export interface SwissRegionsPreview {
+  id: string;
+  filename: string;
+  added: string[];
+  replaced: string[];
+}
 
 export interface JatoMonthlyUpdateIngestIssue {
   code: string;

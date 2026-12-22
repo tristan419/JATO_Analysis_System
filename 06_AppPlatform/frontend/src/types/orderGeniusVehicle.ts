@@ -479,6 +479,14 @@ export type VehicleBackfillConfirmation = "confirmHistorical" | "confirmHistoric
 
 export interface VehicleBackfillPreview {
   sheets: string[];
+  voyages?: {
+    sheet: string;
+    rows: number;
+    detailMonths: string[];
+    overviewMonths: string[];
+    scheduleIssues: number;
+  }[];
+  unmatchedOverview?: string[];
   sheet?: string | null;
   importId?: string | null;
   piCodes?: string[];

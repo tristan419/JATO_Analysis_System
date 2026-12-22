@@ -113,6 +113,26 @@ def test_filter_details_follow_month_replacement_and_never_mix_with_unfiltered_t
     assert swiss.read_swiss_regions({"origin": ["EU"]})["unavailable"] == ["2026-10", "2026-11"]
 
 
+def test_deck_scope_crosses_volume_types_and_market_excludes_product_filters(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path)
+    period = "2026-11"
+    columns = [*COLUMNS[:4], "Make", "Model", "车型类别", "动总规整"]
+    rows = [[CARS, 10, "A", "X", "Car", "BEV"], [LCV, 6, "A", "X", " Pickup ", "BEV"],
+            [CARS, 20, "B", "Y", "SUV", "BEV"], [CARS, 9, "A", "X", "Van", "BEV"],
+            [CARS, 12, "B", "Y", "MPV", "ICE"]]
+    months = swiss._aggregate(iter([columns, *[["Switzerland", "Zuerich", *r] for r in rows]]),
+                              tmp_path / "batch.parquet")
+    monkeypatch.setattr(swiss, "_published", lambda: {"months": months, "sources": {"batch": [period]}})
+    assert months[period]["deck"] == {"ZH": 48}
+    focus = {"make": ["A"], "model": ["X"]}
+    assert swiss.read_swiss_regions(focus, by_make=True)["market"] == months
+    result = swiss.read_swiss_regions({**focus, "powertrain": ["BEV"]}, by_make=True)
+    assert result["market"][period]["deck"] == {"ZH": 36}
+    assert result["byMake"]["A"][period]["deck"] == {"ZH": 16}
+    assert result["byMake"]["A"][period]["bev"] == {"ZH": 19}
+    assert swiss.read_swiss_regions(focus)["months"][period]["deck"] == {"ZH": 16}
+
+
 def test_model_shares_keep_all_competitors_and_split_powertrains_without_double_counting(tmp_path, monkeypatch):
     monkeypatch.setattr(swiss, "ROOT", tmp_path)
     period = "2026-11"

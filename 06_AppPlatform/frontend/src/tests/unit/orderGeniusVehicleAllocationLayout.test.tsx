@@ -619,6 +619,41 @@ async function uploadVinFile() {
 }
 
 describe("PI-scoped BOM + VIN import", () => {
+  it("reviews the workbook before a date is known and clears the order date on voyage changes", async () => {
+    testRole.value = "editor";
+    const summary = {
+      sheets: ["Delta", "Wave"], unmatchedOverview: ["Plan only"],
+      voyages: [
+        { sheet: "Delta", rows: 100, detailMonths: ["2026-Sep"], overviewMonths: ["Oct"], scheduleIssues: 0 },
+        { sheet: "Wave", rows: 50, detailMonths: ["2026-Nov"], overviewMonths: ["Nov"], scheduleIssues: 50 },
+      ],
+    };
+    const review = vi.spyOn(api, "previewVehicleOrderBackfill").mockResolvedValueOnce(summary)
+      .mockResolvedValueOnce({ ...summary, importId: "restore-voyage", sheet: "Delta", lines: [] });
+    render(<OrderGeniusVehicleAllocationPage />);
+    fireEvent.click(await screen.findByRole("button", { name: /Restore from XLSX/ }));
+    fireEvent.click(screen.getByText(/Missing order or PI/));
+    fireEvent.change(screen.getByLabelText(/Order market/), { target: { value: "CH" } });
+    const file = new File(["mock"], "voyages.xlsx");
+    fireEvent.change(screen.getByLabelText("Restore orders XLSX"), { target: { files: [file] } });
+    fireEvent.click(screen.getByText(/Review workbook/));
+    expect(await screen.findByText(/detail 2026-Sep · Overview Oct/)).toBeTruthy();
+    expect(review).toHaveBeenCalledWith(file, "CH", "", "");
+    expect(screen.getByText(/ETD\/ETA excluded on 50 rows/)).toBeTruthy();
+    expect(screen.getByText(/excluded\): Plan only/)).toBeTruthy();
+    const date = screen.getByLabelText<HTMLInputElement>(/Actual order date/);
+    expect(date.disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText(/Delta · 100 rows/));
+    fireEvent.change(date, { target: { value: "2026-10-15" } });
+    fireEvent.click(screen.getByText(/Preview order changes/));
+    expect(await screen.findByText(/Confirm order changes/)).toBeTruthy();
+    expect(review).toHaveBeenLastCalledWith(file, "CH", "2026-10-15", "Delta");
+    fireEvent.click(screen.getByLabelText(/Wave · 50 rows/));
+    expect(date.value).toBe("");
+    expect(screen.queryByText(/Confirm order changes/)).toBeNull();
+    expect(screen.getByText(/Preview order changes/).hasAttribute("disabled")).toBe(true);
+  });
+
   it.each([false, true])("restores a missing order and resets confirmations on date change (historical: %s)", async historical => {
     testRole.value = "editor";
     const review = vi.spyOn(api, "previewVehicleOrderBackfill").mockResolvedValue({
