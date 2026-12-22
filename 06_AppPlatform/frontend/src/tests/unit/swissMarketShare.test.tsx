@@ -16,6 +16,14 @@ const model = {
   }],
 };
 
+it("requests a single cross-year interval without changing the selected canton", async () => {
+  request.mockResolvedValueOnce({ market: 100, shares: [model] });
+  render(<SwissMarketShare period="2026-11" start="2025-12" canton="ZH" filters={filters} bev={false} />);
+  expect(await screen.findByText(/2025-12 — 2026-11/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toContain("share_period=2026-11&share_start=2025-12&share_canton=ZH");
+});
+
 it("shows all three market levels, clearing old results on geography, month or BEV changes", async () => {
   request.mockResolvedValueOnce({ market: 100, shares: [model] }).mockResolvedValueOnce({ shares: null });
   const { rerender } = render(<SwissMarketShare period="2026-11" canton="ZH" filters={filters} bev={false} />);

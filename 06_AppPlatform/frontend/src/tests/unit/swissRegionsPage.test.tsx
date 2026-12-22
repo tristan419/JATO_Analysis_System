@@ -39,11 +39,11 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
     { name: "Garage B", address: "1201 Genève", lat: 46.21, lon: 6.14, plannedMonth: "2027-02", approximate: true },
   ] });
   render(<SwissRegionsPage />);
-  await screen.findByText("201 个点");
+  await screen.findByText("443 个点");
   fireEvent.click(screen.getByText("O&J 规划 · 2"));
   expect(screen.getByText("2 个点")).toBeTruthy();
   expect(screen.queryByLabelText("仅多品牌共址")).toBeNull();
-  expect(screen.getByText(/GE · 计划 2027-02 · 近似位置/)).toBeTruthy();
+  expect(screen.getByText(/GE · O&J · 计划 2027-02 · 近似位置/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("搜索规划门店"), { target: { value: "8001" } });
   expect(screen.getByText("1 个点")).toBeTruthy();
   const reach = populationReach(population, [{ lat: 47.37, lon: 8.54 }], 20);
@@ -53,17 +53,17 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
   fireEvent.click(screen.getByText("重置视图"));
   fireEvent.click(screen.getByText("竞品网络"));
-  expect(screen.getByText("201 个点")).toBeTruthy();
+  expect(screen.getByText("443 个点")).toBeTruthy();
   expect(screen.queryByText("Garage A")).toBeNull();
 });
 
 it("opens the verified national network, deduplicates addresses and links canton and brand filters", async () => {
   request.mockResolvedValue({ months: { "2026-11": { cars: { ZH: 15 } } } });
   render(<SwissRegionsPage />);
-  await screen.findByText("201 个点");
+  await screen.findByText("443 个点");
   expect(screen.getByText("聚合").getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByLabelText("仅多品牌共址"));
-  expect(screen.getByText("63 个点")).toBeTruthy();
+  expect(screen.getByText("81 个点")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("仅多品牌共址"));
   fireEvent.click(screen.getByText("Tesla"));
   expect(screen.getByText("13 个点")).toBeTruthy();
@@ -76,7 +76,7 @@ it("opens the verified national network, deduplicates addresses and links canton
     expect(screen.getByText("2 个点")).toBeTruthy();
   }
   fireEvent.click(screen.getByText("重置视图"));
-  expect(screen.getByText("201 个点")).toBeTruthy();
+  expect(screen.getByText("443 个点")).toBeTruthy();
   fireEvent.click(screen.getByText("网格"));
   const labels = screen.getByLabelText<HTMLInputElement>("显示数字");
   expect(labels.checked).toBe(false);
@@ -90,10 +90,10 @@ it("opens the verified national network, deduplicates addresses and links canton
 
 it("distinguishes verified sales addresses from brand listings and preserves each brand's pin", () => {
   const sites = salesSites([], "", "", false);
-  expect(sites).toHaveLength(201);
-  expect(sites.reduce((n, site) => n + site.points, 0)).toBe(288);
-  expect(sites.filter(site => site.shared)).toHaveLength(63);
-  expect(salesSites(["SKODA"], "", "", true)).toHaveLength(45);
+  expect(sites).toHaveLength(443);
+  expect(sites.reduce((n, site) => n + site.points, 0)).toBe(548);
+  expect(sites.filter(site => site.shared)).toHaveLength(81);
+  expect(salesSites(["SKODA"], "", "", true)).toHaveLength(48);
   expect(salesSites(["SKODA", "VOLKSWAGEN"], "", "", true)).toHaveLength(34);
   expect(salesSites(["AUDI"], "ZG", "Alte Steinhauserstrasse 1", false)).toMatchObject([
     { name: "Audi Center AMAG Zug", lat: 47.1861859, multiplePins: true, points: 1 },
@@ -326,6 +326,64 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
 
 const zeros = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
 
+it("uses a shared rolling window across years, moves its endpoint and never makes up a missing month", async () => {
+  const months = Object.fromEntries(Array.from({ length: 13 }, (_, index) => {
+    const date = new Date(Date.UTC(2025, 10 + index, 1));
+    return [date.toISOString().slice(0, 7), { cars: { ...zeros, ZH: index + 1, FL: 30 }, bev: { ...zeros, ZH: 1 } }];
+  }));
+  request.mockResolvedValueOnce({ months, options: { make: ["BYD"] } })
+    .mockResolvedValueOnce({ market: months, byMake: { BYD: months } });
+  render(<SwissRegionsPage />);
+  const slider = await screen.findByLabelText("上牌截止月");
+  expect(screen.getByText("Rolling 12").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText("2025-12 — 2026-11")).toBeTruthy();
+  expect(screen.getByLabelText("Zürich · 90")).toBeTruthy();
+  const verdict = await screen.findByLabelText("竞品网络结论");
+  expect(verdict.querySelector("tbody tr td:nth-child(3)")?.textContent).toBe("90");
+  fireEvent.change(slider, { target: { value: "11" } });
+  expect(screen.getByLabelText("Zürich · 78")).toBeTruthy();
+  fireEvent.change(slider, { target: { value: "10" } });
+  expect(screen.getByText(/缺少 2025-10/)).toBeTruthy();
+  expect(screen.getByLabelText("Zürich · —")).toBeTruthy();
+  fireEvent.click(screen.getByText("最新月"));
+  fireEvent.click(screen.getByText("年内累计"));
+  expect(screen.getByLabelText("Zürich · 88")).toBeTruthy();
+  fireEvent.click(screen.getByText("当月"));
+  expect(screen.getByLabelText("Zürich · 13")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("overlays plans without inflating rival counts, hides the top banner and keeps layers reversible", async () => {
+  request.mockResolvedValue({ months: { "2026-11": { cars: { ...zeros, ZH: 15 } } },
+    plannedDealers: [{ name: "Plan ZH", address: "Zürich", lat: 47.37, lon: 8.54, plannedMonth: "2027-01" }] });
+  render(<SwissRegionsPage />);
+  const plan = await screen.findByRole("checkbox", { name: /O&J 规划网点/ });
+  fireEvent.click(screen.getByText("BYD"));
+  fireEvent.click(plan);
+  expect(screen.queryByLabelText("地图视图")).toBeNull();
+  expect(screen.getByText("36 个点")).toBeTruthy();
+  expect(screen.getByText("Plan ZH")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("叠加州级上牌量"));
+  fireEvent.click(screen.getByLabelText("竞品销售网点"));
+  expect(screen.getByText("1 个点")).toBeTruthy();
+  expect(screen.queryByLabelText("地图视图")).toBeNull();
+  fireEvent.click(screen.getByLabelText("叠加州级上牌量"));
+  expect(screen.getByLabelText("地图视图")).toBeTruthy();
+});
+
+it("identifies partial networks and soft launches without mixing them into confirmed rankings", async () => {
+  expect(salesSites(["BYD", "MG"], "", "", true)).toHaveLength(1);
+  expect(network.addresses.flatMap(a => a.listings).filter(l => l.softLaunch)).toHaveLength(17);
+  const months = { "2026-11": { cars: { ...zeros, BE: 22 } } };
+  request.mockResolvedValue({ months, options: { make: ["KIA"] } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByText("Kia"));
+  expect(screen.getByText("63 个点")).toBeTruthy();
+  expect(await screen.findByText(/不计算全国匹配度/)).toBeTruthy();
+  expect(screen.queryByLabelText("竞品网络结论")).toBeNull();
+  expect(request.mock.calls.some(([url]) => url.includes("by_make=true"))).toBe(false);
+});
+
 it("keeps the radius market separate from selected-brand units and supports cross-canton coverage", async () => {
   const market = { "2026-11": { deck: { ...zeros, ZH: 100, FL: 30 }, bev: { ...zeros, ZH: 20 } } };
   const skoda = { "2026-11": { deck: { ...zeros, ZH: 12 } } };
@@ -391,8 +449,9 @@ it("switches to monthly coverage without treating missing months as zero or relo
   render(<SwissRegionsPage />);
   fireEvent.click(screen.getByText("州级上牌"));
   fireEvent.click(await screen.findByText(/品牌网络匹配/));
+  fireEvent.click(screen.getByText("年内累计"));
   expect(screen.getByText(/累计数据不足或无上牌/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText(/统计范围/), { target: { value: "month" } });
+  fireEvent.click(screen.getByText("当月"));
   expect(screen.getByText(/25 辆 \/ 0 店 · \+25.0 个百分点/)).toBeTruthy();
   expect(screen.getByRole("button", { name: /Bern · 50 辆 \/ 1 店 · \+42.3/ })).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(2);
@@ -489,11 +548,11 @@ it("ranks canton demand without a dealer list and switches scope only for valid 
   fireEvent.click(screen.getByText(/当月 · 瑞士各州上牌前 3 名/));
   expect(screen.getByText("1. Bern · 60 辆 · 66.7%")).toBeTruthy();
   expect(screen.queryByLabelText("本页网点与上牌")).toBeNull();
-  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.click(screen.getByText("年内累计"));
   expect(screen.getByText("1. Zürich · 110 辆 · 45.8%")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("按同比净增排名"));
   fireEvent.click(screen.getByText("1. Vaud · 15 → 70 辆 · +55"));
-  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByLabelText("Vaud · 70").getAttribute("aria-pressed")).toBe("true");
   const input = screen.getByLabelText(/每行一个门店/);
   fireEvent.change(input, { target: { value: "A,46.52,6.63" } });
   expect(screen.getByText(/未标点州上牌净增前 2 名/)).toBeTruthy();
@@ -501,7 +560,7 @@ it("ranks canton demand without a dealer list and switches scope only for valid 
   fireEvent.change(input, { target: { value: "" } });
   expect(screen.getByText(/瑞士各州上牌净增前 3 名/)).toBeTruthy();
   fireEvent.change(month, { target: { value: "2026-04" } });
-  expect(screen.getByText(/26 州本期或去年同期不完整/)).toBeTruthy();
+  expect(screen.getByText(/缺少 2026-03，不计算区间合计/)).toBeTruthy();
   expect(screen.queryByText(/^1\./)).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
 });
@@ -526,7 +585,7 @@ it("ranks up to three unpinned cantons by the current segment, excluding FL and 
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it("ranks unpinned BEV demand over complete months without changing the monthly layer", async () => {
+it("ranks unpinned BEV demand over the same complete months as the map", async () => {
   request.mockResolvedValueOnce({ months: {
     "2026-01": { bev: { ...zeros, ZH: 20, VD: 80, FL: 100 } },
     "2026-02": { bev: { ...zeros, ZH: 30, BE: 60, VD: 10, unknown: 100 } },
@@ -540,15 +599,15 @@ it("ranks unpinned BEV demand over complete months without changing the monthly 
   fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "A,47.4,8.5" } });
   fireEvent.click(screen.getByText(/未标点州上牌前 2 名/));
   expect(screen.getByText("1. Bern · 60 辆 · 60.0%")).toBeTruthy();
-  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.click(screen.getByText("年内累计"));
   fireEvent.click(screen.getByText("1. Vaud · 90 辆 · 45.0%"));
-  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByLabelText("Vaud · 90").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText(/1–2 月累计 · 未标点州/)).toBeTruthy();
   fireEvent.change(period, { target: { value: "2026-04" } });
-  expect(screen.getByText(/26 州数据不完整，暂不排名/)).toBeTruthy();
+  expect(screen.getByText(/缺少 2026-03，不计算区间合计/)).toBeTruthy();
   expect(screen.queryByText(/1\. Bern/)).toBeNull();
   fireEvent.change(period, { target: { value: "2026-01" } });
-  expect(screen.queryByLabelText("按年初至今累计排名")).toBeNull();
+  expect(screen.getByLabelText("Vaud · 80")).toBeTruthy();
   expect(screen.getByText("1. Vaud · 80 辆 · 80.0%")).toBeTruthy();
   expect(request).toHaveBeenCalledTimes(1);
 });
@@ -576,14 +635,14 @@ it("ranks positive year-on-year unit gains by matched period, not base size or p
   expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText("2. Bern · 58 → 60 辆 · +2")).toBeTruthy();
   expect(screen.queryByText(/^3\./)).toBeNull();
-  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.click(screen.getByText("年内累计"));
   expect(screen.getByText("1. Bern · 59 → 85 辆 · +26")).toBeTruthy();
   expect(screen.getByText("2. Vaud · 70 → 80 辆 · +10")).toBeTruthy();
-  expect(screen.getByLabelText("Vaud · 10").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByLabelText("Vaud · 80").getAttribute("aria-pressed")).toBe("true");
   fireEvent.change(month, { target: { value: "2026-04" } });
   expect(screen.getByText(/本期或去年同期不完整/)).toBeTruthy();
   expect(screen.queryByText(/^1\./)).toBeNull();
-  fireEvent.click(screen.getByLabelText("按年初至今累计排名"));
+  fireEvent.click(screen.getByText("当月"));
   fireEvent.change(month, { target: { value: "2026-03" } });
   expect(screen.getByText("未标点州本期无同比净增。")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("按同比净增排名"));

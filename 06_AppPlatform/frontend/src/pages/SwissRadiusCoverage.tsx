@@ -38,7 +38,7 @@ function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => 
     total += count;
     reach += count * share;
   }
-  return total ? { percent: (100 * reach / total).toFixed(2) + "%", amount: Math.round(reach).toLocaleString("en-US") + " / " + total.toLocaleString("en-US") } : undefined;
+  return total ? { rate: 100 * reach / total, percent: (100 * reach / total).toFixed(2) + "%", amount: Math.round(reach).toLocaleString("en-US") + " / " + total.toLocaleString("en-US") } : undefined;
 }
 
 type Brand = { make: string; name: string };
@@ -67,10 +67,20 @@ export default function SwissRadiusCoverage({ brands, planned = noPlan, units, r
     })) : [];
     return { ...network, gaps, brand, market: covered(rows, units), bev: covered(rows, code => units(code, undefined, true)) };
   });
+  const plan = scores.find(item => !item.make);
   const top = scores.flatMap(item => item.gaps).sort((a, b) => b.value - a.value)[0];
   return <>
     <RadiusControl km={km} setKm={setKm} />
     <small>{region || "瑞士"}{excludeAI && " · 不含 AI 州"} · {km} km · 市场分母排除品牌、车型及版本筛选</small>
+    {plan && scores.map(item => {
+      if (!item.make || !item.brand) return null;
+      const oj = covered(plan.rows.filter(({ code }) => (!region || code === region) && (!excludeAI || code !== "AI")),
+        code => units(code, item.make));
+      if (!oj) return null;
+      const delta = item.brand.rate - oj.rate;
+      return <span key={item.make}>{item.name} 上牌覆盖：本品牌 {item.brand.percent} · O&amp;J 规划 {oj.percent}
+        （差 {delta > 0 ? "+" : ""}{delta.toFixed(2)} 个百分点）</span>;
+    })}
     {top && top.value >= 0.5 && <button type="button" onClick={() => select(top.make, top.code)}>
       优先复核 {top.code} · {top.name} 覆盖、O&amp;J 规划未覆盖的该品牌上牌约 {Math.round(top.value)} 辆 ↗
     </button>}

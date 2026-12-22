@@ -1,10 +1,14 @@
 import snapshot from "../assets/swiss-sales-network.json";
 
+type Listing = { make: string; name: string; lat: number; lon: number; softLaunch?: boolean; url?: string };
+const addresses: { address: string; canton: string; listings: Listing[] }[] = snapshot.addresses;
+
 export const network = {
   ...snapshot,
+  addresses,
   brands: snapshot.brands.map(brand => {
     const sites: Record<string, number> = {};
-    for (const site of snapshot.addresses) {
+    for (const site of addresses) {
       if (site.listings.some(row => row.make === brand.make)) sites[site.canton] = (sites[site.canton] ?? 0) + 1;
     }
     return { ...brand, sites };
