@@ -48,6 +48,12 @@
 .swiss-brands button[aria-pressed=true] { color: white; background: #155cb6; border-color: #155cb6; }
 .swiss-network label { font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .swiss-network input { accent-color: #155cb6; }
+.swiss-layers { display: grid; gap: 7px; border-block: 1px solid #e7edf4; padding: 9px 0; }
+.swiss-layers i { width: 9px; height: 9px; background: #1686ae; border-radius: 50%; }
+.swiss-layers i.planned, .swiss-pin[data-planned=true]::before { background: #d25314; }
+.swiss-workspace[data-stacked=true] :is(.swiss-live, .filter-sidebar) {
+  height: clamp(540px, calc(100dvh - 125px), 1260px); max-height: none;
+}
 .swiss-network > select { padding: 8px; color: #20344b; background: white; border: 1px solid #d4dfec; border-radius: 8px; font: inherit; }
 .swiss-network-counts {
   display: grid; grid-template-columns: repeat(3, 1fr); padding: 10px 0; background: #f1f6fa;
@@ -175,7 +181,7 @@
   transform: rotate(-45deg); box-shadow: -2px 2px 5px #142e5866;
 }
 .swiss-pin::after { content: ""; position: absolute; top: 9px; left: 10px; width: 10px; height: 10px; background: white; border-radius: 50%; }
-.swiss-pin[data-local=true]::before { background: #018467; }
+.swiss-pin[data-local=true]:not([data-planned=true])::before { background: #018467; }
 .swiss-pin[data-candidate=true]::before { background: #a14baf; }
 .swiss-pin[aria-pressed=true] { z-index: 1; }
 .swiss-pin[aria-pressed=true]::before { background: #df382f; }
@@ -185,7 +191,21 @@
 }
 .swiss-popup .maplibregl-popup-content::first-line { font-weight: 700; }
 .swiss-controls, .swiss-legend { flex-wrap: wrap; }
-.swiss-controls select { width: 100%; padding: 8px; font: inherit; border: 1px solid var(--c-border-soft); }
+.swiss-time { flex: 0 0 100%; display: grid; gap: 6px; color: #526983; font-size: 12px; font-variant-numeric: tabular-nums; }
+.swiss-time > div { display: flex; justify-content: space-between; align-items: center; }
+.swiss-time .swiss-switch { background: #edf2f7; padding: 3px; }
+.swiss-time .swiss-switch button { flex: 1; padding: 6px; }
+.swiss-time strong { color: #183b60; font-size: 14px; }
+.swiss-time input[type=range] { appearance: none; width: 100%; height: 5px; border-radius: 6px; margin: 6px 0; accent-color: #1663c7; cursor: pointer; }
+.swiss-time input[type=range]::-webkit-slider-thumb {
+  appearance: none; width: 15px; height: 15px; border: 2px solid white; border-radius: 50%;
+  background: #1663c7; box-shadow: 0 0 0 1px #1663c7;
+}
+.swiss-time input[type=month], .swiss-time button:disabled { font: inherit; color: inherit; }
+.swiss-time input[type=month] { width: 122px; border: 1px solid #dde5ee; border-radius: 5px; padding: 2px; }
+.swiss-time button:not(.swiss-switch button) { border: none; background: none; color: #175ec2; font: inherit; cursor: pointer; }
+.swiss-time button:disabled { opacity: .5; }
+.swiss-time small { color: #935200; }
 .swiss-controls .btn { flex: 1; letter-spacing: 0; text-transform: none; padding-inline: 6px; font-size: 12px; }
 .swiss-data { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; color: #577087; font-size: 12px; }
 .swiss-data strong { display: block; font-size: 22px; color: #20344b; }

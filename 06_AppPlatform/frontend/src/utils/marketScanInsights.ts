@@ -101,7 +101,7 @@ function formatSignedVolume(value: number | null | undefined): string {
   return `${sign}${Math.abs(value).toLocaleString("en-US")}`;
 }
 
-function shiftPeriod(period: string, deltaMonths: number): string {
+export function shiftPeriod(period: string, deltaMonths: number): string {
   const [yearText, monthText] = period.split("-");
   const year = Number(yearText);
   const month = Number(monthText);

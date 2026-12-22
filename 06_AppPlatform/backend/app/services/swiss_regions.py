@@ -15,6 +15,7 @@ from fastapi import HTTPException, UploadFile
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field
+import pandas as pd
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -195,58 +196,89 @@ def _filtered_months(table: pa.Table, periods: list[str]) -> Months:
     return result
 
 
-def _model_shares(table: pa.Table, focus: pa.ChunkedArray, period: str, codes: set[str]) -> dict:
+# Aggregation level -> group -> (registrations, complete canton-months).
+ShareTotals = dict[tuple[str, ...], dict[tuple, tuple[int, int]]]
+
+
+def _add_share_totals(totals: ShareTotals, table: pa.Table, focus: pa.ChunkedArray,
+                      periods: list[str], codes: set[str]) -> None:
     # Peers come from the full passenger-car market, not from the selected brand/model.
     scope = pc.and_(pc.equal(table["vehicle"], "cars"), pc.is_in(table["region"], value_set=pa.array(list(codes))))
     market = table.filter(scope)
     models = table.filter(pc.and_(scope, focus))
 
-    def totals(source: pa.Table, *keys: str) -> dict[tuple, int | None]:
-        rows = source.group_by([*keys, "region"]).aggregate([(period, "sum")])
-        values: dict[tuple, list[int]] = {}
+    def add(source: pa.Table, *keys: str) -> None:
+        rows = source.group_by([*keys, "region"]).aggregate([(p, "sum") for p in periods])
+        values = totals.setdefault(keys, {})
         for row in rows.to_pylist():
-            units = row[period + "_sum"]
-            group = values.setdefault(tuple(row[k] for k in keys), [])
-            if units is not None:
-                group.append(units)
-        # Missing cantons are not zero; a canton drill-down can still be calculated.
-        return {key: sum(group) if len(group) == len(codes) else None for key, group in values.items()}
+            key = tuple(row[k] for k in keys)
+            units, count = values.get(key, (0, 0))
+            for period in periods:
+                amount = row[period + "_sum"]
+                if amount is not None:
+                    units += amount
+                    count += 1
+            values[key] = units, count
 
-    segments = totals(market, "segment")
-    peers = totals(market, "segment", "powertrain")
     # Aggregate each level directly: a model can span several powertrains and segments.
+    add(market)
+    add(market, "segment")
+    add(market, "segment", "powertrain")
+    add(models, "make", "model")
+    add(models, "make", "model", "segment")
+    add(models, "make", "model", "segment", "powertrain")
+
+
+def _model_shares(groups: ShareTotals, expected: int) -> dict:
+    def totals(*keys: str) -> dict[tuple, int | None]:
+        return {key: units if count == expected else None for key, (units, count) in groups[keys].items()}
+
+    segments = totals("segment")
+    peers = totals("segment", "powertrain")
     by_model = {
         (make, model): {"make": make, "model": model, "units": units, "segments": []}
-        for (make, model), units in totals(models, "make", "model").items()
+        for (make, model), units in totals("make", "model").items()
     }
     by_segment = {}
-    for key, units in totals(models, "make", "model", "segment").items():
+    for key, units in totals("make", "model", "segment").items():
         segment = key[2]
         entry = {"segment": segment, "units": units, "market": segments.get((segment,)) if segment else None,
                  "powertrains": []}
         by_segment[key] = entry
         by_model[key[:2]]["segments"].append(entry)
-    for key, units in totals(models, "make", "model", "segment", "powertrain").items():
+    for key, units in totals("make", "model", "segment", "powertrain").items():
         segment, engine = key[2:]
         by_segment[key[:3]]["powertrains"].append({
             "name": engine, "units": units, "market": peers.get((segment, engine)) if segment and engine else None,
         })
-    return {"market": totals(market).get(()), "shares": list(by_model.values())}
+    return {"market": totals().get(()), "shares": list(by_model.values())}
 
 
 def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: bool = False,
-                       share_period: str | None = None, share_canton: str | None = None) -> dict:
+                       share_period: str | None = None, share_start: str | None = None,
+                       share_canton: str | None = None) -> dict:
     selected = {k: v for k, v in (filters or {}).items() if v}
     if selected.keys() - FILTERS.keys():
         raise HTTPException(422, "不支持的分州筛选字段。")
     if by_make and not 1 <= len(selected.get("make", [])) <= 20:
         raise HTTPException(422, "品牌对比请选择 1–20 个品牌。")
-    codes = set(REGIONS.values()) - {"FL", "unknown"}
+    if share_start is not None and share_period is None:
+        raise HTTPException(422, "市占率需指定截止月份。")
     if share_period is not None:
+        codes = set(REGIONS.values()) - {"FL", "unknown"}
         if by_make or not 1 <= len(selected.get("model", [])) <= 20:
             raise HTTPException(422, "市占率请选择 1–20 个车型。")
         if share_canton is not None and share_canton not in codes:
             raise HTTPException(422, "市占率仅支持瑞士 26 州。")
+        if share_canton:
+            codes = {share_canton}
+        end = monthly._normalize_month(share_period)
+        start = monthly._normalize_month(share_start) if share_start is not None else end
+        if start > end:
+            raise HTTPException(422, "市占率开始月份不能晚于截止月份。")
+        pending = set(pd.period_range(start, end, freq="M").astype(str))
+        expected = len(pending) * len(codes)
+        groups: ShareTotals = {}
     comparisons: dict[str, Months] = {}
     market: Months = {}
     data = _published()
@@ -255,9 +287,9 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
     months: Months = {}
     for batch, periods in sources.items():
         if share_period is not None:
-            if share_period not in periods:
+            periods = sorted(pending.intersection(periods))
+            if not periods:
                 continue
-            periods = [share_period]
         path = ROOT / f"{batch}.parquet"
         if not path.exists():
             continue
@@ -274,8 +306,11 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
         if selected.keys() - fields:
             continue
         if share_period is not None:
-            return _model_shares(table, reduce(pc.and_, masks.values()), share_period,
-                                 {share_canton} if share_canton else codes)
+            _add_share_totals(groups, table, reduce(pc.and_, masks.values()), periods, codes)
+            pending.difference_update(periods)
+            if not pending:
+                return _model_shares(groups, expected)
+            continue
         if by_make:
             # Keep the segment and powertrain scope, not the selected brand's product range.
             scope = [mask for key, mask in masks.items() if key not in {"make", "model", "version"}]

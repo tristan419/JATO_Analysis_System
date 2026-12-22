@@ -40,13 +40,15 @@ def swiss_regions(
     filters: dict[str, list[str]] | None = None,
     by_make: bool = False,
     share_period: str | None = None,
+    share_start: str | None = None,
     share_canton: str | None = None,
     user: UserContext = Depends(get_authenticated_user),
     session: Session = Depends(get_db_session),
 ) -> dict:
     validate_country_access(session, user.name, user.role, "CH")
     response.headers["Cache-Control"] = "private, no-store"
-    data = read_swiss_regions(filters, by_make=by_make, share_period=share_period, share_canton=share_canton)
+    data = read_swiss_regions(filters, by_make=by_make, share_period=share_period,
+                              share_start=share_start, share_canton=share_canton)
     if filters is None and not by_make and share_period is None and (is_admin(user.role) or user.role == "editor"):
         sites = read_planned_dealers()
         if sites:

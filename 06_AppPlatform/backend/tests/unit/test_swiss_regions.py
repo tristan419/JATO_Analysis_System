@@ -169,6 +169,43 @@ def test_model_shares_keep_all_competitors_and_split_powertrains_without_double_
         swiss.read_swiss_regions(selected, share_period=period, share_canton="FL")
 
 
+def test_model_shares_rolling_year_uses_published_columns_and_complete_canton_months(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path)
+    keys = ["Make", "Model", "动总规整", "细分市场（按车长）"]
+    labels = ["2025 Dec", *("2026 " + m for m in "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov".split())]
+    months = swiss._aggregate(iter([
+        [*COLUMNS[:3], *keys, *labels],
+        ["Switzerland", "Zuerich", CARS, "A", "X", "BEV", "SUV C", *([1] * 11), 999],
+        ["Switzerland", "Zuerich", CARS, "B", "Y", "BEV", "SUV C", *([3] * 11), 999],
+        ["Switzerland", "Zuerich", CARS, "C", "Z", "ICE", "SUV A", *([6] * 11), 999],
+        ["Switzerland", "Berne", CARS, "A", "X", "BEV", "SUV C", *([1] * 11), 999],
+    ]), tmp_path / "original.parquet")
+    months.update(swiss._aggregate(iter([
+        [*COLUMNS[:3], *keys, "2026 Nov"],
+        ["Switzerland", "Zuerich", CARS, "A", "X", "BEV", "SUV C", 0],
+        ["Switzerland", "Zuerich", CARS, "B", "Y", "BEV", "SUV C", 6],
+        ["Switzerland", "Zuerich", CARS, "C", "Z", "ICE", "SUV A", 10],
+        ["Switzerland", "Berne", CARS, "B", "Y", "BEV", "SUV C", 1],
+    ]), tmp_path / "updated.parquet"))
+    sources = {"original": sorted(months)[:-1], "updated": ["2026-11"]}
+    monkeypatch.setattr(swiss, "_published", lambda: {"months": months, "sources": sources})
+    window = {"share_start": "2025-12", "share_period": "2026-11", "share_canton": "ZH"}
+    selected = {"make": ["A"], "model": ["X"]}
+    result = swiss.read_swiss_regions(selected, **window)
+    model, = result["shares"]
+    assert (model["units"], result["market"]) == (11, 126)
+    segment, = model["segments"]
+    assert (segment["units"], segment["market"]) == (11, 50)
+    assert segment["powertrains"] == [{"name": "BEV", "units": 11, "market": 50}]
+    # No matching rows in one source is not equivalent to a recorded zero.
+    berne = swiss.read_swiss_regions(selected, **{**window, "share_canton": "BE"})
+    assert berne["market"] == 12 and berne["shares"][0]["units"] is None
+    sources["original"].remove("2026-05")
+    assert swiss.read_swiss_regions(selected, **window) == {"shares": None}
+    with pytest.raises(HTTPException, match="422"):
+        swiss.read_swiss_regions(selected, share_start="2026-12", share_period="2026-11")
+
+
 def test_candidate_swiss_sandbox_does_not_unlock_national_updates(tmp_path, monkeypatch):
     sandbox = tmp_path / "candidate" / "swiss_regions"
     monkeypatch.setattr(swiss, "CANDIDATE_ROOT", sandbox)
@@ -265,6 +302,7 @@ def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch)
     assert client.get(read).headers["cache-control"] == "private, no-store"
     assert client.get(read).json() == {"months": {}}
     assert client.post(read + "/query?share_period=2026-11", json={"model": ["X"]}).json() == {"shares": None}
+    assert client.post(read + "/query?share_start=2025-12", json={"model": ["X"]}).status_code == 422
     user = UserContext("editor", "tester")
     assert client.post(preview, files=files).status_code == 403
     assert client.post(publish, data={"preview_id": "x"}).status_code == 403
