@@ -88,12 +88,33 @@ export default defineConfig(({ mode }) => {
         const tags = [...scripts].map(file => ({
           tag: "link", attrs: { rel: "modulepreload", crossorigin: "", href: assetBaseUrl + file },
         }));
+        const plotly = Object.values(bundle).find(asset =>
+          asset.type === "chunk" && asset.name === "plotly-vendor",
+        );
+        // Only returning dashboard users: queue the same hashed module before the entry JS arrives.
+        const chartHint = plotly ? [{
+          tag: "script", injectTo: "body" as const,
+          children: `try {
+            const net = navigator.connection;
+            if ((location.pathname === "/dashboard" || location.pathname === "/") &&
+                !window.__JATO_ROUTE_REDIRECTING__ && !window.__JATO_ROUTE_PROBE_IN_FLIGHT__ &&
+                !net?.saveData && !net?.effectiveType?.endsWith("2g") &&
+                !["token","code","state"].some(k => new URLSearchParams(location.search).has(k)) &&
+                localStorage.getItem("jato_auth_token")) {
+              const link = document.createElement("link");
+              link.rel = "modulepreload"; link.crossOrigin = ""; link.fetchPriority = "low";
+              link.href = ${JSON.stringify(assetBaseUrl + plotly.fileName)};
+              document.head.append(link);
+            }
+          } catch {}`,
+        }] : [];
         const stylesheet = Object.values(bundle).find(asset =>
           asset.type === "asset" && asset.names.includes("index.css"),
         );
-        return stylesheet ? [...tags, {
+        const styleHint = stylesheet ? [{
           tag: "link", attrs: { rel: "preload", as: "style", crossorigin: "", href: assetBaseUrl + stylesheet.fileName },
-        }] : tags;
+        }] : [];
+        return [...tags, ...styleHint, ...chartHint];
       },
     }],
     build: {

@@ -395,16 +395,45 @@ def test_warm_dashboard_overview_cache_includes_configured_filter_sets(
         {
             "filters": {},
             "prefer_precomputed": True,
-            "top_n": 10,
+            "top_n": 120,
             "cache_scope": "viewer",
         },
         {
             "filters": {"Country": ["DK"], "Powertrain": ["BEV", "ICE"]},
             "prefer_precomputed": True,
-            "top_n": 10,
+            "top_n": 120,
             "cache_scope": "viewer",
         },
     ]
+
+
+def test_overview_scans_dimensions_and_years_once_before_chart_limit(monkeypatch):
+    repo = query_service.repo
+    years = [str(n) for n in range(2020, 2026)]
+    columns = ["Country", "Make", *years, "2025 Jan", "2026 Jan", "2026 Feb"]
+    reads = []
+    dimensions = []
+    monkeypatch.setattr(repo, "list_columns", lambda: columns)
+    monkeypatch.setattr(repo, "count_rows", lambda filters: 1)
+    monkeypatch.setattr(repo, "time_series", lambda **kw: pd.DataFrame())
+
+    def load_slice(columns, **kwargs):
+        reads.append(columns)
+        return pd.DataFrame([{col: 1 for col in columns}])
+
+    def batch(cols, filters):
+        dimensions.append((cols, filters))
+        return {"Country": ["CH"], "Make": ["A"]}
+
+    monkeypatch.setattr(repo, "load_slice", load_slice)
+    monkeypatch.setattr(repo, "load_distinct_options_batch", batch)
+    filters = {"Country": ["CH"]}
+    result = query_service._query_overview_impl(filters, False, 5)
+    assert reads == [[*years, "2026 Jan", "2026 Feb"]]
+    assert dimensions == [(["Country", "Make"], filters)]
+    assert result["kpis"]["cumulativeSales"] == 8
+    assert result["kpis"]["modelCount"] == 0
+    assert [point["time"] for point in result["yearSeries"]] == years[:5]
 
 
 def test_dashboard_overview_prewarm_defaults_cover_dashboard_scope() -> None:

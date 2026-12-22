@@ -347,6 +347,20 @@ def test_warmup_cache_uses_env_configured_workload(monkeypatch: pytest.MonkeyPat
     assert advanced_analysis_service.warmup_cache() == {"warmed": 0, "failed": 0}
 
 
+def test_profiles_preserve_weighting_missing_spec_fallback_and_zero_emissions():
+    fact = pd.DataFrame([
+        ("A", "base", 5, 200, 12, "Alpha"),
+        ("A", "target", 1, 0, 0, "Alpha"),
+        ("B", "target", -3, 300, 10, "Beta"),
+        ("A", "target", 3, None, 4, "Other"),
+        ("B", "target", 0, 500, 20, "Beta"),
+    ], columns=["model", "period", "sales", "msrp", "co2_emission", "make"],
+        index=[9, 12, 24, 27, 40])
+    profiles = advanced_analysis_service._dominant_model_profiles(fact, "base", "target")
+    assert profiles["A"] == {"msrp": 200, "co2_emission": 3, "make": "Other"}
+    assert profiles["B"] == {"msrp": 400, "co2_emission": 15, "make": "Beta"}
+
+
 def test_competitor_set_returns_product_battlefield_and_channel_series(monkeypatch: pytest.MonkeyPatch) -> None:
     fact = pd.DataFrame(
         [

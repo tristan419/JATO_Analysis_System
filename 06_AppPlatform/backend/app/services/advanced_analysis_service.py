@@ -1868,20 +1868,13 @@ def _dominant_model_profiles(fact: pd.DataFrame, base: str, tgt: str) -> dict[st
                 .sort_values(["model", "sales"], ascending=[True, False])
             )
             ranked = ranked.drop_duplicates("model")
-            for _, row in ranked.iterrows():
-                model = str(row.get("model", ""))
-                value = row.get(dim)
+            for raw_model, value in zip(ranked["model"], ranked[dim]):
+                model = str(raw_model)
                 if not model or pd.isna(value):
                     continue
                 profiles.setdefault(model, {})
                 if dim not in profiles[model]:
                     profiles[model][dim] = str(value)
-
-    def _weighted_average(group: pd.DataFrame, field: str) -> float:
-        weights = pd.to_numeric(group["sales"], errors="coerce").fillna(0.0).clip(lower=0.0)
-        if float(weights.sum()) > 0:
-            return float(np.average(group[field], weights=weights))
-        return float(group[field].median())
 
     def _fill_numeric_from_period(period: str) -> None:
         period_fact = fact[fact["period"] == period]
@@ -1895,8 +1888,13 @@ def _dominant_model_profiles(fact: pd.DataFrame, base: str, tgt: str) -> dict[st
                 numeric = numeric[numeric[field] > 0]
             if len(numeric) == 0:
                 continue
-            for model, group in numeric.groupby("model", dropna=False):
-                value = _weighted_average(group, field)
+            # Coerce whole columns once; retain NumPy's original per-model rounding.
+            weights = pd.to_numeric(numeric["sales"], errors="coerce").fillna(0.0).clip(lower=0.0).to_numpy()
+            values = numeric[field].to_numpy()
+            for model, indices in numeric.groupby("model", dropna=False).indices.items():
+                w = weights[indices]
+                x = values[indices]
+                value = np.average(x, weights=w) if w.sum() > 0 else np.median(x)
                 model_key = str(model)
                 if not model_key or not np.isfinite(value):
                     continue

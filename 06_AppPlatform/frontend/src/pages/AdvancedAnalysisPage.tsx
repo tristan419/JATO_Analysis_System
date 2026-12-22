@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { Data, Layout as PlotlyLayout } from "plotly.js";
 
+import { request } from "../api/core";
 import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
 import { LoadingSurface } from "../components/LoadingSurface";
@@ -106,14 +107,6 @@ type SortKey = "model" | "dV" | "pure_share_shift" | DecompositionKey;
 type RoleColorKey = "likely_source" | "likely_recipient" | "co_winner" | "co_loser" | "adjacent" | "target";
 type CountryOption = { value: string; label: string };
 type RankedModelOption = { model: string; score: number; index: number };
-type AdvancedAnalysisApiClient = typeof import("../api/client").api;
-
-let advancedAnalysisApiPromise: Promise<AdvancedAnalysisApiClient> | null = null;
-
-function loadAdvancedAnalysisApi(): Promise<AdvancedAnalysisApiClient> {
-  advancedAnalysisApiPromise ??= import("../api/client").then((module) => module.api);
-  return advancedAnalysisApiPromise;
-}
 
 /* ── Helpers ── */
 
@@ -360,10 +353,9 @@ export function AdvancedAnalysisPage() {
     const controller = new AbortController();
     void (async () => {
       try {
-        const apiClient = await loadAdvancedAnalysisApi();
-        const response = await apiClient.get<AdvancedAnalysisCountriesResponse>(
+        const response = await request<AdvancedAnalysisCountriesResponse>(
           "/advanced-analysis/countries",
-          { signal: controller.signal },
+          { signal: controller.signal, priority: "low" },
         );
         if (controller.signal.aborted) return;
         setAvailableCountries(response.countries || []);
@@ -388,10 +380,9 @@ export function AdvancedAnalysisPage() {
     const timeoutId = window.setTimeout(() => {
       void (async () => {
         try {
-          const apiClient = await loadAdvancedAnalysisApi();
-          const response = await apiClient.get<AdvancedAnalysisProfileOptionsResponse>(
+          const response = await request<AdvancedAnalysisProfileOptionsResponse>(
             `/advanced-analysis/profile-options?country=${encodeURIComponent(country)}`,
-            { signal: controller.signal },
+            { signal: controller.signal, priority: "low" },
           );
           if (controller.signal.aborted) return;
           setProfileOptions({ ...EMPTY_PROFILE_OPTIONS, ...(response.options || {}) });
@@ -451,21 +442,18 @@ export function AdvancedAnalysisPage() {
         profile_specs: buildProfileSpecs(profileSpecs),
         top_n: 12,
       };
-      const apiClient = await loadAdvancedAnalysisApi();
-      const martResult = await apiClient.post<TransferMartResponse>(
+      const martResult = await request<TransferMartResponse>(
         "/advanced-analysis/transfer-mart",
-        payload,
-        { signal },
+        { method: "POST", body: JSON.stringify(payload), signal, priority: "high" },
       );
       if (signal?.aborted) return;
       setData(martResult);
       setLoading(false);
       setCompetitorLoading(true);
       try {
-        const competitorResult = await apiClient.post<CompetitorSetResponse>(
+        const competitorResult = await request<CompetitorSetResponse>(
           "/advanced-analysis/competitor-set",
-          competitorPayload,
-          { signal },
+          { method: "POST", body: JSON.stringify(competitorPayload), signal },
         );
         if (signal?.aborted) return;
         setCompetitorData(competitorResult);
