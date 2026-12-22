@@ -55,6 +55,40 @@ export function sampleReach(points: typeof contextPoints.retail, sites: Point[],
   };
 }
 
+// Allocate each populated cell once across the O&J sites in range. Keep the
+// full Swiss load on each site even when reporting one canton at a time.
+export function catchmentLoads(sites: Point[], km: number) {
+  const reach = sites.map(site => inside([site], km));
+  const loads = sites.map((): Record<string, number> => ({}));
+  for (const [code, cells] of Object.entries(cantonWeights)) {
+    const scale = inhabitants[code] / cells.reduce((sum, cell) => sum + cell[2], 0);
+    for (const cell of cells) {
+      const matches: number[] = [];
+      reach.forEach((hit, i) => { if (hit(cell)) matches.push(i); });
+      for (const i of matches) loads[i][code] = (loads[i][code] ?? 0) + cell[2] * scale / matches.length;
+    }
+  }
+  return loads;
+}
+
+function middle(values: number[]) {
+  if (!values.length) return 0;
+  const sorted = values.sort((a, b) => a - b);
+  return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+}
+
+export function storeCapacity(loads: Record<string, number>[], codes: string[], perStore: number) {
+  let reachable = 0, served = 0;
+  for (const load of loads) {
+    const total = Object.values(load).reduce((sum, n) => sum + n, 0);
+    if (!total) continue;
+    const local = codes.reduce((sum, code) => sum + (load[code] ?? 0), 0);
+    reachable += local;
+    served += local * Math.min(1, perStore / total);
+  }
+  return { reachable, served };
+}
+
 function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => number | undefined) {
   let total = 0, reach = 0;
   for (const { code, share } of rows) {
@@ -69,8 +103,8 @@ function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => 
 type Brand = { make: string; name: string };
 const noPlan: Point[] = [];
 
-export default function SwissRadiusCoverage({ brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
-  names: Record<string, string>; setExcludeAI: (value: boolean) => void;
+export default function SwissRadiusCoverage({ model, brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
+  model?: string; names: Record<string, string>; setExcludeAI: (value: boolean) => void;
   km: number; setKm: (km: number) => void;
   brands: Brand[]; planned?: Point[]; region?: string; excludeAI: boolean;
   units: (code: string, make?: string, bev?: boolean) => number | undefined;
@@ -81,7 +115,9 @@ export default function SwissRadiusCoverage({ brands, planned = noPlan, units, r
     if (planned.length) groups.unshift({ make: "", name: "O&J 规划", sites: planned });
     return groups.map(({ make, name, sites }) => {
       const { total, reached } = populationReach(population, sites, km);
-      return { make, name, sites, count: sites.length, rows: cantonReach(sites, km, make ? planned : []),
+      const rows = cantonReach(sites, km, make ? planned : []);
+      const reachedResidents = rows.reduce((sum, row) => sum + inhabitants[row.code] * row.share, 0);
+      return { make, name, sites, count: sites.length, rows, perStore: sites.length ? reachedResidents / sites.length : 0,
         population: number(reached) + " / " + number(total) + " · " + (100 * reached / total).toFixed(2) + "%",
         charging: sampleReach(contextPoints.charging, sites, km),
         retail: sampleReach(contextPoints.retail, sites, km) };
@@ -97,10 +133,20 @@ export default function SwissRadiusCoverage({ brands, planned = noPlan, units, r
     const gaps = brand && planned.length ? rows.map(({ code, gap }) => ({
       make, name: network.name, code, value: gap * (units(code, make) ?? 0), people: gap * inhabitants[code],
     })) : [];
-    return { ...network, rows, gaps, brand, pop, charging: network.charging(codes), retail: network.retail(codes),
+    const target = rows.reduce((sum, row) => sum + inhabitants[row.code] * row.share, 0);
+    return { ...network, rows, target, gaps, brand, pop, charging: network.charging(codes), retail: network.retail(codes),
       market: covered(rows, units), bev: covered(rows, code => units(code, undefined, true)) };
   });
   const plan = scores.find(item => !item.make);
+  const loads = useMemo(() => catchmentLoads(planned, km), [planned, km]);
+  const peers = scores.filter(s => s.make && s.count > 0);
+  const perStore = middle(peers.map(s => s.perStore).filter(n => n > 0));
+  const codes = plan?.rows.map(row => row.code) ?? [];
+  const residentsHere = codes.reduce((sum, code) => sum + inhabitants[code], 0);
+  const target = middle(peers.map(s => s.target));
+  const { reachable, served } = storeCapacity(loads, codes, perStore);
+  const gapStores = perStore ? Math.max(0, (target - served) / perStore) : 0;
+  const rate = (people: number) => (100 * people / residentsHere).toFixed(1) + "%";
   const ranked = scores.flatMap(item => item.gaps).filter(g => g.value >= 0.5)
     .sort((a, b) => b.value - a.value || b.people - a.people);
   const top = ranked[0];
@@ -118,10 +164,21 @@ export default function SwissRadiusCoverage({ brands, planned = noPlan, units, r
     }).sort((a, b) => b.nearby - a.nearby);
   }, [plan?.sites, comparison?.sites, km, top?.code]);
   const best = opportunities[0];
+  const localTarget = top ? middle(peers.map(p => (p.rows.find(r => r.code === top.code)?.share ?? 0) * inhabitants[top.code])) : 0;
+  const shortfall = top ? localTarget - storeCapacity(loads, [top.code], perStore).served : 0;
+  const priority = !peers.some(p => p.brand) || !perStore || !residentsHere ? "unknown"
+    : top && top.code !== "AI" && shortfall >= perStore ? "high"
+    : top || gapStores >= 0.05 ? "watch" : "met";
   return <>
-    {top && <section className="swiss-advice" aria-label="开网建议">
+    {plan && residentsHere > 0 && <details className="swiss-advice" aria-label="开网建议" data-priority={priority}>
+      <summary><b>{{ high: "优先核查", watch: "跟踪", met: "已达标", unknown: "数据不足" }[priority]}</b>
+        {top ? `${top.code} · ${top.name}${model ? " " + model : ""} · 约 ${number(top.value)} 辆` :
+          priority === "unknown" ? "缺少可比上牌" : priority === "watch" ? "复核服务承载" : "未见明显空白"}
+        <i>Details</i>
+      </summary>
+      {top && <>
       <strong>优先复核 {top.code} · 对标 {top.name} · {names[top.code]}</strong>
-      <span>按 {km} km 直线半径，竞品覆盖而 O&amp;J 规划未覆盖的区域，约有 {number(top.people)} 名居民、{number(top.value)} 辆该品牌上牌。不是新增销量。</span>
+      <span>按 {km} km 直线半径，竞品覆盖而 O&amp;J 规划未覆盖的区域，约有 {number(top.people)} 名居民、{number(top.value)} 辆{model ? " " + model + " " : "该品牌"}上牌。不是新增销量。</span>
       {top.code === "AI" && <small>本州存在集中登记的可能，先核查上牌地与实际用车地是否一致。</small>}
       {top.code === "AI" && !region && <button type="button" onClick={() => setExcludeAI(true)}>排除 AI 州复算 ↗</button>}
       {best ? <span>缺口内有 {opportunities.length} 个购物中心样本。可先踏勘
@@ -132,9 +189,23 @@ export default function SwissRadiusCoverage({ brands, planned = noPlan, units, r
       {second && <button type="button" onClick={() => select(second.make, second.code)}>
         备选 {second.code} · {second.name} · 约 {number(second.value)} 辆 ↗
       </button>}
-    </section>}
+      </>}
+      {!top && <small>{priority === "unknown" ? "所选范围缺少可比上牌，不给出选址排名。" : "当前半径下未发现可量化的竞品独有上牌缺口。"}</small>}
+      <small>红：区域缺口至少 1 店当量且有竞品独有上牌。黄：有缺口或上牌需复核，含 AI 州集中登记风险。绿：两项均接近目标。缺数据不评级。</small>
+    </details>}
     {excludeAI && <button type="button" onClick={() => setExcludeAI(false)}>已排除 AI 州 · 恢复对比</button>}
-    {!top && plan && <small>{scores.some(item => item.brand) ? "当前半径下未发现可量化的竞品独有上牌缺口。" : "所选范围缺少可比上牌，不给出选址排名。"}</small>}
+    {plan && residentsHere > 0 && perStore > 0 && <section className="swiss-capacity" aria-label="网点容量试算">
+      <strong>{region ? names[region] : excludeAI ? "瑞士（不含 AI）" : "瑞士"} · {number(residentsHere)} 人</strong>
+      <span>对标 {peers.length === 1 ? peers[0].name : peers.length + " 个品牌中位数"} · {number(perStore)} 人 / 店</span>
+      <span>目标 {rate(target)} · 需 {number(target)} 人的服务量，约 <b>{(target / perStore).toFixed(1)} 店当量</b></span>
+      <span>O&amp;J 可达 {rate(reachable)} · 承载估算 <b>{rate(served)}</b>（2 km 网格）</span>
+      <span>{gapStores >= 0.05 ? `还差约 ${number(target - served)} 人，折合 ${gapStores.toFixed(1)} 家店的服务量。` :
+        "服务量已接近或达到目标，仍需看局部空白。"}</span>
+      <details><summary>估算口径</summary>
+        <small>{km} km 直线半径 · 对标品牌全国去重覆盖人口 ÷ 销售网点数作为单店承载参照。目标取对标品牌在本区的可达人口，多品牌分别取中位数。</small>
+        <small>按 2 km 人口网格均摊重叠及跨州服务量，超过单店参照的部分不计入承载覆盖。为规划模拟，非实测产能，缺口不等于应新开店数。</small>
+      </details>
+    </section>}
     {median != null && !(excludeAI && incomeCode === "AI") && <span>
       {incomeCode} · 年净收入中位数 <b>CHF {number(median)}</b>
       {incomeCode !== "CH" && ` · 全国 CHF ${number(medians.CH)}`}
@@ -148,15 +219,15 @@ export default function SwissRadiusCoverage({ brands, planned = noPlan, units, r
         code => units(code, item.make));
       if (!oj) return null;
       const delta = item.brand.rate - oj.rate;
-      return <span key={item.make}>{item.name} 上牌覆盖：本品牌 {item.brand.percent} · O&amp;J 规划 {oj.percent}
+      return <span key={item.make}>{item.name}{model && " · " + model} 上牌覆盖：本品牌 {item.brand.percent} · O&amp;J 规划 {oj.percent}
         （差 {delta > 0 ? "+" : ""}{delta.toFixed(2)} 个百分点）</span>;
     })}
     {scores.map(({ make, name, count, pop, market, brand, bev, charging, retail }) => <details key={name} className="swiss-radius-row" open={scores.length <= 2 || !make}>
       <summary>{name} · {count} 点 <b>{market?.percent ?? "—"}</b></summary>
       <span>覆盖市场 / 市场上牌 · {market?.amount ?? "—"}</span>
-      {make && <span>该品牌上牌 · {brand ? brand.percent + " · " + brand.amount : "—"}</span>}
+      {make && <span>{model ?? "该品牌"}上牌 · {brand ? brand.percent + " · " + brand.amount : "—"}</span>}
       <span>BEV 乘用车 · {bev ? bev.percent + " · " + bev.amount : "—"}</span>
-      <span>覆盖常住人口 · {pop ?? "—"}</span>
+      <span>覆盖常住人口 · {pop ?? "—"}{!region && !excludeAI && " · 1 km 网格"}</span>
       <span>公共充电站样本 · {charging}</span>
       <span>购物中心商圈样本 · {retail}</span>
     </details>)}

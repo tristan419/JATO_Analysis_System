@@ -218,6 +218,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   if (result?.filters !== filters) return <span role="status">正在比较品牌网点与上牌…</span>;
   if (!result.byMake) return <p role="alert">暂时无法比较品牌网点，地图仍可使用。</p>;
   const { byMake } = result;
+  const model = filters.model?.length === 1 ? filters.model[0] : undefined;
   const codes = cantonCodes.filter(code => !excludeAI || code !== "AI");
   const market = periodMonth(result.market ?? {}, period, mode);
   const volumesByMake = Object.fromEntries(Object.entries(result.byMake).map(([make, months]) =>
@@ -254,16 +255,17 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
     const gap = region ? row.local : row.gaps[0];
     return gap && gap.gap >= 0.05 ? [{ ...gap, name: row.name, make: row.make }] : [];
   }).sort((a, b) => b.gap - a.gap)[0];
-  return <>
-  {result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
+  const coverage = result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
     <summary><strong>半径覆盖试算 · {period} {modeLabel(mode)}</strong>
       <span>{planned?.length ? "开网建议 · 人口、上牌、充电与商圈" : "按销售点估算可触达的上牌量"}</span></summary>
     {radiusOpen && <Suspense fallback={<span role="status">正在加载人口权重…</span>}>
-      <SwissRadiusCoverage names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
+      <SwissRadiusCoverage model={model} names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
         select={select} units={(code, make, bev) => registrationTotal(
           (make ? volumesByMake[make] : market) ?? {}, bev ? "bev" : vehicle, code)} />
     </Suspense>}
-  </details>}
+  </details>;
+  return <>
+  {!model && coverage}
   {rows.length > 0 && <div className="swiss-productivity">
     <div role="group" aria-label="单店销能口径" className="swiss-switch">
       {(Object.keys(productivityModes) as ProductivityMode[]).map(key =>
@@ -274,27 +276,29 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   </div>}
   {region !== undefined && rows.length > 0 && <section className="swiss-verdict" aria-label="竞品网络结论">
     <strong>{region ? names[region] : "全国"} · {period} {modeLabel(mode)}</strong>
+    {model && <small>仅计 {model} 上牌 ÷ 品牌销售网点，非各店实际成交。</small>}
     {rows.length === 1 && <span>{first.name} · {codes.length} 州分布匹配度 {first.match.toFixed(1)}%
       {first.local && ` · 本州上牌 ${(100 * first.local.units / first.total).toFixed(1)}% / 网点 ${(100 * first.local.stores / first.stores).toFixed(1)}%`}</span>}
-    {priority ? <button onClick={() => select(priority.make, priority.code)}>
+    {(!planned?.length || !result.market) && (priority ? <button onClick={() => select(priority.make, priority.code)}>
       优先复核 {names[priority.code]} · {priority.name} 的上牌占比高于网点占比 {priority.gap.toFixed(1)} 个百分点 ↗
-    </button> : <span>{region && excludeAI && region === "AI" ? "本次对比已排除 AI 州" : "未见上牌占比明显高于网点占比的区域。"}</span>}
+    </button> : <span>{region && excludeAI && region === "AI" ? "本次对比已排除 AI 州" : "未见上牌占比明显高于网点占比的区域。"}</span>)}
     <table>
       <thead><tr><th>品牌</th><th>网点</th><th>区间上牌</th><th>{basis === "total" ? "辆 / 店" : "辆 / 店 / 月"}</th></tr></thead>
       <tbody>{rows.map(row => {
         const area = region ? row.local : { stores: row.stores, units: row.total };
-        return <tr key={row.make}><th>{row.name}{row.productivity.spike && <small className="swiss-spike">异动</small>}</th><td>{format(area?.stores)}</td>
+        return <tr key={row.make}><th>{row.name}{model && " · " + model}{row.productivity.spike && <small className="swiss-spike">异动</small>}</th><td>{format(area?.stores)}</td>
           <td>{format(area?.units)}</td><td>{row.productivity.value}
             {row.productivity.note && <small>{row.productivity.note}</small>}</td></tr>;
       })}</tbody>
     </table>
     {rows.map(row => row.productivity.spike && <span key={row.make} className="swiss-spike">
-      {row.name} · {period} · {row.productivity.spike}
+      {row.name}{model && " · " + model} · {period} · {row.productivity.spike}
     </span>)}
     <details><summary>单店突增判定</summary>
       <small>截止月、近 3 个月月均分别与各自此前 3 个月均值比较。增长 ≥50%，每店多 ≥1 辆且合计多 ≥5 辆；零基数标起量，缺月不提示。</small>
     </details>
   </section>}
+  {model && coverage}
   <details className="swiss-match">
     <summary>
       <strong>品牌网络匹配 · {period} {modeLabel(mode)}{excludeAI && " · 不含 AI 州"}</strong>
@@ -550,15 +554,12 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const selectedCount = counts[selected];
   const scope = vehicle === "bev" ? " BEV 乘用车" : "";
 
-  const navigation = <nav className="swiss-presets" aria-label="地图视图">
-    <button aria-pressed={view === "network" && layers.rivals} onClick={() => {
-      setView("network"); setLayers({ ...layers, rivals: true, planned: false });
-    }}>竞品网络</button>
-    {!!report?.plannedDealers?.length && <button aria-pressed={planning && !overlay} onClick={() => {
-      setView("network"); setLayers({ ...layers, rivals: false, planned: true }); setSelected(""); setPlanSearch("");
-    }}>O&amp;J 规划 · {report.plannedDealers.length}</button>}
-    <button aria-pressed={view === "cantons"} onClick={() => setView("cantons")}>州级上牌</button>
-    <button aria-pressed={view === "shops"} onClick={() => setView("shops")}>商家地图</button>
+  const model = filters.model?.length === 1 ? filters.model[0] : undefined;
+  const networkMakes = model && !filters.make?.length ? data?.options?.make : filters.make;
+  const navigation = <nav className="swiss-views" aria-label="地图视图">
+    {view !== "network" && <button onClick={() => setView("network")}>返回网点地图</button>}
+    {view !== "cantons" && <button onClick={() => setView("cantons")}>州级上牌</button>}
+    {view !== "shops" && <button onClick={() => setView("shops")}>商家地图</button>}
   </nav>;
   return <section className="crud-shell swiss-page" aria-label="瑞士开网地图">
     <div className="swiss-workspace">
@@ -592,7 +593,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       <SwissBusinessMap navigation={navigation} dealers={dealers} layer={registrations ? {
         counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
         network: view === "network" ? {
-          cantons: names, makes: filters.make, setMakes: make => setFilters({ ...filters, make }),
+          cantons: names, makes: networkMakes, setMakes: make => setFilters(model
+            ? { ...filters, make, model: [], version: [] } : { ...filters, make }),
+          models: networkMakes?.length === 1 && (filters.model?.length ?? 0) <= 1 ? data?.options?.model : undefined,
+          model, setModel: value => setFilters({ ...filters, make: networkMakes, model: value ? [value] : [], version: [] }),
           plan: planning && !overlay ? { search: planSearch, setSearch: setPlanSearch } : undefined,
           layers, hasPlan: Boolean(report?.plannedDealers?.length),
           toggle: key => setLayers(previous => ({ ...previous, [key]: !previous[key] })),
@@ -669,7 +673,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
               ? <p role="status">所选时段缺少 SwissDeck 分类，请从统一月更入口重新导入含「车型类别」的分州表。</p>
               : period && report?.options?.make?.length && vehicle !== "lcv" ?
               <BrandComparison radius={{ km, setKm, excludeAI, setExcludeAI, auto: view === "network" && (!planning || overlay) }}
-                region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
+                region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={networkMakes?.length ? networkMakes : report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
                 setSelected(code);
                 if (view === "network" && report.plannedDealers?.length) {
                   setLayers({ ...layers, planned: true, rivals: true, shade: true });
