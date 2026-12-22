@@ -5,6 +5,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
 import { siteGrid } from "../../pages/swissPointLayers";
+import { sampleReach } from "../../pages/SwissRadiusCoverage";
+import { contextPoints } from "../../pages/swissContext";
+import residents from "../../assets/swiss-residents-2025.json";
+import income from "../../assets/swiss-income.json";
 import { network, salesSites } from "../../pages/swissSales";
 import { gridPoint, populationReach } from "../../pages/SwissPopulation";
 import population from "../../assets/swiss-population-2025.json";
@@ -341,8 +345,17 @@ it("uses a shared rolling window across years, moves its endpoint and never make
   const verdict = await screen.findByLabelText("竞品网络结论");
   expect(verdict.querySelector("tbody tr td:nth-child(3)")?.textContent).toBe("90");
   fireEvent.change(slider, { target: { value: "11" } });
-  expect(screen.getByLabelText("Zürich · 78")).toBeTruthy();
+  expect(screen.getByLabelText("Zürich · 77")).toBeTruthy();
+  const from = screen.getByLabelText("上牌起始月");
+  fireEvent.change(from, { target: { value: "5" } });
+  expect(screen.getByText("2026-04 — 2026-10")).toBeTruthy();
+  expect(verdict.querySelector("tbody tr td:nth-child(3)")?.textContent).toBe("63");
+  fireEvent.change(from, { target: { value: "12" } });
+  expect(from.getAttribute("aria-valuetext")).toBe("2026-10");
+  expect(screen.getByLabelText("Zürich · 12")).toBeTruthy();
+  fireEvent.change(from, { target: { value: "0" } });
   fireEvent.change(slider, { target: { value: "10" } });
+  fireEvent.click(screen.getByText("Rolling 12"));
   expect(screen.getByText(/缺少 2025-10/)).toBeTruthy();
   expect(screen.getByLabelText("Zürich · —")).toBeTruthy();
   fireEvent.click(screen.getByText("最新月"));
@@ -360,15 +373,58 @@ it("overlays plans without inflating rival counts, hides the top banner and keep
   const plan = await screen.findByRole("checkbox", { name: /O&J 规划网点/ });
   fireEvent.click(screen.getByText("BYD"));
   fireEvent.click(plan);
-  expect(screen.queryByLabelText("地图视图")).toBeNull();
+  expect(document.querySelector(".swiss-head")).toBeNull();
+  expect(screen.getByLabelText("地图图层").querySelectorAll("input")).toHaveLength(6);
   expect(screen.getByText("36 个点")).toBeTruthy();
   expect(screen.getByText("Plan ZH")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("叠加州级上牌量"));
   fireEvent.click(screen.getByLabelText("竞品销售网点"));
   expect(screen.getByText("1 个点")).toBeTruthy();
-  expect(screen.queryByLabelText("地图视图")).toBeNull();
+  expect(document.querySelector(".swiss-head")).toBeNull();
   fireEvent.click(screen.getByLabelText("叠加州级上牌量"));
-  expect(screen.getByLabelText("地图视图")).toBeTruthy();
+  for (const title of ["人口密度", "公共充电", "商圈"]) fireEvent.click(screen.getByLabelText(title));
+  fireEvent.click(plan);
+  expect(screen.getByLabelText("地图图层").querySelectorAll("input:checked")).toHaveLength(3);
+  expect(screen.queryByText("Plan ZH")).toBeNull();
+  expect(screen.queryByText("36 个点")).toBeNull();
+  expect(document.querySelector(".swiss-head")).toBeNull();
+  expect(screen.getByLabelText("地图视图").closest("aside")).toBeTruthy();
+});
+
+it("deduplicates overlapping catchments, distinguishes an empty sample and verifies source geography", () => {
+  expect(Object.values(residents).reduce((n, p) => n + p, 0)).toBe(network.population);
+  expect(Object.keys(residents).sort()).toEqual(Object.keys(zeros).sort());
+  expect(Object.keys(income.values).sort()).toEqual([...Object.keys(zeros), "CH"].sort());
+  for (const points of [contextPoints.charging, contextPoints.retail]) {
+    expect(points.every(p => p.code in residents && p.position.every(Number.isFinite))).toBe(true);
+    expect(new Set(points.map(p => p.position.join(","))).size).toBe(points.length);
+    const [{ position: [lon, lat], code }, other] = points;
+    const nearby = sampleReach([points[0], other], [{ lat, lon }, { lat, lon }], 0);
+    const total = other.code === code ? 2 : 1;
+    expect(nearby([code])).toContain("1 / " + total + " ·");
+    expect(nearby(["FL"])).toBe("无样本");
+  }
+});
+
+it("prioritizes rival-only demand and keeps the radius on canton drilldown", async () => {
+  const months = { "2026-11": { cars: { ...zeros, ZH: 120, FL: 5000 } } };
+  const plannedDealers = [{ name: "Plan GE", address: "Genève", lat: 46.21, lon: 6.14, plannedMonth: "2027-02" }];
+  request.mockResolvedValueOnce({ months, plannedDealers, options: { make: ["BYD"] } })
+    .mockResolvedValueOnce({ market: months, byMake: { BYD: months } })
+    .mockResolvedValueOnce({ months, options: { make: ["BYD"] } })
+    .mockResolvedValueOnce({ market: months, byMake: { BYD: months } });
+  render(<SwissRegionsPage />);
+  expect((await screen.findByLabelText("开网建议")).textContent).toContain("优先复核 ZH · 对标 BYD");
+  fireEvent.click(screen.getByText("15 km"));
+  fireEvent.click(screen.getByText("查看 BYD · ZH ↗"));
+  await screen.findByLabelText("开网建议");
+  expect(screen.getByText("15 km").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByText(/CHF 63,593/)).toBeTruthy();
+  expect(screen.getAllByText(/覆盖常住人口 ·/)[0].textContent).toContain("0 / 1,632,918");
+  fireEvent.click(screen.getByText("排除 AI 州复核（仅影响本对比）"));
+  fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "AI" } });
+  expect(screen.queryByLabelText("开网建议")).toBeNull();
+  expect(screen.getAllByText("购物中心商圈样本 · 无样本")).toHaveLength(2);
 });
 
 it("identifies partial networks and soft launches without mixing them into confirmed rankings", async () => {

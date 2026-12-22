@@ -1,10 +1,10 @@
 .swiss-page { font-size: 14px; color: #20344b; }
-.swiss-head, .swiss-switch, .swiss-controls, .swiss-legend, .swiss-search {
+.swiss-switch, .swiss-controls, .swiss-legend, .swiss-search {
   display: flex; align-items: center; gap: 6px;
 }
-.swiss-head { justify-content: space-between; flex-wrap: wrap; }
-.swiss-head h1 { margin: 0; font-size: 20px; letter-spacing: 0; }
-.swiss-head h1 span { color: #1961bb; margin-right: 6px; }
+.swiss-presets { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px; padding: 4px; border-radius: 10px; background: #eef3f8; }
+.swiss-presets button { cursor: pointer; padding: 6px 1px; color: #415973; background: transparent; border: 0; border-radius: 7px; font: 500 12px/1.4 system-ui; }
+.swiss-presets button[aria-pressed=true] { color: #155cb6; background: white; font-weight: 700; box-shadow: 0 1px 4px #12355b20; }
 .swiss-switch { padding: 4px; border-radius: 22px; background: #dfe6ef; }
 .swiss-switch button, .swiss-search button, .swiss-nearby {
   color: #3a5069; font: inherit; border: 0; background: transparent; border-radius: 22px; cursor: pointer;
@@ -14,7 +14,7 @@
   color: #175ec2; background: white; font-weight: 600; box-shadow: 0 1px 5px #12355b26;
 }
 .swiss-workspace { display: flex; gap: 12px; min-width: 0; }
-.swiss-workspace > .filter-sidebar { position: static; max-height: clamp(540px, calc(100dvh - 185px), 1200px); }
+.swiss-workspace > .filter-sidebar { position: static; max-height: max(540px, calc(100dvh - 125px)); }
 .swiss-workspace .filter-sidebar-rail { position: sticky; top: -12px; padding-top: 10px; background: #171b20; z-index: 1; }
 .swiss-applied { display: flex; flex-wrap: wrap; gap: 4px; max-height: 96px; overflow: auto; flex-shrink: 0; }
 .swiss-applied button {
@@ -23,7 +23,7 @@
 }
 .swiss-workspace > .page-loading-shell, .swiss-live {
   flex: 1; min-width: 0;
-  height: clamp(540px, calc(100dvh - 185px), 1200px); min-height: 0;
+  height: max(540px, calc(100dvh - 125px)); min-height: 0;
 }
 .swiss-live {
   display: grid; grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: 100%;
@@ -48,12 +48,15 @@
 .swiss-brands button[aria-pressed=true] { color: white; background: #155cb6; border-color: #155cb6; }
 .swiss-network label { font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .swiss-network input { accent-color: #155cb6; }
-.swiss-layers { display: grid; gap: 7px; border-block: 1px solid #e7edf4; padding: 9px 0; }
-.swiss-layers i { width: 9px; height: 9px; background: #1686ae; border-radius: 50%; }
+.swiss-layers { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 2px; border-block: 1px solid #e7edf4; padding: 9px 0; }
+.swiss-layers label { gap: 4px; font-size: 12px; line-height: 1.4; }
+.swiss-layers input { margin: 0; }
+.swiss-layers i { flex-shrink: 0; width: 9px; height: 9px; background: #1686ae; border-radius: 50%; }
 .swiss-layers i.planned, .swiss-pin[data-planned=true]::before { background: #d25314; }
-.swiss-workspace[data-stacked=true] :is(.swiss-live, .filter-sidebar) {
-  height: clamp(540px, calc(100dvh - 125px), 1260px); max-height: none;
-}
+.swiss-layers i.shade { background: #1556b4; border-radius: 2px; }
+.swiss-layers i.population { background: #e88328; box-shadow: 0 0 5px #ffac38; }
+.swiss-layers i.charging { background: #008557; }
+.swiss-layers i.retail { background: #9e3489; }
 .swiss-network > select { padding: 8px; color: #20344b; background: white; border: 1px solid #d4dfec; border-radius: 8px; font: inherit; }
 .swiss-network-counts {
   display: grid; grid-template-columns: repeat(3, 1fr); padding: 10px 0; background: #f1f6fa;
@@ -151,6 +154,9 @@
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
 .swiss-summary { display: grid; gap: 14px; overflow-y: auto; }
 .swiss-match { padding: 11px 13px; background: #f0f6ff; border-radius: 12px; line-height: 1.55; font-size: 13px; }
+.swiss-advice { padding: 11px 12px; margin: 8px 0; border-left: 3px solid #008074; border-radius: 0 8px 8px 0; background: white; color: #284661; }
+.swiss-advice strong { font-size: 15px; color: #00685e; }
+.swiss-advice span { line-height: 1.55; }
 .swiss-match summary { cursor: pointer; color: #173d76; }
 .swiss-match span, .swiss-match small, .swiss-match label { display: block; margin-top: 4px; }
 .swiss-match div { border-top: 1px solid #d1dff3; margin: 8px 0; padding-top: 8px; }
@@ -196,13 +202,18 @@
 .swiss-time .swiss-switch { background: #edf2f7; padding: 3px; }
 .swiss-time .swiss-switch button { flex: 1; padding: 6px; }
 .swiss-time strong { color: #183b60; font-size: 14px; }
-.swiss-time input[type=range] { appearance: none; width: 100%; height: 5px; border-radius: 6px; margin: 6px 0; accent-color: #1663c7; cursor: pointer; }
+.swiss-time .time-axis-dual-slider { height: 24px; margin: 0; }
+.swiss-time .dual-slider-track { left: 9px; right: 9px; background: #dde8f3; height: 5px; border-radius: 6px; }
+.swiss-time .dual-slider-highlight { background: #1663c7; border-radius: 6px; }
+.swiss-time .dual-slider-input { width: calc(100% - 17px); }
+.swiss-time .dual-slider-end { left: 17px; }
+.swiss-time .dual-slider-input:focus-visible { outline: 2px solid #70aaf0; outline-offset: 2px; }
 .swiss-time input[type=range]::-webkit-slider-thumb {
   appearance: none; width: 15px; height: 15px; border: 2px solid white; border-radius: 50%;
   background: #1663c7; box-shadow: 0 0 0 1px #1663c7;
 }
 .swiss-time input[type=month], .swiss-time button:disabled { font: inherit; color: inherit; }
-.swiss-time input[type=month] { width: 122px; border: 1px solid #dde5ee; border-radius: 5px; padding: 2px; }
+.swiss-time input[type=month] { min-width: 0; width: min(45%, 140px); border: 1px solid #dde5ee; border-radius: 5px; padding: 2px; }
 .swiss-time button:not(.swiss-switch button) { border: none; background: none; color: #175ec2; font: inherit; cursor: pointer; }
 .swiss-time button:disabled { opacity: .5; }
 .swiss-time small { color: #935200; }
@@ -221,8 +232,6 @@
 .swiss-tools [role="alert"] { color: var(--c-danger); }
 @media (max-width: 760px) {
   .crud-shell.swiss-page { padding: 10px; gap: 10px; }
-  .swiss-head h1 { font-size: 16px; }
-  .swiss-head h1 span { display: block; font-size: 12px; }
   .swiss-switch button { padding: 7px 10px; font-size: 13px; }
   .swiss-live { display: flex; flex-direction: column; height: auto; }
   .swiss-streets { height: clamp(300px, 48dvh, 520px); }

@@ -63,9 +63,18 @@ function incompleteTotal(month: Month, code: string): boolean {
 const cantonCodes = geo.features.map(feature => feature.properties.code);
 
 const modes = { rolling12: "Rolling 12", ytd: "年内累计", month: "当月" };
-type Mode = keyof typeof modes;
+type Mode = keyof typeof modes | { start: string };
+
+function modeLabel(mode: Mode): string {
+  return typeof mode === "string" ? modes[mode] : "自选区间";
+}
+
+function priorMode(mode: Mode): Mode {
+  return typeof mode === "string" ? mode : { start: shiftPeriod(mode.start, -12) };
+}
 
 function startOf(period: string, mode: Mode): string {
+  if (typeof mode !== "string") return mode.start;
   if (!period || mode === "month") return period;
   return mode === "rolling12" ? shiftPeriod(period, -11) : period.slice(0, 4) + "-01";
 }
@@ -141,8 +150,8 @@ function NetworkSnapshot({ canton }: { canton: string | null }): ReactElement {
   </details>;
 }
 
-function BrandComparison({ filters, available, period, mode, vehicle, select, region, planned, overlay }: {
-  overlay: boolean;
+function BrandComparison({ filters, available, period, mode, vehicle, select, region, planned, radius }: {
+  radius: { km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
   mode: Mode;
   planned?: PlannedDealer[];
   region?: string;
@@ -152,8 +161,8 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
     !partial && (filters.make?.length ? filters.make : available).includes(make)), [filters.make, available]);
   const [result, setResult] = useState<{ filters: Selections; byMake?: BrandVolumes; market?: Dataset["months"] }>();
   const [expanded, setRadiusOpen] = useState<boolean>();
-  const radiusOpen = expanded ?? (overlay && brands.length === 1);
-  const [excludeAI, setExcludeAI] = useState(false);
+  const radiusOpen = expanded ?? (radius.auto && Boolean(planned?.length));
+  const { excludeAI, setExcludeAI } = radius;
   useEffect(() => {
     if (!brands.length) return;
     const controller = new AbortController();
@@ -207,16 +216,16 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   }).sort((a, b) => b.gap - a.gap)[0];
   return <>
   {result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
-    <summary><strong>半径覆盖试算 · {period} {modes[mode]}</strong>
-      <span>按销售点估算可触达的上牌量</span></summary>
+    <summary><strong>半径覆盖试算 · {period} {modeLabel(mode)}</strong>
+      <span>{planned?.length ? "开网建议 · 人口、上牌、充电与商圈" : "按销售点估算可触达的上牌量"}</span></summary>
     {radiusOpen && <Suspense fallback={<span role="status">正在加载人口权重…</span>}>
-      <SwissRadiusCoverage brands={brands} planned={planned} region={region} excludeAI={excludeAI}
+      <SwissRadiusCoverage names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
         select={select} units={(code, make, bev) => registrationTotal(
           (make ? volumesByMake[make] : market) ?? {}, bev ? "bev" : vehicle, code)} />
     </Suspense>}
   </details>}
   {region !== undefined && rows.length > 0 && <section className="swiss-verdict" aria-label="竞品网络结论">
-    <strong>{region ? names[region] : "全国"} · {period} {modes[mode]}</strong>
+    <strong>{region ? names[region] : "全国"} · {period} {modeLabel(mode)}</strong>
     {rows.length === 1 && <span>{first.name} · {codes.length} 州分布匹配度 {first.match.toFixed(1)}%
       {first.local && ` · 本州上牌 ${(100 * first.local.units / first.total).toFixed(1)}% / 网点 ${(100 * first.local.stores / first.stores).toFixed(1)}%`}</span>}
     {priority ? <button onClick={() => select(priority.make, priority.code)}>
@@ -234,7 +243,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   </section>}
   <details className="swiss-match">
     <summary>
-      <strong>品牌网络匹配 · {period} {modes[mode]}{excludeAI && " · 不含 AI 州"}</strong>
+      <strong>品牌网络匹配 · {period} {modeLabel(mode)}{excludeAI && " · 不含 AI 州"}</strong>
       {rows.length > 1 && first.match.toFixed(1) !== last.match.toFixed(1)
         ? <span>{first.name} 分布最接近（{first.match.toFixed(1)}%）；{last.name} 偏差最大（{last.match.toFixed(1)}%）。</span>
         : first ? <span>{first.name} 匹配 {first.match.toFixed(1)}% · 有店州覆盖 {first.reach.toFixed(1)}% 上牌</span>
@@ -265,8 +274,8 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
 function compareLastYear(months: Dataset["months"], period: string, vehicle: Vehicle, code: string | null, mode: Mode): string {
   const baseline = shiftPeriod(period, -12);
   const now = registrationTotal(periodMonth(months, period, mode), vehicle, code);
-  const then = registrationTotal(periodMonth(months, baseline, mode), vehicle, code);
-  const label = mode === "rolling12" ? "Rolling 12：" : `1–${Number(period.slice(-2))} 月累计：`;
+  const then = registrationTotal(periodMonth(months, baseline, priorMode(mode)), vehicle, code);
+  const label = typeof mode !== "string" ? "自选区间：" : mode === "rolling12" ? "Rolling 12：" : `1–${Number(period.slice(-2))} 月累计：`;
   if (now == null) return mode !== "month" ? label + "缺月，暂不计算" : "同比：当月或去年同期数据不完整";
   const prefix = mode !== "month" ? `${label}${format(now)} 辆 · 去年同期` : baseline;
   if (then == null) return mode !== "month" ? prefix + "数据不完整" : "同比：当月或去年同期数据不完整";
@@ -290,7 +299,7 @@ function swissBevBenchmark(current: Month, ytd: boolean, share: number): string 
 function bevMix(months: Dataset["months"], period: string, code: string | null, mode: Mode): ReactElement {
   const current = periodMonth(months, period, mode);
   const ytd = mode !== "month";
-  const label = mode === "rolling12" ? "近 12 个月：" : "年初至今：";
+  const label = typeof mode !== "string" ? "自选区间：" : mode === "rolling12" ? "近 12 个月：" : "年初至今：";
   const cars = registrationTotal(current, "cars", code);
   const electric = registrationTotal(current, "bev", code);
   const scope = ytd ? "累计" : "本月";
@@ -299,7 +308,7 @@ function bevMix(months: Dataset["months"], period: string, code: string | null, 
   }
   if (!cars) return <span>{scope}乘用车为零，不计算 BEV 占比</span>;
   const share = 100 * electric / cars;
-  const baseline = periodMonth(months, shiftPeriod(period, -12), mode);
+  const baseline = periodMonth(months, shiftPeriod(period, -12), priorMode(mode));
   const priorCars = registrationTotal(baseline, "cars", code);
   const priorElectric = registrationTotal(baseline, "bev", code);
   let change: string;
@@ -348,14 +357,18 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [month, setMonth] = useState<string>("");
   const [vehicle, setVehicle] = useState<Vehicle>("cars");
   const [chosenMode, setMode] = useState<Mode>();
+  const [km, setKm] = useState(28);
+  const [excludeAI, setExcludeAI] = useState(false);
   const [rankGrowth, setRankGrowth] = useState(false);
   const [selected, setSelected] = useState<string>("");
   const [locations, setLocations] = useState<string>("");
-  const [view, setView] = useState<"network" | "shops" | "cantons" | "planned" | "both">("network");
+  const [view, setView] = useState<"network" | "shops" | "cantons">("network");
   const [planSearch, setPlanSearch] = useState("");
-  const [shade, setShade] = useState(false);
-  const planning = view === "planned" || view === "both";
-  const stacked = view === "both" || (shade && (view === "planned" || view === "network"));
+  const [layers, setLayers] = useState({
+    rivals: true, planned: false, shade: false, population: false, charging: false, retail: false,
+  });
+  const planning = view === "network" && layers.planned;
+  const overlay = planning && layers.rivals;
   const registrations = view !== "shops";
   const [showDemand, setShowDemand] = useState(false);
   const needsReport = registrations || showDemand;
@@ -397,7 +410,14 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const period = month || latest;
   const mode = chosenMode ?? (periods.length >= 12 ? "rolling12" : "month");
   const start = startOf(period, mode);
-  const position = (p: string): number => 100 * Math.max(0, periods.indexOf(p)) / Math.max(1, periods.length - 1);
+  function changeRange(from: string, to: string): void {
+    if (!periods.includes(from) || !periods.includes(to) || from > to) return;
+    setMode(from === to ? "month" : { start: from });
+    setMonth(to);
+  }
+  const startIndex = Math.max(0, periods.indexOf(start));
+  const endIndex = periods.indexOf(period);
+  const step = 100 / Math.max(1, periods.length - 1);
   const missing: string[] = [];
   for (let p = start; p && p <= period; p = shiftPeriod(p, 1)) {
     if (!report?.months[p]) missing.push(p);
@@ -419,10 +439,10 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [registrations, selected, period, mode, vehicle]);
+  }, [registrations, selected, period, start, vehicle]);
 
   const current = periodMonth(data?.months ?? {}, period, mode);
-  const previous = rankGrowth ? periodMonth(data?.months ?? {}, shiftPeriod(period, -12), mode) : null;
+  const previous = rankGrowth ? periodMonth(data?.months ?? {}, shiftPeriod(period, -12), priorMode(mode)) : null;
   const counts = countsFor(current, vehicle);
   const ranking = geo.features.map(({ properties: { code } }) => ({ code, count: counts[code] }))
     .sort((a, b) => (b.count ?? -1) - (a.count ?? -1));
@@ -433,7 +453,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const partial = vehicle === "all" && mapped.some(({ code }) => incompleteTotal(current, code));
   const { dealers, invalid } = useMemo(() => {
     if (planning) {
-      const query = view === "planned" ? planSearch.trim().toLowerCase() : "";
+      const query = !overlay ? planSearch.trim().toLowerCase() : "";
       const sites = (report?.plannedDealers ?? []).flatMap(site => {
         const canton = cantonAt([site.lon, site.lat]);
         if ((selected && selected !== canton) || !(site.name + " " + site.address).toLowerCase().includes(query)) return [];
@@ -449,7 +469,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       return [{ name, lat, lon, address: address.join(", "), canton: cantonAt([lon, lat]) }];
     });
     return { dealers, invalid: lines.length - dealers.length };
-  }, [locations, planning, view, report?.plannedDealers, selected, planSearch]);
+  }, [locations, planning, overlay, report?.plannedDealers, selected, planSearch]);
   const pinned = new Set(dealers.flatMap(({ canton }) => canton ? [canton] : []));
   const unmatched = dealers.filter(dealer => !dealer.canton).length;
   const pinnedTotal = mapped.filter(item => pinned.has(item.code)).reduce((sum, item) => sum + item.count, 0);
@@ -476,20 +496,18 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const selectedCount = counts[selected];
   const scope = vehicle === "bev" ? " BEV 乘用车" : "";
 
-  return <section className="crud-shell swiss-page">
-    {!stacked && <header className="swiss-head">
-      <h1><span>SwissDeck</span> 瑞士开网地图</h1>
-      <div className="swiss-switch" role="group" aria-label="地图视图">
-        <button aria-pressed={view === "network"} onClick={() => setView("network")}>竞品网络</button>
-        {!!report?.plannedDealers?.length && <button aria-pressed={planning}
-          onClick={() => { setView("planned"); setSelected(""); setPlanSearch(""); }}>
-          O&amp;J 规划 · {report.plannedDealers.length}
-        </button>}
-        <button aria-pressed={view === "cantons"} onClick={() => setView("cantons")}>州级上牌</button>
-        <button aria-pressed={view === "shops"} onClick={() => setView("shops")}>商家地图</button>
-      </div>
-    </header>}
-    <div className="swiss-workspace" data-stacked={stacked}>
+  const navigation = <nav className="swiss-presets" aria-label="地图视图">
+    <button aria-pressed={view === "network" && layers.rivals} onClick={() => {
+      setView("network"); setLayers({ ...layers, rivals: true, planned: false });
+    }}>竞品网络</button>
+    {!!report?.plannedDealers?.length && <button aria-pressed={planning && !overlay} onClick={() => {
+      setView("network"); setLayers({ ...layers, rivals: false, planned: true }); setSelected(""); setPlanSearch("");
+    }}>O&amp;J 规划 · {report.plannedDealers.length}</button>}
+    <button aria-pressed={view === "cantons"} onClick={() => setView("cantons")}>州级上牌</button>
+    <button aria-pressed={view === "shops"} onClick={() => setView("shops")}>商家地图</button>
+  </nav>;
+  return <section className="crud-shell swiss-page" aria-label="瑞士开网地图">
+    <div className="swiss-workspace">
       {registrations && report?.options && <CollapsibleFilterSidebar
         collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)}
         kicker="CH / Filter Stack" title="上牌筛选" summary={active.length ? `已选 ${active.length} 项` : "瑞士 · 全部"}
@@ -497,6 +515,12 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         expandedTitle="Expand filters" collapsedTitle="Collapse filters">
         <div className="filter-sidebar-hint">品牌联动竞品网点，其他条件仅影响上牌数据。</div>
         <button className="btn btn-sm btn-secondary" onClick={() => setFilters({})}>重置筛选</button>
+        {!collapsed && filtering && <div className="swiss-applied">
+          {active.map(({ key, label }) => <button key={key} type="button"
+            onClick={() => setFilters({ ...filters, [key]: [] })}>
+            {label} · {filters[key]?.slice(0, 2).join(" / ")}{(filters[key]?.length ?? 0) > 2 && "…"} ×
+          </button>)}
+        </div>}
         {!collapsed && dimensions.map(({ key, label }) => {
           if (!report.options?.[key]?.length) return null;
           const selectedValues = filters[key] ?? [];
@@ -511,13 +535,13 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         })}
       </CollapsibleFilterSidebar>}
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
-      <SwissBusinessMap dealers={dealers} layer={registrations ? {
+      <SwissBusinessMap navigation={navigation} dealers={dealers} layer={registrations ? {
         counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
-        network: view === "network" || planning ? {
+        network: view === "network" ? {
           cantons: names, makes: filters.make, setMakes: make => setFilters({ ...filters, make }),
-          plan: view === "planned" ? { search: planSearch, setSearch: setPlanSearch } : undefined,
-          overlay: view === "both", shade, setShade,
-          setLayers: report?.plannedDealers?.length ? setView : undefined,
+          plan: planning && !overlay ? { search: planSearch, setSearch: setPlanSearch } : undefined,
+          layers, hasPlan: Boolean(report?.plannedDealers?.length),
+          toggle: key => setLayers(previous => ({ ...previous, [key]: !previous[key] })),
         } : undefined,
       } : null}
         validPins={!invalid && !unmatched}
@@ -536,7 +560,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
                 : !data ? "正在读取分州月报…"
                 : !period ? "尚未发布瑞士分州月报。"
                 : <>
-                  <strong>{names[code]} · {period}{mode !== "month" && " " + modes[mode]} · BEV 上牌{bev == null ? "无记录" : ` ${format(bev)} 辆`}</strong>
+                  <strong>{names[code]} · {period}{mode !== "month" && " " + modeLabel(mode)} · BEV 上牌{bev == null ? "无记录" : ` ${format(bev)} 辆`}</strong>
                   {bev != null && <>
                     <span>{compareLastYear(data.months, period, "bev", code, mode)}</span>
                     {bevMix(data.months, period, code, mode)}
@@ -547,12 +571,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             </section>}
           </>;
         }}>
-        <>{filtering && !stacked && <div className="swiss-applied">
-          {active.map(({ key, label }) => <button key={key} type="button"
-            onClick={() => setFilters({ ...filters, [key]: [] })}>
-            {label} · {filters[key]?.slice(0, 2).join(" / ")}{(filters[key]?.length ?? 0) > 2 && "…"} ×
-          </button>)}
-        </div>}
+        <>
         {error ? <p role="alert">{error}{filtering && <button onClick={() => setResult(undefined)}>重试</button>}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
           <div className="swiss-summary">
             <div className="swiss-controls">
@@ -564,14 +583,26 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
                 <div><strong>{start === period ? period : start + " — " + period}</strong>
                   <button type="button" disabled={period === latest} onClick={() => setMonth("")}>最新月</button>
                 </div>
-                <input type="range" min={0} max={periods.length - 1} value={periods.indexOf(period)}
-                  style={{ background: `linear-gradient(to right, #dfe8f1 ${position(start)}%, #1675c5 ${position(start)}% ${position(period)}%, #dfe8f1 ${position(period)}%)` }}
-                  aria-label="上牌截止月" aria-valuetext={period}
-                  onChange={e => setMonth(periods[Number(e.target.value)])} />
-                <div><span>{periods[0]}</span>
+                <div className="time-axis-dual-slider">
+                  <div className="dual-slider-track"><div className="dual-slider-highlight"
+                    style={{ left: startIndex * step + "%", width: (endIndex - startIndex) * step + "%" }} /></div>
+                  <input className="dual-slider-input dual-slider-start" type="range" min={0} max={periods.length - 1}
+                    aria-label="上牌起始月" aria-valuetext={start} value={startIndex}
+                    onChange={e => changeRange(periods[Math.min(e.target.valueAsNumber, endIndex)], period)} />
+                  <input className="dual-slider-input dual-slider-end" type="range" min={0} max={periods.length - 1}
+                    aria-label="上牌截止月" aria-valuetext={period} value={endIndex}
+                    onChange={e => changeRange(periods[Math.min(e.target.valueAsNumber, startIndex)], periods[e.target.valueAsNumber])} />
+                </div>
+                <div>
+                  <input type="month" aria-label="上牌开始月份" min={periods[0]} max={period} value={start}
+                    onChange={e => changeRange(e.target.value, period)} />
+                  <span>至</span>
                   <input type="month" aria-label="上牌月份" min={periods[0]} max={latest} value={period}
-                    onChange={e => { if (periods.includes(e.target.value)) setMonth(e.target.value); }} />
-                  <span>{latest}</span>
+                    onChange={e => {
+                      const value = e.target.value;
+                      if (typeof mode !== "string") changeRange(value < start ? value : start, value);
+                      else if (periods.includes(value)) setMonth(value);
+                    }} />
                 </div>
                 {missing.length > 0 ? <small role="status">缺少 {missing.join("、")}，不计算区间合计。</small>
                   : !chosenMode && periods.length < 12 && <small>历史不足 12 个月，当前显示单月。</small>}
@@ -583,9 +614,13 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             {period && vehicle === "deck" && periods.some(p => p >= start && p <= period && !report?.months[p]?.deck)
               ? <p role="status">所选时段缺少 SwissDeck 分类，请从统一月更入口重新导入含「车型类别」的分州表。</p>
               : period && report?.options?.make?.length && vehicle !== "lcv" ?
-              <BrandComparison overlay={view === "both"} region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
+              <BrandComparison radius={{ km, setKm, excludeAI, setExcludeAI, auto: view === "network" && (!planning || overlay) }}
+                region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
                 setSelected(code);
-                setFilters({ ...filters, make: [make] });
+                if (view === "network" && report.plannedDealers?.length) {
+                  setLayers({ ...layers, planned: true, rivals: true, shade: true });
+                }
+                if (filters.make?.length !== 1 || filters.make[0] !== make) setFilters({ ...filters, make: [make] });
               }} /> : !period || !report?.options?.make?.length ? <NetworkSnapshot canton={selected} /> : null}
             <div className="swiss-data">
               <div>分州文件合计<strong>{format(Object.keys(counts).length ? total : undefined)}</strong></div>
@@ -610,7 +645,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
               </>}
               {showLeaders && <details className="swiss-tools">
                 <summary>
-                  {mode === "ytd" ? `1–${Number(period.slice(-2))} 月累计` : modes[mode]} · {rankScope}上牌{rankGrowth && "净增"}{gaps.length ? `前 ${gaps.length} 名` : "排名"}
+                  {mode === "ytd" ? `1–${Number(period.slice(-2))} 月累计` : modeLabel(mode)} · {rankScope}上牌{rankGrowth && "净增"}{gaps.length ? `前 ${gaps.length} 名` : "排名"}
                   <span> · {rankGrowth ? "去年同期 → 本期" : `占瑞士${scope}上牌比例`}</span>
                 </summary>
                 <div className="swiss-gap-controls">
@@ -636,7 +671,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
             <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
             {period && (selected || allCantons) && <div className="swiss-legend">
-              {!selected && <strong>瑞士 26 州 · {mode === "month" ? "本月" : modes[mode]} {format(mappedTotal)} 辆</strong>}
+              {!selected && <strong>瑞士 26 州 · {mode === "month" ? "本月" : modeLabel(mode)} {format(mappedTotal)} 辆</strong>}
               <span>{compareLastYear(data.months, period, vehicle, trendCanton, mode)}</span>
               {offerYtd && <span>{compareLastYear(data.months, period, vehicle, trendCanton, "ytd")}</span>}
               {vehicle === "bev" && (!selected || selectedCount != null) && <>

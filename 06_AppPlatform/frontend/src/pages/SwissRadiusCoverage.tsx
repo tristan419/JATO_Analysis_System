@@ -1,6 +1,9 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import cantonWeights from "../assets/swiss-canton-weights-2025.json";
 import population from "../assets/swiss-population-2025.json";
+import residents from "../assets/swiss-residents-2025.json";
+import income from "../assets/swiss-income.json";
+import { contextPoints, samples } from "./swissContext";
 import { populationReach, RadiusControl } from "./SwissPopulation";
 import { salesSites } from "./swissSales";
 import type { Point } from "./swissBusinesses";
@@ -30,6 +33,28 @@ export function cantonReach(sites: Point[], km: number, planned: Point[] = []) {
   });
 }
 
+const inhabitants: Record<string, number> = residents;
+const medians: Record<string, number> = income.values;
+const number = (n: number): string => Math.round(n).toLocaleString("en-US");
+
+export function sampleReach(points: typeof contextPoints.retail, sites: Point[], km: number) {
+  const hit = inside(sites, km);
+  const byCode: Record<string, { total: number; reached: number }> = {};
+  for (const { code, position } of points) {
+    const row = byCode[code] ??= { total: 0, reached: 0 };
+    row.total++;
+    if (hit(position)) row.reached++;
+  }
+  return (codes: string[]): string => {
+    let total = 0, reached = 0;
+    for (const code of codes) {
+      total += byCode[code]?.total ?? 0;
+      reached += byCode[code]?.reached ?? 0;
+    }
+    return total ? `${number(reached)} / ${number(total)} · ${(100 * reached / total).toFixed(1)}%` : "无样本";
+  };
+}
+
 function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => number | undefined) {
   let total = 0, reach = 0;
   for (const { code, share } of rows) {
@@ -44,53 +69,105 @@ function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => 
 type Brand = { make: string; name: string };
 const noPlan: Point[] = [];
 
-export default function SwissRadiusCoverage({ brands, planned = noPlan, units, region, excludeAI, select }: {
+export default function SwissRadiusCoverage({ brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
+  names: Record<string, string>; setExcludeAI: (value: boolean) => void;
+  km: number; setKm: (km: number) => void;
   brands: Brand[]; planned?: Point[]; region?: string; excludeAI: boolean;
   units: (code: string, make?: string, bev?: boolean) => number | undefined;
   select: (make: string, code: string) => void;
 }): ReactElement {
-  const [km, setKm] = useState(28);
   const networks = useMemo(() => {
     const groups: (Brand & { sites: Point[] })[] = brands.map(({ make, name }) => ({ make, name, sites: salesSites([make], "", "", false) }));
     if (planned.length) groups.unshift({ make: "", name: "O&J 规划", sites: planned });
     return groups.map(({ make, name, sites }) => {
       const { total, reached } = populationReach(population, sites, km);
-      return { make, name, count: sites.length, pop: (100 * reached / total).toFixed(2), rows: cantonReach(sites, km, make ? planned : []) };
+      return { make, name, sites, count: sites.length, rows: cantonReach(sites, km, make ? planned : []),
+        population: number(reached) + " / " + number(total) + " · " + (100 * reached / total).toFixed(2) + "%",
+        charging: sampleReach(contextPoints.charging, sites, km),
+        retail: sampleReach(contextPoints.retail, sites, km) };
     });
   }, [brands, planned, km]);
   const scores = networks.map(network => {
     const { make } = network;
     const rows = network.rows.filter(({ code }) => (!region || code === region) && (!excludeAI || code !== "AI"));
+    const codes = rows.map(row => row.code);
+    const people = covered(rows, code => inhabitants[code]);
+    const pop = !region && !excludeAI ? network.population : people && people.amount + " · " + people.percent;
     const brand = make ? covered(rows, code => units(code, make)) : undefined;
     const gaps = brand && planned.length ? rows.map(({ code, gap }) => ({
-      make, name: network.name, code, value: gap * (units(code, make) ?? 0),
+      make, name: network.name, code, value: gap * (units(code, make) ?? 0), people: gap * inhabitants[code],
     })) : [];
-    return { ...network, gaps, brand, market: covered(rows, units), bev: covered(rows, code => units(code, undefined, true)) };
+    return { ...network, rows, gaps, brand, pop, charging: network.charging(codes), retail: network.retail(codes),
+      market: covered(rows, units), bev: covered(rows, code => units(code, undefined, true)) };
   });
   const plan = scores.find(item => !item.make);
-  const top = scores.flatMap(item => item.gaps).sort((a, b) => b.value - a.value)[0];
+  const ranked = scores.flatMap(item => item.gaps).filter(g => g.value >= 0.5)
+    .sort((a, b) => b.value - a.value || b.people - a.people);
+  const top = ranked[0];
+  const comparison = scores.find(item => item.make === top?.make);
+  const incomeCode = region || top?.code || "CH";
+  const median = medians[incomeCode];
+  const second = ranked.find(g => g.code !== top?.code);
+  const opportunities = useMemo(() => {
+    if (!plan || !comparison || !top) return [];
+    const oj = inside(plan.sites, km), rival = inside(comparison.sites, km);
+    return contextPoints.retail.filter(p => p.code === top.code && !oj(p.position) && rival(p.position)).map(p => {
+      const [lon, lat] = p.position;
+      const near = inside([{ lon, lat }], 3);
+      return { ...p, nearby: contextPoints.charging.filter(s => near(s.position)).length };
+    }).sort((a, b) => b.nearby - a.nearby);
+  }, [plan?.sites, comparison?.sites, km, top?.code]);
+  const best = opportunities[0];
   return <>
+    {top && <section className="swiss-advice" aria-label="开网建议">
+      <strong>优先复核 {top.code} · 对标 {top.name} · {names[top.code]}</strong>
+      <span>按 {km} km 直线半径，竞品覆盖而 O&amp;J 规划未覆盖的区域，约有 {number(top.people)} 名居民、{number(top.value)} 辆该品牌上牌。不是新增销量。</span>
+      {top.code === "AI" && <small>本州存在集中登记的可能，先核查上牌地与实际用车地是否一致。</small>}
+      {top.code === "AI" && !region && <button type="button" onClick={() => setExcludeAI(true)}>排除 AI 州复算 ↗</button>}
+      {best ? <span>缺口内有 {opportunities.length} 个购物中心样本。可先踏勘
+        <a target="_blank" rel="noreferrer" href={"https://www.google.com/maps/search/?api=1&query=" + best.position[1] + "," + best.position[0]}> {best.label} ↗</a>
+        {best.nearby ? `，周边 3 km 有 ${best.nearby} 个公共充电站样本。` : "，周边 3 km 未采到公共站，请实地核查。"}
+      </span> : <span>缺口内未采到购物中心，建议先核查当地经销商与服务半径。</span>}
+      <button type="button" onClick={() => select(top.make, top.code)}>查看 {top.name} · {top.code} ↗</button>
+      {second && <button type="button" onClick={() => select(second.make, second.code)}>
+        备选 {second.code} · {second.name} · 约 {number(second.value)} 辆 ↗
+      </button>}
+    </section>}
+    {excludeAI && <button type="button" onClick={() => setExcludeAI(false)}>已排除 AI 州 · 恢复对比</button>}
+    {!top && plan && <small>{scores.some(item => item.brand) ? "当前半径下未发现可量化的竞品独有上牌缺口。" : "所选范围缺少可比上牌，不给出选址排名。"}</small>}
+    {median != null && !(excludeAI && incomeCode === "AI") && <span>
+      {incomeCode} · 年净收入中位数 <b>CHF {number(median)}</b>
+      {incomeCode !== "CH" && ` · 全国 CHF ${number(medians.CH)}`}
+      <small>{income.year} 年纳税单位口径，非商圈居民工资。</small>
+    </span>}
     <RadiusControl km={km} setKm={setKm} />
     <small>{region || "瑞士"}{excludeAI && " · 不含 AI 州"} · {km} km · 市场分母排除品牌、车型及版本筛选</small>
     {plan && scores.map(item => {
       if (!item.make || !item.brand) return null;
-      const oj = covered(plan.rows.filter(({ code }) => (!region || code === region) && (!excludeAI || code !== "AI")),
+      const oj = covered(plan.rows,
         code => units(code, item.make));
       if (!oj) return null;
       const delta = item.brand.rate - oj.rate;
       return <span key={item.make}>{item.name} 上牌覆盖：本品牌 {item.brand.percent} · O&amp;J 规划 {oj.percent}
         （差 {delta > 0 ? "+" : ""}{delta.toFixed(2)} 个百分点）</span>;
     })}
-    {top && top.value >= 0.5 && <button type="button" onClick={() => select(top.make, top.code)}>
-      优先复核 {top.code} · {top.name} 覆盖、O&amp;J 规划未覆盖的该品牌上牌约 {Math.round(top.value)} 辆 ↗
-    </button>}
-    {scores.map(({ make, name, count, pop, market, brand, bev }) => <details key={name} className="swiss-radius-row" open={scores.length === 1}>
+    {scores.map(({ make, name, count, pop, market, brand, bev, charging, retail }) => <details key={name} className="swiss-radius-row" open={scores.length <= 2 || !make}>
       <summary>{name} · {count} 点 <b>{market?.percent ?? "—"}</b></summary>
       <span>覆盖市场 / 市场上牌 · {market?.amount ?? "—"}</span>
       {make && <span>该品牌上牌 · {brand ? brand.percent + " · " + brand.amount : "—"}</span>}
       <span>BEV 乘用车 · {bev ? bev.percent + " · " + bev.amount : "—"}</span>
-      <span>瑞士全国常住人口 · {pop}%</span>
+      <span>覆盖常住人口 · {pop ?? "—"}</span>
+      <span>公共充电站样本 · {charging}</span>
+      <span>购物中心商圈样本 · {retail}</span>
     </details>)}
-    <small>按全国销售点跨州去重。州内上牌按 2025 年 STATPOP 2 km 人口权重估算，人口覆盖用校准后的 1 km 网格。缺数或分母为零显示 —。规划点含近似位置，不代表已开业、实销或车程。</small>
+    <details>
+      <summary>口径与来源 · 各数据期不同</summary>
+      <small>建议按竞品独有区域的预计品牌上牌量排序，同量时优先人口多的区域。商圈按 3 km 内充电样本数提示踏勘顺序，不预测销量或客流。规划点含近似位置，非在营、非车程。</small>
+      <small>全国网点跨州去重，州筛选限定需求地。上牌按州内人口权重分配；全国人口用 1 km 网格，分州用 2 km 权重和
+        <a href="https://statistik.admin.ch/fr/asset/36681834" target="_blank" rel="noreferrer"> STATPOP 2025 州人口</a>。时间轴仅影响上牌。</small>
+      <small><a href={income.url} target="_blank" rel="noreferrer">{income.source}</a> · {income.definition}</small>
+      <small><a href={samples.retail.url} target="_blank" rel="noreferrer">{samples.retail.source}</a> · {samples.retail.asOf} · {samples.retail.definition}</small>
+      <small>{samples.charging.asOf} · {samples.charging.definition}</small>
+    </details>
   </>;
 }
