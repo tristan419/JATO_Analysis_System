@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
 import { siteGrid } from "../../pages/swissPointLayers";
-import { sampleReach } from "../../pages/SwissRadiusCoverage";
+import { catchmentLoads, sampleReach, storeCapacity } from "../../pages/SwissRadiusCoverage";
 import { contextPoints } from "../../pages/swissContext";
 import residents from "../../assets/swiss-residents-2025.json";
 import income from "../../assets/swiss-income.json";
@@ -44,7 +44,9 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   ] });
   render(<SwissRegionsPage />);
   await screen.findByText("443 个点");
-  fireEvent.click(screen.getByText("O&J 规划 · 2"));
+  expect(document.querySelector(".swiss-presets")).toBeNull();
+  fireEvent.click(screen.getByLabelText("O&J 规划网点"));
+  fireEvent.click(screen.getByLabelText("竞品销售网点"));
   expect(screen.getByText("2 个点")).toBeTruthy();
   expect(screen.queryByLabelText("仅多品牌共址")).toBeNull();
   expect(screen.getByText(/GE · O&J · 计划 2027-02 · 近似位置/)).toBeTruthy();
@@ -56,7 +58,8 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   expect(screen.getByText("0 个点")).toBeTruthy();
   expect(screen.queryByLabelText("门店人口覆盖")).toBeNull();
   fireEvent.click(screen.getByText("重置视图"));
-  fireEvent.click(screen.getByText("竞品网络"));
+  fireEvent.click(screen.getByLabelText("竞品销售网点"));
+  fireEvent.click(screen.getByLabelText("O&J 规划网点"));
   expect(screen.getByText("443 个点")).toBeTruthy();
   expect(screen.queryByText("Garage A")).toBeNull();
 });
@@ -448,6 +451,40 @@ it("deduplicates overlapping catchments, distinguishes an empty sample and verif
   }
 });
 
+it("shares overlapping residents once and apportions a single cross-border site's capacity across cantons", () => {
+  const zh = { lat: 47.37, lon: 8.54 };
+  const codes = Object.keys(residents);
+  const single = storeCapacity(catchmentLoads([zh], 28), codes, 100000);
+  const pair = storeCapacity(catchmentLoads([zh, zh], 28), codes, 100000);
+  expect(pair.reachable).toBeCloseTo(single.reachable);
+  expect(pair.served).toBeCloseTo(200000);
+  const cross = [{ SG: 300, AR: 100 }];
+  expect(storeCapacity(cross, ["SG"], 200)).toEqual({ reachable: 300, served: 150 });
+  expect(storeCapacity(cross, ["AR"], 200)).toEqual({ reachable: 100, served: 50 });
+  expect(storeCapacity(cross, ["SG", "AR"], 600).served).toBe(400);
+});
+
+it("uses the exact model for productivity without changing the brand site denominator", async () => {
+  const options = { make: ["BYD"], model: ["SEAL", "SEAL U", "SEALION 7"] };
+  const all = { "2026-11": { cars: { ...zeros, ZH: 720 } } };
+  const seal = { "2026-11": { cars: { ...zeros, ZH: 108 } } };
+  request.mockImplementation(async (url: string, params?: { body?: string }) => {
+    const filter = JSON.parse(params?.body ?? "{}");
+    const months = filter.model?.[0] === "SEAL U" ? seal : all;
+    if (url.includes("by_make")) return { market: all, byMake: { BYD: months } };
+    if (url.includes("share")) return { shares: [] };
+    return { options, months };
+  });
+  render(<SwissRegionsPage />);
+  await screen.findByLabelText("竞品网络结论");
+  fireEvent.click(screen.getByRole("button", { name: "BYD" }));
+  fireEvent.change(await screen.findByLabelText("单车型销能"), { target: { value: "SEAL U" } });
+  const row = (await screen.findByText("BYD · SEAL U")).closest("tr");
+  expect(Array.from(row?.querySelectorAll("td") ?? [], cell => cell.firstChild?.textContent)).toEqual(["36", "108", "3"]);
+  fireEvent.change(screen.getByLabelText("单车型销能"), { target: { value: "" } });
+  expect((await screen.findByLabelText("竞品网络结论")).textContent).toContain("720");
+});
+
 it("prioritizes rival-only demand and keeps the radius on canton drilldown", async () => {
   const months = { "2026-11": { cars: { ...zeros, ZH: 120, FL: 5000 } } };
   const plannedDealers = [{ name: "Plan GE", address: "Genève", lat: 46.21, lon: 6.14, plannedMonth: "2027-02" }];
@@ -456,7 +493,12 @@ it("prioritizes rival-only demand and keeps the radius on canton drilldown", asy
     .mockResolvedValueOnce({ months, options: { make: ["BYD"] } })
     .mockResolvedValueOnce({ market: months, byMake: { BYD: months } });
   render(<SwissRegionsPage />);
-  expect((await screen.findByLabelText("开网建议")).textContent).toContain("优先复核 ZH · 对标 BYD");
+  const advice = await screen.findByLabelText("开网建议");
+  expect(advice.hasAttribute("open")).toBe(false);
+  expect(advice.dataset.priority).toBe("high");
+  fireEvent.click(screen.getByText("Details"));
+  expect(advice.textContent).toContain("优先复核 ZH · 对标 BYD");
+  expect(screen.getByLabelText("网点容量试算").textContent).toContain("人 / 店");
   fireEvent.click(screen.getByText("15 km"));
   fireEvent.click(screen.getByText("查看 BYD · ZH ↗"));
   await screen.findByLabelText("开网建议");
@@ -1002,8 +1044,9 @@ it("opens businesses from the national network and keeps addresses usable withou
   }] }));
   vi.stubGlobal("fetch", fetch);
   render(<SwissRegionsPage />);
+  fireEvent.click(screen.getByText("更多地图工具"));
   fireEvent.click(screen.getByText("商家地图"));
-  expect(screen.getByText("商家地图").getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByLabelText("城市、邮编或地址")).toBeTruthy();
   await screen.findByText("Garage A");
   expect(screen.getByText("汽车维修 · Škoda")).toBeTruthy();
   fireEvent.change(screen.getByLabelText(/每行一个门店/), { target: { value: "Local,47.36,7.31,Rue 3, Develier\nFar,47.4,8.5" } });
@@ -1018,6 +1061,8 @@ it("opens businesses from the national network and keeps addresses usable withou
   expect(screen.getByLabelText("商家详情").textContent).toContain("Rue 3, Develier");
   expect(fetch).toHaveBeenCalledTimes(1);
   expect(fetch.mock.calls[0][0]).not.toContain("Local");
+  fireEvent.click(screen.getByText("返回网点地图"));
+  expect(screen.getByLabelText("地图图层")).toBeTruthy();
 });
 
 it("shows canton BEV demand on request without losing the shop, filter or selected report month", async () => {

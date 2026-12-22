@@ -71,6 +71,7 @@ type CantonLayer = {
   select: (code: string) => void; showShops: () => void;
   network?: {
     makes?: string[]; setMakes: (makes: string[]) => void; cantons: Record<string, string>;
+    models?: string[]; model?: string; setModel: (model: string) => void;
     plan?: { search: string; setSearch: (value: string) => void };
     layers: Record<LayerKey, boolean>; hasPlan: boolean; toggle: (key: LayerKey) => void;
   };
@@ -511,7 +512,6 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
   </>;
   return <section className="swiss-live" data-network={nationwide} aria-label="瑞士商家地图">
     {network && layer && <aside className="swiss-places swiss-network" aria-label={plan ? "O&J 规划网点" : "竞品销售网络"}>
-      {navigation}
       <div className="swiss-network-heading">
         <div><small>{plan ? "O&J · 规划中，尚未开售" : "SALES NETWORK · " + (selectedBrands.length === 1 ? selectedBrands[0].asOf ?? sales.asOf : "CH")}</small><h2>{layer.name || "瑞士全国"}{showSites && ` · ${matching.length} 处${overlay ? "竞品" : ""}`}</h2></div>
         <button type="button" onClick={() => {
@@ -529,6 +529,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
             <i className={key} />{layerNames[key]}{key === "planned" && overlay && ` · ${dealers.length}`}
           </label>)}
       </div>
+      <details className="swiss-more"><summary>更多地图工具</summary>{navigation}</details>
       {(population || power || retail) && <small>
         {population && "橙色越深，常住人口越集中 · STATPOP 2025。"}
         {(power || retail) && <>公共充电站及购物中心为样本，非全量。<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a></>}
@@ -542,6 +543,11 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
           )}>{name}</button>;
         })}
       </div>}
+      {rivals && !!network.models?.length && <select aria-label="单车型销能" value={network.model ?? ""}
+        onChange={e => network.setModel(e.target.value)}>
+        <option value="">全部车型 · 单店销能</option>
+        {network.models.map(model => <option key={model} value={model}>{model}</option>)}
+      </select>}
       {rivals && selectedBrands.some(b => b.partial) && <small>Kia 仅为已核实样本，不参与全国排名。</small>}
       {rivals && selectedBrands.some(b => b.make === "BYD") && <small>BYD 含官网已列出的试营业销售点。</small>}
       <select aria-label="网点所在州" value={region} onChange={e => layer.select(e.target.value)}>

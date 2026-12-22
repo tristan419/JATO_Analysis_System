@@ -2,9 +2,10 @@
 .swiss-switch, .swiss-controls, .swiss-legend, .swiss-search {
   display: flex; align-items: center; gap: 6px;
 }
-.swiss-presets { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 4px; padding: 4px; border-radius: 10px; background: #eef3f8; }
-.swiss-presets button { cursor: pointer; padding: 6px 1px; color: #415973; background: transparent; border: 0; border-radius: 7px; font: 500 12px/1.4 system-ui; }
-.swiss-presets button[aria-pressed=true] { color: #155cb6; background: white; font-weight: 700; box-shadow: 0 1px 4px #12355b20; }
+.swiss-more summary { cursor: pointer; color: #526983; font-size: 12px; }
+.swiss-views { display: flex; gap: 12px; }
+.swiss-views button { cursor: pointer; padding: 6px 0; color: #155cb6; background: none; border: 0; font: 500 13px/1.4 system-ui; }
+.swiss-views button:hover { text-decoration: underline; }
 .swiss-switch { padding: 4px; border-radius: 22px; background: #dfe6ef; }
 .swiss-switch button, .swiss-search button, .swiss-nearby {
   color: #3a5069; font: inherit; border: 0; background: transparent; border-radius: 22px; cursor: pointer;
@@ -162,9 +163,20 @@
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
 .swiss-summary { display: grid; gap: 14px; overflow-y: auto; }
 .swiss-match { padding: 11px 13px; background: #f0f6ff; border-radius: 12px; line-height: 1.55; font-size: 13px; }
-.swiss-advice { padding: 11px 12px; margin: 8px 0; border-left: 3px solid #008074; border-radius: 0 8px 8px 0; background: white; color: #284661; }
-.swiss-advice strong { font-size: 15px; color: #00685e; }
-.swiss-advice span { line-height: 1.55; }
+.swiss-advice { --signal: #596a80; padding: 9px 10px; margin: 8px 0; border-left: 3px solid var(--signal); border-radius: 0 8px 8px 0; background: white; color: #284661; }
+.swiss-advice[data-priority="high"] { --signal: #bd2532; }
+.swiss-advice[data-priority="watch"] { --signal: #966000; border-color: #e5ae21; }
+.swiss-advice[data-priority="met"] { --signal: #00774d; }
+.swiss-advice summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+.swiss-advice summary b { color: var(--signal); }
+.swiss-advice summary i { margin-left: auto; color: #375c8b; font-style: normal; }
+.swiss-advice summary i::after { content: " ▾"; }
+.swiss-advice[open] summary i::after { content: " ▴"; }
+.swiss-advice[open] summary { margin-bottom: 7px; }
+.swiss-advice span, .swiss-capacity { line-height: 1.5; }
+.swiss-capacity { font-size: 12px; padding: 6px 0; border-bottom: 1px solid #d2dff0; }
+.swiss-capacity b { color: #12539e; }
+.swiss-capacity details { margin-top: 5px; }
 .swiss-match summary { cursor: pointer; color: #173d76; }
 .swiss-match span, .swiss-match small, .swiss-match label { display: block; margin-top: 4px; }
 .swiss-match div { border-top: 1px solid #d1dff3; margin: 8px 0; padding-top: 8px; }
