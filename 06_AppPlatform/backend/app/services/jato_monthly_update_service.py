@@ -32,6 +32,7 @@ from app.core.config import (
     PROJECT_ROOT,
     resolve_hermes_runtime_root,
 )
+from app.core.security import is_admin
 from app.services.hermes_pipeline_status_service import write_pipeline_status
 
 MONTHLY_UPDATE_JOB_ROOT = JATO_MONTHLY_UPDATE_JOB_ROOT
@@ -12353,13 +12354,24 @@ def _capture_active_digest_snapshot(
         return active_countries, latest, version_before
 
 
+class _SwissRegionalUpload(RuntimeError):
+    """Only the unified upload digest may divert a file from the national pipeline."""
+
+
 def _build_upload_ingest_digest(
     *,
     path: Path,
     file_sha256: str,
     size_bytes: int,
 ) -> dict[str, Any]:
-    inspection = _inspect_upload_scope(path)
+    try:
+        inspection = _inspect_upload_scope(path)
+    except _SwissRegionalUpload:
+        return {
+            "schemaVersion": 1, "status": "ready", "route": "swiss_regions",
+            "fileSha256": file_sha256, "sizeBytes": size_bytes,
+            "sheetName": DEFAULT_UPLOAD_SHEET_NAME, "blockers": [], "warnings": [],
+        }
     countries = _ordered_distinct_strings(
         [str(country) for country in inspection.get("countries", [])]
     )
@@ -15111,13 +15123,12 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
                     if all(name in columns for name in REGIONAL_REGISTRATION_COLUMNS)
                     else None
                 )
-                regional_hint = (
-                    "检测到分区域上牌表。瑞士数据请切换到「瑞士分州」后重新上传，不要作为全国补丁提交。"
-                )
                 if country_column is None:
-                    if regional_index is not None:
-                        raise RuntimeError(regional_hint)
-                    raise RuntimeError("上传 Excel 的 Data Export 缺少国家列。")
+                    if regional_index is None:
+                        if "Countries" in columns and "Region level 1" in columns:
+                            raise RuntimeError("分州表缺少 Vehicle/Volumes type，请补齐后上传。")
+                        raise RuntimeError("上传 Excel 的 Data Export 缺少国家列。")
+                    country_column = "Countries"
                 country_index = columns.index(country_column)
                 month_columns = _detect_month_columns(columns)
                 if not month_columns:
@@ -15140,7 +15151,13 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
                         regional_index is not None and regional_index < len(row)
                         and str(row[regional_index]).strip() == "Switzerland"
                     ):
-                        raise RuntimeError(regional_hint)
+                        if suffix != ".xlsx":
+                            raise RuntimeError("瑞士分州表请保存为 .xlsx 后上传。")
+                        raise _SwissRegionalUpload("瑞士分州数据不能作为全国补丁处理。")
+                    if country_column == "Countries":
+                        if any(value is not None and value != "" for value in row):
+                            raise RuntimeError("分区域上牌表仅支持瑞士，请检查 Countries 列是否为 Switzerland。")
+                        continue
                     raw_country = row[country_index] if country_index < len(row) else None
                     country = str(raw_country).strip() if raw_country is not None else ""
                     row_has_sales = False
@@ -15524,6 +15541,10 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
         requested_role=triggered_role,
     )
     consumed_job_id = str(state.get("consumedJobId") or "").strip()
+    if state.get("status") == "consumed" and state.get("swissPreview"):
+        if not is_admin(triggered_role):
+            raise HTTPException(403, "瑞士分州月更仅限管理员操作。")
+        return {"swissPreview": state["swissPreview"]}
     if consumed_job_id:
         _ensure_upload_digest_matches_current_active(
             upload_id=upload_id,
@@ -15599,6 +15620,30 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
                 "ingestDigest": ingest_digest,
             },
         )
+    if ingest_digest.get("route") == "swiss_regions":
+        # Swiss validation already uses the monthly Excel helpers. Import here to avoid a cycle.
+        from app.services.swiss_regions import preview_swiss_regions, require_swiss_update
+
+        require_swiss_update()
+        try:
+            if not is_admin(triggered_role):
+                raise HTTPException(403, "瑞士分州月更仅限管理员操作。")
+            with assembled_path.open("rb") as stream:
+                preview = preview_swiss_regions(
+                    UploadFile(stream, filename=filename, size=actual_size), triggered_by,
+                )
+        except HTTPException as exc:
+            if exc.status_code in {400, 403, 422}:
+                state["status"] = "invalid"
+                state["failureDigest"] = {
+                    "code": "SWISS_PREVIEW_FAILED", "message": str(exc.detail), "retryable": False,
+                }
+                _persist_upload_session(state)
+            raise
+        state["status"] = "consumed"
+        state["swissPreview"] = preview
+        _persist_upload_session(state)
+        return {"swissPreview": preview}
     _ensure_upload_digest_matches_current_active(
         upload_id=upload_id,
         state=state,

@@ -15,8 +15,9 @@ import { SwissMarketShare } from "./SwissMarketShare";
 import "./SwissRegionsPage.css";
 
 const SwissBusinessMap = lazy(() => import("./SwissBusinessMap"));
+const SwissRadiusCoverage = lazy(() => import("./SwissRadiusCoverage"));
 
-const vehicles = [["cars", "乘用车"], ["bev", "BEV 乘用车"], ["lcv", "轻型商用车"], ["all", "全部车辆"]] as const;
+const vehicles = [["cars", "乘用车"], ["deck", "SwissDeck"], ["bev", "BEV 乘用车"], ["lcv", "轻型商用车"], ["all", "全部车辆"]] as const;
 type Vehicle = typeof vehicles[number][0];
 type Counts = Record<string, number>;
 type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
@@ -115,23 +116,25 @@ function NetworkSnapshot({ canton }: { canton: string | null }): ReactElement {
   </details>;
 }
 
-function BrandComparison({ filters, available, period, vehicle, select, region }: {
+function BrandComparison({ filters, available, period, vehicle, select, region, planned }: {
+  planned?: PlannedDealer[];
   region?: string;
   filters: Selections; available: string[]; period: string; vehicle: Vehicle; select: (make: string, code: string) => void;
 }): ReactElement {
   const brands = useMemo(() => network.brands.filter(({ make }) =>
     (filters.make?.length ? filters.make : available).includes(make)), [filters.make, available]);
-  const [result, setResult] = useState<{ filters: Selections; byMake?: BrandVolumes }>();
+  const [result, setResult] = useState<{ filters: Selections; byMake?: BrandVolumes; market?: Dataset["months"] }>();
+  const [radiusOpen, setRadiusOpen] = useState(false);
   const [excludeAI, setExcludeAI] = useState(false);
   const [ytd, setYtd] = useState(region === undefined);
   useEffect(() => {
     if (!brands.length) return;
     const controller = new AbortController();
-    void request<{ byMake: BrandVolumes }>("/market-scan/swiss-regions/query?by_make=true", {
+    void request<{ byMake: BrandVolumes; market: Dataset["months"] }>("/market-scan/swiss-regions/query?by_make=true", {
       method: "POST", signal: controller.signal,
       body: JSON.stringify({ ...filters, make: brands.map(b => b.make) }),
-    }).then(({ byMake }) => {
-      if (!controller.signal.aborted) setResult({ filters, byMake });
+    }).then(({ byMake, market }) => {
+      if (!controller.signal.aborted) setResult({ filters, byMake, market });
     }).catch(() => {
       if (!controller.signal.aborted) setResult({ filters });
     });
@@ -172,6 +175,18 @@ function BrandComparison({ filters, available, period, vehicle, select, region }
     return gap && gap.gap >= 0.05 ? [{ ...gap, name: row.name, make: row.make }] : [];
   }).sort((a, b) => b.gap - a.gap)[0];
   return <>
+  {result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
+    <summary><strong>半径覆盖试算 · {period} {ytd ? "年内累计" : "当月"}</strong>
+      <span>按销售点估算可触达的上牌量</span></summary>
+    {radiusOpen && <Suspense fallback={<span role="status">正在加载人口权重…</span>}>
+      <label>时间口径 <select value={ytd ? "ytd" : "month"} onChange={e => setYtd(e.target.value === "ytd")}>
+        <option value="month">当月</option><option value="ytd">年内累计</option>
+      </select></label>
+      <SwissRadiusCoverage brands={brands} planned={planned} region={region} excludeAI={excludeAI}
+        select={select} units={(code, make, bev) => registrationTotal(
+          (make ? result.byMake?.[make] : result.market) ?? {}, period, bev ? "bev" : vehicle, code, ytd)} />
+    </Suspense>}
+  </details>}
   {region !== undefined && rows.length > 0 && <section className="swiss-verdict" aria-label="竞品网络结论">
     <strong>{region ? names[region] : "全国"} · {period} {ytd ? "年内累计" : "当月"}</strong>
     {priority ? <button onClick={() => select(priority.make, priority.code)}>
@@ -511,8 +526,11 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
               {vehicles.map(([key, label]) => key === "bev" && filters.powertrain?.length ? null : <button key={key} aria-pressed={key === vehicle}
                 className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
             </div>
-            {period && report?.options?.make?.length && (vehicle === "cars" || vehicle === "bev") ?
-              <BrandComparison region={view === "network" ? selected : undefined} filters={filters} available={report.options.make} period={period} vehicle={vehicle} select={(make, code) => {
+            {vehicle === "deck" && <small>SwissDeck · Car / SUV / MPV / Pickup，跨乘用车与轻型商用车统计。</small>}
+            {period && vehicle === "deck" && !report?.months[period]?.deck
+              ? <p role="status">该月没有 SwissDeck 分类，请从统一月更入口重新导入含「车型类别」的分州表。</p>
+              : period && report?.options?.make?.length && vehicle !== "lcv" ?
+              <BrandComparison region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={report.options.make} period={period} vehicle={vehicle} select={(make, code) => {
                 setSelected(code);
                 setFilters({ ...filters, make: [make] });
               }} /> : !period || !report?.options?.make?.length ? <NetworkSnapshot canton={selected} /> : null}
@@ -606,7 +624,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </label>
       {invalid > 0 && <p role="alert">{invalid} 行格式无效或超出地图范围，未显示。</p>}
     </details>}
-    {registrations && admin && <Link to="/data/jato-monthly-update?scope=swiss-regions">
+    {registrations && admin && <Link to="/data/jato-monthly-update">
       瑞士分州月更 · JATO Monthly Update
     </Link>}
   </section>;

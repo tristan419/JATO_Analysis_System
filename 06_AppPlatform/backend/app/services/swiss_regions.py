@@ -83,7 +83,9 @@ FILTERS = {
     "body_type": "Body type", "segment": "细分市场（按车长）", "origin": "车系",
     "make": "Make", "model": "Model", "version": "Version name",
     "registration": "Registration type", "powertrain": "动总规整",
+    "vehicle_class": "车型类别",
 }
+DECK_CLASSES = ("CAR", "SUV", "MPV", "PICKUP")
 
 
 def _aggregate(rows: Iterator[Sequence[object]], detail: Path | None = None) -> Months:
@@ -93,6 +95,8 @@ def _aggregate(rows: Iterator[Sequence[object]], detail: Path | None = None) -> 
     if not labels or any(columns.count(name) != 1 for name in dimensions):
         raise HTTPException(422, "Data Export 需要唯一的 Countries、Region level 1、Vehicle/Volumes type 和月度列。")
     country, region, vehicle = (columns.index(name) for name in dimensions)
+    alias = monthly._find_country_column(columns)
+    alias_index = columns.index(alias) if alias else None
     # Fuel type "electric" also includes plugins. Only count explicit BEV passenger rows.
     powertrain = next(
         (columns.index(name) for name in ("动总规整", "Powertrain type") if columns.count(name) == 1),
@@ -115,6 +119,8 @@ def _aggregate(rows: Iterator[Sequence[object]], detail: Path | None = None) -> 
             raise HTTPException(422, f"第 {line} 行缺少必需列。")
         if str(row[country]).strip() != "Switzerland":
             raise HTTPException(422, f"第 {line} 行不是瑞士数据，请仅上传 Switzerland。")
+        if alias_index is not None and alias_index < len(row) and str(row[alias_index] or "").strip().casefold() not in {"", "瑞士", "switzerland", "ch", "che"}:
+            raise HTTPException(422, f"第 {line} 行的 Countries 与 {alias} 不一致，请核对国家。")
         code = REGIONS.get(str(row[region] if row[region] is not None else "").strip())
         kind = VEHICLES.get(str(row[vehicle]).strip())
         if not code or not kind:
@@ -123,13 +129,15 @@ def _aggregate(rows: Iterator[Sequence[object]], detail: Path | None = None) -> 
             kind == "cars" and powertrain is not None and powertrain < len(row)
             and str(row[powertrain]).strip().upper() == "BEV"
         )
+        category = fields.get("vehicle_class")
+        deck = category is not None and category < len(row) and str(row[category]).strip().upper() in DECK_CLASSES
         if detail is not None:
             values["region"].append(code)
             values["vehicle"].append(kind)
             for field, index in fields.items():
                 raw = row[index] if index < len(row) else None
                 label = str(raw).strip() if raw is not None else ""
-                values[field].append((label.upper() if field == "powertrain" else label) or None)
+                values[field].append((label.upper() if field in ("powertrain", "vehicle_class") else label) or None)
         for index, key in indexes:
             value = row[index]
             if detail is not None:
@@ -139,11 +147,10 @@ def _aggregate(rows: Iterator[Sequence[object]], detail: Path | None = None) -> 
             if type(value) not in (float, int) or value < 0 or not float(value).is_integer():
                 raise HTTPException(422, f"第 {line} 行 {key} 上牌量不是非负整数。")
             month = months.setdefault(key, {})
-            counts = month.setdefault(kind, {})
-            counts[code] = counts.get(code, 0) + int(value)
-            if bev:
-                electric = month.setdefault("bev", {})
-                electric[code] = electric.get(code, 0) + int(value)
+            for group in (kind, "bev" if bev else None, "deck" if deck else None):
+                if group:
+                    counts = month.setdefault(group, {})
+                    counts[code] = counts.get(code, 0) + int(value)
     if not months:
         raise HTTPException(422, "Data Export 没有月度上牌数据。")
     if detail is not None and fields:
@@ -169,8 +176,12 @@ def _published() -> dict:
 
 def _filtered_months(table: pa.Table, periods: list[str]) -> Months:
     result: Months = {p: {} for p in periods}
-    for vehicle in ("cars", "lcv", "bev"):
+    for vehicle in ("cars", "lcv", "bev", "deck"):
         mask = pc.equal(table["vehicle"], "lcv" if vehicle == "lcv" else "cars")
+        if vehicle == "deck":
+            if "vehicle_class" not in table.column_names:
+                continue
+            mask = pc.is_in(table["vehicle_class"], value_set=pa.array(DECK_CLASSES))
         if vehicle == "bev":
             if "powertrain" not in table.column_names:
                 continue
@@ -237,6 +248,7 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
         if share_canton is not None and share_canton not in codes:
             raise HTTPException(422, "市占率仅支持瑞士 26 州。")
     comparisons: dict[str, Months] = {}
+    market: Months = {}
     data = _published()
     sources = data.pop("sources", {})
     options: dict[str, set[str]] = {}
@@ -251,7 +263,7 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
             continue
         fields = set(pq.read_schema(path).names) & FILTERS.keys()
         if by_make:
-            fields &= selected.keys() | {"powertrain"}
+            fields &= selected.keys() | {"powertrain", "vehicle_class"}
         if share_period is not None:
             required = {"make", "model", "segment", "powertrain"} | selected.keys()
             if not required <= fields:
@@ -265,6 +277,12 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
             return _model_shares(table, reduce(pc.and_, masks.values()), share_period,
                                  {share_canton} if share_canton else codes)
         if by_make:
+            # Keep the segment and powertrain scope, not the selected brand's product range.
+            scope = [mask for key, mask in masks.items() if key not in {"make", "model", "version"}]
+            if scope:
+                market.update(_filtered_months(table.filter(reduce(pc.and_, scope)), periods))
+            else:
+                market.update({p: data["months"][p] for p in periods if p in data["months"]})
             subset = table.filter(reduce(pc.and_, masks.values()))
             for make in subset["make"].unique().to_pylist():
                 rows = subset.filter(pc.equal(subset["make"], make))
@@ -281,7 +299,7 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
     if share_period is not None:
         return {"shares": None}
     if by_make:
-        return {"byMake": comparisons}
+        return {"byMake": comparisons, "market": market}
     if options or selected:
         data["options"] = {k: sorted(v) for k, v in options.items()}
     if selected:

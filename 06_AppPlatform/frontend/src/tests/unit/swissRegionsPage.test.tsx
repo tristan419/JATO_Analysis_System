@@ -326,6 +326,30 @@ it("shows 26 real cantons, keeps non-canton volumes separate, and updates locall
 
 const zeros = Object.fromEntries("AG AI AR BE BL BS FR GE GL GR JU LU NE NW OW SG SH SO SZ TG TI UR VD VS ZG ZH".split(" ").map(code => [code, 0]));
 
+it("keeps the radius market separate from selected-brand units and supports cross-canton coverage", async () => {
+  const market = { "2026-11": { deck: { ...zeros, ZH: 100, FL: 30 }, bev: { ...zeros, ZH: 20 } } };
+  const skoda = { "2026-11": { deck: { ...zeros, ZH: 12 } } };
+  request.mockResolvedValueOnce({ months: market, options: { make: ["SKODA"] } })
+    .mockResolvedValueOnce({ market, byMake: { SKODA: skoda } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "SwissDeck" }));
+  fireEvent.click(await screen.findByText(/半径覆盖试算/));
+  const radius = await screen.findByRole("spinbutton", { name: "自定义 km" });
+  fireEvent.change(radius, { target: { value: "400" } });
+  fireEvent.blur(radius);
+  expect(screen.getByText("覆盖市场 / 市场上牌 · 100 / 100")).toBeTruthy();
+  expect(screen.getByText("该品牌上牌 · 100.00% · 12 / 12")).toBeTruthy();
+  expect(screen.getByText("BEV 乘用车 · 100.00% · 20 / 20")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("does not substitute passenger totals for a historical report with no vehicle class", async () => {
+  request.mockResolvedValueOnce({ months: { "2026-11": { cars: { ...zeros, ZH: 100 } } } });
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByRole("button", { name: "SwissDeck" }));
+  expect(screen.getByText(/统一月更入口重新导入/)).toBeTruthy();
+});
+
 it("compares sales sites with complete brand YTD, excluding FL, unknown and incomplete brands", async () => {
   const months = { "2026-01": { cars: { ...zeros, ZH: 50, AI: 50, FL: 900, unknown: 10 } } };
   request.mockResolvedValueOnce({ months, options: { make: ["TESLA", "SKODA", "AUDI"] } })
@@ -1308,6 +1332,6 @@ it("links admins to the shared monthly update page instead of a second uploader"
   fireEvent.click(screen.getByText("州级上牌"));
   await screen.findByText(/尚未发布瑞士分州月报/);
   expect(screen.getByRole("link", { name: /瑞士分州月更/ }).getAttribute("href"))
-    .toBe("/data/jato-monthly-update?scope=swiss-regions");
+    .toBe("/data/jato-monthly-update");
   expect(screen.queryByLabelText(/上传含 Data Export/)).toBeNull();
 });

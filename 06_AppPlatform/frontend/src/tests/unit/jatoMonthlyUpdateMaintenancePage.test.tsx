@@ -117,15 +117,29 @@ describe("JATO monthly data scope", () => {
   });
   afterEach(cleanup);
 
-  it("defaults to national jobs and lets an administrator switch to the Swiss scope", async () => {
+  it("uses a single dropzone and publishes the detected Swiss preview without re-uploading", async () => {
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 0, items: [] });
     vi.mocked(api.getJatoMonthlyUpdateMaintenanceStatus).mockResolvedValue({ item: makeMaintenanceStatus(null) });
-    await act(async () => open());
+    vi.mocked(api.createJatoMonthlyUpdateJob).mockResolvedValue({
+      swissPreview: { id: "review", filename: "national.xlsx", added: ["2026-12"], replaced: ["2026-11"] },
+    });
+    await act(async () => open("?scope=swiss-regions"));
     expect(api.listJatoMonthlyUpdateJobs).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "瑞士分州" }));
-    expect(screen.getByLabelText(/上传含 Data Export/)).toBeTruthy();
-    expect(screen.queryByText("Create Monthly Update Job")).toBeNull();
+    expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
+    expect(screen.queryByRole("group", { name: "月更数据范围" })).toBeNull();
+    const file = new File(["rows"], "national.xlsx");
+    fireEvent.drop(screen.getByRole("button", { name: /拖拽 JATO Excel/ }), { dataTransfer: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "上传并启动月更" }));
+    await screen.findByText("新增月份：2026-12");
+    expect(screen.getByText("整月替换：2026-11")).toBeTruthy();
+    expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
+    expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledWith(file, expect.any(Function));
     expect(request).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("确认发布"));
+    await screen.findByText("SwissDeck");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/publish");
+    expect(request.mock.calls[0][1].body.get("preview_id")).toBe("review");
   });
 
   it("keeps national jobs locked on Candidate and publishes only the confirmed Swiss preview", async () => {
@@ -135,8 +149,7 @@ describe("JATO monthly data scope", () => {
       .mockResolvedValueOnce({ months: {} });
     open();
     expect(screen.getByText(/已锁定全国月更/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "瑞士分州" }));
-    const input = screen.getByLabelText(/上传含 Data Export/);
+    const input = screen.getByLabelText("JATO Excel");
     const file = new File(["test"], "ch.xlsx");
     fireEvent.change(input, { target: { files: [file] } });
     await screen.findByText("整月替换：2026-11");
@@ -155,11 +168,24 @@ describe("JATO monthly data scope", () => {
     expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
   });
 
+  it("never attempts a national job when the Candidate preview rejects a workbook", async () => {
+    session.candidate = true;
+    request.mockRejectedValueOnce(new Error("Data Export 缺少分州列"));
+    open();
+    fireEvent.change(screen.getByLabelText("JATO Excel"), { target: { files: [new File(["rows"], "patch.xlsx")] } });
+    await screen.findByText("Data Export 缺少分州列");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/preview");
+    expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+    expect(api.listJatoMonthlyUpdateJobs).not.toHaveBeenCalled();
+    expect(screen.queryByText("确认更新 Candidate")).toBeNull();
+  });
+
   it("does not open either upload flow for a non-admin using the Swiss link", () => {
     session.role = "editor";
     open("?scope=swiss-regions");
     expect(screen.getByRole("alert").textContent).toContain("仅限管理员");
-    expect(screen.queryByLabelText(/上传含 Data Export/)).toBeNull();
+    expect(screen.queryByLabelText("JATO Excel")).toBeNull();
     expect(api.listJatoMonthlyUpdateJobs).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });

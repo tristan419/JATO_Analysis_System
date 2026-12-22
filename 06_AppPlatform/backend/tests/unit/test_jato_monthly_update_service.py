@@ -185,10 +185,75 @@ def test_regional_upload_in_national_mode_points_to_regional_import(tmp_path: Pa
     frame.assign(country="Switzerland").to_excel(path, index=False, sheet_name="Data Export")
     with pytest.raises(RuntimeError, match="瑞士分州"):
         jato_monthly_update_service._inspect_upload_scope(path)
+    digest = jato_monthly_update_service._build_upload_ingest_digest(
+        path=path, file_sha256="b" * 64, size_bytes=path.stat().st_size,
+    )
+    assert digest["route"] == "swiss_regions"
 
     # A normal national patch can carry other regional attributes.
     frame.rename(columns={"Countries": "国家"}).to_excel(path, index=False, sheet_name="Data Export")
     assert jato_monthly_update_service._inspect_upload_scope(path)["countries"] == ["Switzerland"]
+
+
+@pytest.mark.parametrize(
+    ("role", "second_country", "second_alias", "expected"),
+    [
+        ("admin", "Switzerland", "瑞士", 200),
+        ("editor", "Switzerland", "瑞士", 403),
+        ("admin", "Austria", "奥地利", 422),
+        ("admin", "Switzerland", "奥地利", 422),
+    ],
+)
+def test_chunked_upload_detects_swiss_content_and_never_queues_national_job(
+    tmp_path: Path, monkeypatch, role: str, second_country: str, second_alias: str, expected: int,
+) -> None:
+    from app.services import swiss_regions
+
+    monthly = jato_monthly_update_service
+    monkeypatch.setattr(monthly, "MONTHLY_UPDATE_JOB_ROOT", tmp_path / "jobs")
+    monkeypatch.setattr(swiss_regions, "ROOT", tmp_path / "swiss")
+    monkeypatch.setattr(monthly, "_launch_upload_digest_process", lambda _upload_id: 4242)
+    monkeypatch.setattr(monthly, "_capture_active_digest_snapshot", lambda _: pytest.fail("national digest"))
+    monkeypatch.setattr(monthly, "_queue_monthly_update_job_from_stored_upload", lambda **_: pytest.fail("national job"))
+    path = tmp_path / "national-patch.xlsx"
+    pd.DataFrame({
+        "Vehicle/Volumes type": ["Cars registrations"] * 2,
+        "Countries": ["Switzerland", second_country],
+        "国家": ["瑞士", second_alias],
+        "Region level 1": ["Aargau", "Berne"],
+        "2026 Nov": [2, 4],
+    }).to_excel(path, index=False, sheet_name="Data Export")
+    content = path.read_bytes()
+    upload_id = monthly.initiate_jato_monthly_update_upload(
+        filename=path.name, size_bytes=len(content), resume_key="new", triggered_by="tester",
+    )["uploadId"]
+    monthly.upload_jato_monthly_update_chunk(
+        upload_id=upload_id, part_number=1, content=content,
+        chunk_sha256=hashlib.sha256(content).hexdigest(), requested_by="tester", requested_role=role,
+    )
+    monthly.complete_jato_monthly_update_upload(upload_id=upload_id, requested_by="tester", requested_role=role)
+    monkeypatch.setenv("APP_JATO_DIGEST_ATTEMPT_ID", monthly._load_upload_session(upload_id)["digestAttempt"]["attemptId"])
+    digested = monthly.run_jato_monthly_update_upload_digest(upload_id)
+    assert digested["ingestDigest"]["route"] == "swiss_regions"
+
+    def route():
+        return monthly.create_jato_monthly_update_job_from_upload(
+            upload_id=upload_id, triggered_by="tester", triggered_role=role,
+        )
+
+    if expected == 200:
+        result = route()
+        assert result["swissPreview"]["added"] == ["2026-11"]
+        assert route() == result
+        assert monthly._load_upload_session(upload_id)["status"] == "consumed"
+    else:
+        with pytest.raises(HTTPException) as issue:
+            route()
+        assert issue.value.status_code == expected
+        assert not (swiss_regions.ROOT / "preview.json").exists()
+        assert monthly._load_upload_session(upload_id)["status"] == "invalid"
+    assert not (swiss_regions.ROOT / "registrations.json").exists()
+    assert not monthly._active_upload_session_payloads()
 
 
 def test_detect_partial_country_upload_uses_active_partition_scope(

@@ -47,6 +47,19 @@ export function populationReach(grid: Grid, dealers: Point[], km: number, compar
 
 export type Candidate = { place: Business; included: boolean };
 
+export function RadiusControl({ km, setKm }: { km: number; setKm: (value: number) => void }): ReactElement {
+  return <div role="group" aria-label="直线半径" className="swiss-radius">
+    {[10, 15, 20, 25, 28, 30, 40, 50].map(r => <button key={r} type="button" aria-pressed={km === r}
+      onClick={() => setKm(r)}>{r} km</button>)}
+    <label>自定义 <input type="number" min="1" max="400" step="any" key={km} defaultValue={km}
+      onBlur={event => {
+        const input = event.currentTarget;
+        if (input.validity.valid && input.value) setKm(input.valueAsNumber);
+        else input.value = String(km);
+      }} onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} /> km</label>
+  </div>;
+}
+
 function compareSites(grid: Grid, dealers: Point[], candidates: Candidate[], km: number) {
   const selected = candidates.filter(c => c.included).map(c => c.place);
   const reach = populationReach(grid, dealers, km, selected);
@@ -81,10 +94,7 @@ export function SwissPopulation({ dealers, trial, brand, candidates, onChange, l
   const people = (n: number): string => n.toLocaleString("en-US") + " 人";
   return <section className="swiss-detail swiss-reach" aria-label="门店人口覆盖">
     <strong>{trial ? "选址试算 · " + trial.name : dealers.length ? "本页网点 · 瑞士人口覆盖估算" : "候选选址 · 人口覆盖估算"}</strong>
-    <div role="group" aria-label="直线半径">
-      {[10, 20, 30].map(r => <button key={r} type="button" aria-pressed={km === r}
-        onClick={() => setKm(r)}>{r} km</button>)}
-    </div>
+    <RadiusControl km={km} setKm={setKm} />
     <p aria-live="polite">{reach && reach.total > 0
       ? showBaseline && <>
         {trial && <>{dealers.length ? "合并后 " : "仅此地点 "}</>}

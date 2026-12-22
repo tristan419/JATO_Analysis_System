@@ -24,6 +24,7 @@ from app.infra import order_genius_repository as ordering_repo
 from app.db.session import get_db_session
 from app.infra import order_genius_vehicle_repository as vehicle_repo
 from app.services.order_genius_vehicle_import_parser import (
+    describe_voyages,
     parse_vehicle_allocation_xlsx,
     parse_vehicle_vin_list_xlsx,
 )
@@ -1108,8 +1109,8 @@ def preview_import(
     backfill = backfill_country is not None or backfill_date is not None or backfill_sheet is not None
     if backfill:
         country = (backfill_country or "").strip().upper()
-        if not country or not backfill_date or pi_code or pi_codes or include_hidden or allow_replacing or remove_vins:
-            raise HTTPException(400, "Use a market and actual order date only. Backfill is for visible rows.")
+        if not country or pi_code or pi_codes or include_hidden or allow_replacing or remove_vins:
+            raise HTTPException(400, "Choose the order market. Backfill is for visible rows only.")
         _validate_country(session, user, country)
     IMPORT_SESSION_DIR.mkdir(parents=True, exist_ok=True)
     import_id = str(uuid4())
@@ -1120,8 +1121,10 @@ def preview_import(
     finally:
         file.file.close()
 
+    unmatched: list[str] = []
     try:
-        rows = parse_vehicle_allocation_xlsx(tmp_path, vin_fill=bool(pi_code or pi_codes or backfill))
+        rows = parse_vehicle_allocation_xlsx(tmp_path, vin_fill=bool(pi_code or pi_codes or backfill),
+                                             unmatched_overview=unmatched if backfill else None)
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Failed to parse file: {exc}") from exc
     finally:
@@ -1131,16 +1134,20 @@ def preview_import(
     if not include_hidden:
         rows = [row for row in rows if not row.get("sourceHidden")]
     if backfill:
-        sheets = list(dict.fromkeys(row["sourceSheet"] for row in rows if row.get("sourceSheet")))
-        if len(sheets) > 1 and not backfill_sheet:
-            return {"sheets": sheets}
+        voyages = describe_voyages(rows)
+        sheets = [v["sheet"] for v in voyages]
+        if not rows or (backfill_sheet and backfill_sheet not in sheets):
+            raise HTTPException(400, "Choose a non-empty, visible shipment.")
+        summary = {"sheets": sheets, "voyages": voyages, "unmatchedOverview": unmatched}
+        if not backfill_date or (len(sheets) > 1 and not backfill_sheet):
+            return summary
         if backfill_sheet:
             rows = [row for row in rows if row.get("sourceSheet") == backfill_sheet]
         plan = plan_order_backfill(session, rows, country, backfill_date, ordering_brands(session, user))
         if len(plan["skipVins"]) != len(rows):
             with (IMPORT_SESSION_DIR / f"{import_id}.json").open("w") as handle:
                 json.dump({"owner": user.name, "rows": rows, "backfill": plan}, handle)
-        return {"sheets": sheets, "sheet": backfill_sheet or next(iter(sheets), None),
+        return {**summary, "sheet": backfill_sheet or next(iter(sheets), None),
                 "importId": import_id if len(plan["skipVins"]) != len(rows) else None,
                 "requiredConfirmations": plan["requiredConfirmations"],
                 "lines": plan["lines"], "piCodes": sorted({target[1] for target in plan["targets"].values()}),

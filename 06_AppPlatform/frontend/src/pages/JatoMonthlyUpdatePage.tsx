@@ -1,8 +1,6 @@
 import {
-  ChangeEvent,
   DragEvent,
   FormEvent,
-  KeyboardEvent,
   type ReactElement,
   ReactNode,
   useCallback,
@@ -37,6 +35,7 @@ import type {
   JatoMonthlyUpdateMaintenanceStatus,
   JatoMonthlyUpdateActivityRecheck,
   JatoMonthlyUpdateActivityUpload,
+  SwissRegionsPreview,
   JatoMonthlyUpdateReviewBundle,
   JatoMonthlyUpdateReviewFinding,
   JatoMonthlyUpdateReviewIssue,
@@ -388,6 +387,8 @@ function formatDigestPreview(value: string | null | undefined): string {
 
 function formatUploadRoute(value: string | null | undefined): string {
   switch (value) {
+    case "swiss_regions":
+      return "瑞士分州预览";
     case "single_country":
       return "单国分区 Review";
     case "partial_country":
@@ -492,54 +493,82 @@ type PendingMaintenanceAction =
   | { kind: "promote-baseline" }
   | { kind: "cleanup"; cleanupTier: "safe" | "cautious" };
 
-function UpdateScope({ disabled = false }: { disabled?: boolean }): ReactElement {
-  const [params, setParams] = useSearchParams();
-  const swiss = params.get("scope") === "swiss-regions";
-  return <div className="tab-bar" role="group" aria-label="月更数据范围">
-    <button type="button" aria-pressed={!swiss} className={swiss ? "tab-btn" : "tab-btn active"}
-      disabled={disabled || !swiss} onClick={() => setParams({})}>全国 JATO</button>
-    <button type="button" aria-pressed={swiss} className={swiss ? "tab-btn active" : "tab-btn"}
-      disabled={disabled || swiss} onClick={() => setParams({ scope: "swiss-regions" })}>瑞士分州</button>
-  </div>;
-}
-
 export default function JatoMonthlyUpdateRoute(): ReactElement {
   const { user } = useAuth();
   const admin = isAdminRole(user?.role);
   const [params] = useSearchParams();
-  const sandbox = isCandidatePreviewOrigin(window.location);
-  if (params.get("scope") === "swiss-regions") {
-    return admin ? <SwissUpdate key={user?.username} sandbox={sandbox} />
-      : <p className="alert" role="alert">瑞士分州月更仅限管理员。<Link to="/data/jato-monthly-update">返回全国月更</Link></p>;
+  if (!admin && params.get("scope") === "swiss-regions") {
+    return <p className="alert" role="alert">瑞士分州月更仅限管理员。<Link to="/data/jato-monthly-update">返回全国月更</Link></p>;
   }
-  if (sandbox) return <section className="crud-shell">
-    {admin && <UpdateScope />}
-    <h1>JATO Monthly Update</h1>
-    <p className="alert">Candidate 已锁定全国月更，请到正式站操作。{admin && "瑞士分州可在此单独验证。"}</p>
-  </section>;
-  return <JatoMonthlyUpdatePage admin={admin} />;
+  // Never mount the national status or job APIs in the isolated preview slot.
+  return isCandidatePreviewOrigin(window.location)
+    ? <CandidateMonthlyUpdate key={user?.username} admin={admin} />
+    : <JatoMonthlyUpdatePage key={user?.username} admin={admin} />;
 }
 
-type SwissPreview = { id: string; filename: string; added: string[]; replaced: string[] };
+function MonthlyFilePicker({ busy, file, candidate = false, onFile, onError }: {
+  busy: boolean;
+  file: File | null;
+  candidate?: boolean;
+  onFile: (file: File) => void;
+  onError: (message: string) => void;
+}): ReactElement {
+  const input = useRef<HTMLInputElement>(null);
+  const [dragActive, setDragActive] = useState(false);
+  function select(files: FileList | null) {
+    if (busy || !files?.length) return;
+    if (files.length !== 1) return onError("月更入口一次只接受一个 JATO Excel 文件。");
+    const next = files[0];
+    if (candidate && !next.name.toLowerCase().endsWith(".xlsx")) {
+      return onError("Candidate 仅支持验证瑞士分州 .xlsx 文件。");
+    }
+    if (!isMonthlyUpdateUploadFilenameAccepted(next.name)) {
+      return onError("只支持 .xlsx / .xlsm / .xls 文件。");
+    }
+    onFile(next);
+  }
+  function drag(event: DragEvent<HTMLDivElement>) {
+    event.preventDefault();
+    event.stopPropagation();
+    setDragActive(!busy && (event.type === "dragenter" || event.type === "dragover"));
+    if (event.type === "drop") select(event.dataTransfer.files);
+  }
+  return <div className="monthly-update-field">
+    <span>JATO Excel</span>
+    <input ref={input} type="file" aria-label="JATO Excel" accept={candidate ? ".xlsx" : ".xlsx,.xlsm,.xls"}
+      className="monthly-update-file-input" disabled={busy} onChange={event => {
+        select(event.target.files);
+        event.target.value = "";
+      }} />
+    <div className={`monthly-update-dropzone${dragActive ? " is-dragging" : ""}${file ? " has-file" : ""}${busy ? " is-disabled" : ""}`}
+      role="button" tabIndex={busy ? -1 : 0} aria-disabled={busy}
+      onClick={() => { if (!busy) input.current?.click(); }}
+      onKeyDown={event => {
+        if (!busy && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          input.current?.click();
+        }
+      }}
+      onDragEnter={drag} onDragOver={drag} onDragLeave={drag} onDrop={drag}>
+      <strong>{file ? file.name : "拖拽 JATO Excel 到这里，或点击选择文件"}</strong>
+      <span>{file ? `${formatMonthlyUpdateFileSize(file.size)} · ` : ""}
+        {candidate ? "瑞士分州 .xlsx · 仅在 Candidate 验证" : "支持 .xlsx / .xlsm / .xls；自动分片上传，支持失败重试与刷新后续传。"}
+      </span>
+    </div>
+  </div>;
+}
 
-function SwissUpdate({ sandbox }: { sandbox: boolean }): ReactElement {
-  const navigate = useNavigate();
-  const [preview, setPreview] = useState<SwissPreview | null>(null);
-  const [busy, setBusy] = useState<boolean>(false);
-  const [error, setError] = useState<string>("");
-  async function upload(file: File | SwissPreview): Promise<void> {
+function CandidateMonthlyUpdate({ admin }: { admin: boolean }): ReactElement {
+  const [preview, setPreview] = useState<SwissRegionsPreview | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function upload(file: File) {
     setBusy(true);
     setError("");
     const body = new FormData();
+    body.append("file", file);
     try {
-      if (file instanceof File) {
-        body.append("file", file);
-        setPreview(await request<SwissPreview>("/msrp/swiss-regions/preview", { method: "POST", body }));
-      } else {
-        body.append("preview_id", file.id);
-        await request("/msrp/swiss-regions/publish", { method: "POST", body });
-        navigate("/market/swiss-regions", { replace: true });
-      }
+      setPreview(await request<SwissRegionsPreview>("/msrp/swiss-regions/preview", { method: "POST", body }));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "瑞士分州数据更新失败");
     } finally {
@@ -547,34 +576,46 @@ function SwissUpdate({ sandbox }: { sandbox: boolean }): ReactElement {
     }
   }
   return <section className="crud-shell">
-    <UpdateScope disabled={busy} />
-    <header className="header-card dashboard-hero crud-hero">
-      <div className="dashboard-hero-copy crud-hero-copy">
-        <span className="page-kicker">06 / MSRP Admin</span>
-        <h1>JATO Monthly Update</h1>
-        <p>瑞士分州 · 上传后先核对新增和整月替换的月份，确认后更新地图，不计入全国销量。</p>
-        {sandbox && <strong>仅在 Candidate 生效，不会同步至正式站。</strong>}
-      </div>
-    </header>
-    <label className="card monthly-update-field">
-      <span>上传含 Data Export 的瑞士分州完整月表（.xlsx）</span>
-      <input type="file" accept=".xlsx" disabled={busy} onChange={event => {
-        const file = event.target.files?.[0];
-        if (file) void upload(file);
-        event.target.value = "";
-      }} />
-    </label>
-    {busy && !preview && <p role="status">正在上传并解析月度数据，请保持页面打开…</p>}
-    {!preview && error && <p role="alert">{error}</p>}
-    {preview && <ConfirmDialog title={sandbox ? "仅更新 Candidate 瑞士分州月报？" : "发布瑞士分州月报？"} description={preview.filename}
-      cancelLabel="取消" confirmLabel={sandbox ? "确认更新 Candidate" : "确认发布"} loadingLabel="正在发布" submitting={busy}
-      error={error ? { title: "发布失败", message: error } : null}
-      onCancel={() => { setPreview(null); setError(""); }} onConfirm={() => void upload(preview)}>
-      <p>新增月份：{preview.added.join("、") || "无"}</p>
-      <p>整月替换：{preview.replaced.join("、") || "无"}</p>
-      <p>保留未列出的月份，不修改全国 JATO 数据。</p>
-    </ConfirmDialog>}
+    <h1>JATO Monthly Update</h1>
+    <p className="alert">Candidate 已锁定全国月更，请到正式站操作。{admin && "瑞士分州可在此独立验证，不会同步至正式站。"}</p>
+    {admin && <div className="card monthly-update-field-grid">
+      <MonthlyFilePicker busy={busy} file={null} candidate onFile={file => void upload(file)} onError={setError} />
+    </div>}
+    {busy && <p role="status">正在上传并解析月度数据，请保持页面打开…</p>}
+    {error && <p role="alert">{error}</p>}
+    {admin && preview && <SwissConfirmation preview={preview} candidate onCancel={() => setPreview(null)} />}
   </section>;
+}
+
+function SwissConfirmation({ preview, candidate = false, onCancel }: {
+  preview: SwissRegionsPreview;
+  candidate?: boolean;
+  onCancel: () => void;
+}): ReactElement {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function publish() {
+    setBusy(true);
+    setError("");
+    const body = new FormData();
+    body.append("preview_id", preview.id);
+    try {
+      await request("/msrp/swiss-regions/publish", { method: "POST", body });
+      navigate("/market/swiss-regions", { replace: true });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "瑞士分州数据更新失败");
+      setBusy(false);
+    }
+  }
+  return <ConfirmDialog title={candidate ? "仅更新 Candidate 瑞士分州月报？" : "发布瑞士分州月报？"} description={preview.filename}
+    cancelLabel="取消" confirmLabel={candidate ? "确认更新 Candidate" : "确认发布"} loadingLabel="正在发布" submitting={busy}
+    error={error ? { title: "发布失败", message: error } : null}
+    onCancel={onCancel} onConfirm={() => void publish()}>
+    <p>新增月份：{preview.added.join("、") || "无"}</p>
+    <p>整月替换：{preview.replaced.join("、") || "无"}</p>
+    <p>保留未列出的月份，不修改全国 JATO 数据。</p>
+  </ConfirmDialog>;
 }
 
 export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): ReactElement {
@@ -609,7 +650,6 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     setHistoricalReclassificationDecisions,
   ] = useState<Record<string, JatoHistoricalReclassificationDecision>>({});
   const [selectedReviewCountry, setSelectedReviewCountry] = useState<string | null>(null);
-  const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [cleanupResult, setCleanupResult] =
@@ -643,7 +683,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
   const smartMergeResumeRequestRef = useRef<{ jobId: string; requestId: string } | null>(null);
   const confirmationSubmittingRef = useRef(false);
   const handledReviewRefreshOperationIdRef = useRef<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [swissPreview, setSwissPreview] = useState<SwissRegionsPreview | null>(null);
   const watchedBaselinePromotionIdRef = useRef<string | null>(null);
   const abandonedUploadIdRef = useRef<string | null>(null);
   const selectedJobIdRef = useRef<string | null>(null);
@@ -911,19 +951,21 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           }
         },
       );
+      setUploadFile(null);
+      if ("swissPreview" in response) {
+        setUploadProgress(null);
+        setSwissPreview(response.swissPreview);
+        return;
+      }
       setNotice(
         `已创建任务 ${response.item.jobId}，自动识别最新数据月 ${response.item.month || "-"}，批次 ${response.item.batchId || "-"}；系统会按国家范围选择分区 Review 或完整批次管线。`
       );
       selectJob(response.item.jobId);
       applyJob(response.item);
-      setUploadFile(null);
-      setDragActive(false);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
       await refreshJobs(response.item.jobId, true);
       await refreshMaintenanceStatus(true);
     } catch (err) {
+      setUploadProgress(current => current?.ingestDigest?.route === "swiss_regions" ? null : current);
       if (!abandonedUploadIdRef.current) {
         setError((err as Error).message);
       }
@@ -932,80 +974,6 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     }
   }
 
-  function applySelectedFile(nextFile: File | null) {
-    if (monthlyUpdateBusy) {
-      return;
-    }
-    if (!nextFile) {
-      setUploadFile(null);
-      return;
-    }
-    if (!isMonthlyUpdateUploadFilenameAccepted(nextFile.name)) {
-      setError("只支持 .xlsx / .xlsm / .xls 文件。");
-      setUploadFile(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
-      return;
-    }
-    setError("");
-    setNotice("");
-    setUploadProgress(null);
-    setUploadFile(nextFile);
-  }
-
-  function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    if (monthlyUpdateBusy) {
-      event.target.value = "";
-      return;
-    }
-    applySelectedFile(event.target.files?.[0] ?? null);
-  }
-
-  function handleDropzoneKeyboard(event: KeyboardEvent<HTMLDivElement>) {
-    if (monthlyUpdateBusy) {
-      return;
-    }
-    if (event.key !== "Enter" && event.key !== " ") {
-      return;
-    }
-    event.preventDefault();
-    fileInputRef.current?.click();
-  }
-
-  function handleDragState(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    if (monthlyUpdateBusy) {
-      setDragActive(false);
-      return;
-    }
-    if (event.type === "dragenter" || event.type === "dragover") {
-      setDragActive(true);
-      return;
-    }
-    if (event.type === "dragleave") {
-      setDragActive(false);
-    }
-  }
-
-  function handleDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    setDragActive(false);
-    if (monthlyUpdateBusy) {
-      return;
-    }
-    const files = event.dataTransfer?.files;
-    if (!files || files.length === 0) {
-      return;
-    }
-    if (files.length > 1) {
-      setError("月更入口一次只接受一个 JATO Excel 文件。");
-      return;
-    }
-    applySelectedFile(files[0]);
-  }
 
   async function handleRecheckActivity(): Promise<void> {
     setActivityLoading(true);
@@ -2193,16 +2161,19 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       ? "谨慎删会在安全删之外删除 raw compare reviews、staging outputs、refresh backups 和 archived baselines/patches；当前 active baseline、active dataset 和最新 patch batch 会保留。"
       : "安全删会归档旧 baseline/patch，删除 upload session cache 和已结束任务的临时上传副本；当前 active baseline、最新 patch batch、staging、refresh backups 和报告会保留。";
 
+  const stageLabel = uploadProgress?.ingestDigest?.route === "swiss_regions"
+    ? formatUploadRoute(uploadProgress.ingestDigest.route)
+    : uploadProgress && getMonthlyUpdateUploadStageLabel(uploadProgress.stage);
   const taskLabel = submitting
     ? uploadProgress
-      ? `${getMonthlyUpdateUploadStageLabel(uploadProgress.stage)} · ${formatMonthlyUpdateFileSize(uploadProgress.uploadedBytes)} / ${formatMonthlyUpdateFileSize(uploadProgress.totalBytes)}`
+      ? `${stageLabel} · ${formatMonthlyUpdateFileSize(uploadProgress.uploadedBytes)} / ${formatMonthlyUpdateFileSize(uploadProgress.totalBytes)}`
       : "Preparing upload…"
     : selectedJob?.status === "running" || selectedJob?.status === "queued"
       ? `JATO · ${formatMonthlyUpdatePhase(selectedJob.phase)}` : null;
 
   return (
     <section className="crud-shell">
-      {admin && <UpdateScope disabled={submitting || maintenanceBusy} />}
+      {admin && swissPreview && <SwissConfirmation preview={swissPreview} onCancel={() => setSwissPreview(null)} />}
       {taskLabel && <TaskFilm clip="apex" label={taskLabel} />}
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
@@ -2218,8 +2189,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
               <span className="page-kicker">06 / MSRP Admin</span>
               <h1>JATO Monthly Update</h1>
               <p>
-                隐藏在 MSRP 管理工具里的管理员入口。上传每月 JATO patch xlsx 后，后端会自动串行复用现有
-                prepare、raw compare 和 candidate refresh 脚本。
+                上传月度数据，系统按工作簿内容区分全国补丁与瑞士分州上牌表，无需选择类型。
               </p>
               <div className="dashboard-hero-inline-summary">
                 <span className="selection-ribbon-label">Publish</span>
@@ -2263,12 +2233,8 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
                 onClick={() => {
                   setUploadFile(null);
                   setUploadProgress(null);
-                  setDragActive(false);
                   setNotice("");
                   setError("");
-                  if (fileInputRef.current) {
-                    fileInputRef.current.value = "";
-                  }
                 }}
               >
                 重置
@@ -2329,9 +2295,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           <div>
             <div className="card-title">Create Monthly Update Job</div>
             <p className="section-note">
-              第一期仅执行 candidate 流程并回传日志 / 关键产物；正式 release promote 仍然保留人工确认步骤。
-              上传后会自动识别文件里的最新有效月份，并自动生成批次号；仍允许 mixed freshness，只要没有国家回退。
-              默认保留已发布历史，只接入上传中的新月份；未提供的旧月份和未上传国家保持不变。修订重叠历史须另行确认，不会累加销量。 / New months advance; existing history stays unless explicitly revised.
+              全国补丁按国家识别最新有效月份，允许进度不同，不允许月份回退。已有历史默认保留，历史修订与正式发布须另行确认。
             </p>
           </div>
           <div className="table-status-chip">
@@ -2340,50 +2304,22 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           </div>
         </div>
 
-        <p>此处仅接收全国 JATO 补丁。瑞士分州表请{admin ? "切换到上方「瑞士分州」" : "交由管理员上传"}。</p>
+        <p>上传后按 Data Export 内容自动归类。全国 JATO 进入原月更流程；瑞士分州 .xlsx {admin ? "先预览新增和替换月份，确认后仅更新地图" : "仅限管理员上传"}。</p>
         <form className="monthly-update-upload-form" onSubmit={handleSubmit}>
           <div className="monthly-update-field-grid">
-            <label className="monthly-update-field">
-              <span>JATO patch xlsx</span>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".xlsx,.xlsm,.xls"
-                onChange={handleFileChange}
-                className="monthly-update-file-input"
-                disabled={monthlyUpdateBusy}
-              />
-              <div
-                className={`monthly-update-dropzone${dragActive ? " is-dragging" : ""}${uploadFile ? " has-file" : ""}${monthlyUpdateBusy ? " is-disabled" : ""}`}
-                role="button"
-                tabIndex={monthlyUpdateBusy ? -1 : 0}
-                aria-disabled={monthlyUpdateBusy}
-                onClick={() => {
-                  if (!monthlyUpdateBusy) {
-                    fileInputRef.current?.click();
-                  }
-                }}
-                onKeyDown={handleDropzoneKeyboard}
-                onDragEnter={handleDragState}
-                onDragOver={handleDragState}
-                onDragLeave={handleDragState}
-                onDrop={handleDrop}
-              >
-                <strong>
-                  {uploadFile ? uploadFile.name : "拖拽 JATO Excel 到这里，或点击选择文件"}
-                </strong>
-                <span>
-                  {uploadFile
-                    ? `${formatMonthlyUpdateFileSize(uploadFile.size)} · 自动分片上传，支持失败重试与刷新后续传。`
-                    : "支持 .xlsx / .xlsm / .xls；上传时会自动分片、失败重试，并在刷新后按已收分片继续。"}
-                </span>
-              </div>
-            </label>
+            <MonthlyFilePicker busy={monthlyUpdateBusy} file={uploadFile}
+              onFile={file => {
+                setError("");
+                setNotice("");
+                setUploadProgress(null);
+                setUploadFile(file);
+              }}
+              onError={message => { setError(message); setUploadFile(null); }} />
           </div>
 
           <div className="monthly-update-form-actions">
             <p className="monthly-update-note">
-              无需填写月份。系统会先从 Data Export 自动识别每个国家的真实最新月份和国家范围：只覆盖 active 中部分国家时走低内存分区 Review（跳过全量 baseline Raw Compare），覆盖全部国家时才走完整批次管线。分区路径会逐国检查月份回退、字段缺失、历史销量和未上传分区指纹。
+              无需填写月份。全国补丁覆盖部分国家时进入分区 Review，覆盖全部国家时进入完整批次流程。瑞士分州表需含 Countries、Region level 1、Vehicle/Volumes type 和月度列。
             </p>
             <button
               type="submit"
@@ -2396,7 +2332,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           {uploadProgress && (
             <div className="monthly-update-upload-progress">
               <div className="monthly-update-upload-progress-head">
-                <strong>{getMonthlyUpdateUploadStageLabel(uploadProgress.stage)}</strong>
+                <strong>{stageLabel}</strong>
                 <span>
                   {formatMonthlyUpdateFileSize(uploadProgress.uploadedBytes)} / {formatMonthlyUpdateFileSize(uploadProgress.totalBytes)}
                 </span>
@@ -2436,7 +2372,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
                   {uploadProgress.detail}
                 </div>
               )}
-              {uploadProgress.ingestDigest && (
+              {uploadProgress.ingestDigest && uploadProgress.ingestDigest.route !== "swiss_regions" && (
                 <div className="monthly-update-upload-progress-detail">
                   <strong>
                     {formatUploadRoute(uploadProgress.ingestDigest.route)}

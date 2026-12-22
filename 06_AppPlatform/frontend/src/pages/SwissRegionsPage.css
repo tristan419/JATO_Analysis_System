@@ -153,6 +153,14 @@
 .swiss-match button { display: block; padding: 3px 0; }
 .swiss-match select { margin-left: 5px; border: 1px solid #cbd9ea; border-radius: 5px; padding: 3px 6px; }
 .swiss-match small { color: #43596f; font-size: 12px; }
+.swiss-page .swiss-radius { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.swiss-page .swiss-radius button { padding: 5px 0; background: white; border: 1px solid #cee0fc; border-radius: 7px; text-align: center; font-size: 12px; }
+.swiss-page .swiss-radius button[aria-pressed=true] { color: white; background: #1961bb; }
+.swiss-radius label { grid-column: 1 / -1; }
+.swiss-radius input { width: 76px; padding: 3px; font: inherit; }
+.swiss-radius-row { padding-block: 7px; border-bottom: 1px solid #d1dff3; }
+.swiss-radius-row summary { display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
+.swiss-radius-row summary b { font-size: 15px; color: #075e57; }
 .swiss-hits button, .swiss-ranking button {
   display: grid; gap: 4px; padding: 12px 10px; width: 100%; text-align: left; color: inherit;
   background: transparent; border: 0; border-bottom: 1px solid #e6ebf2; font: inherit; cursor: pointer;
