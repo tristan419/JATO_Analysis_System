@@ -3,7 +3,7 @@ import inside from "point-in-polygon";
 import { Link } from "react-router-dom";
 import { request } from "../api/core";
 import geo from "../assets/swiss-cantons.json";
-import { network } from "./swissSales";
+import { isMatched, network } from "./swissSales";
 import { CollapsibleFilterSidebar } from "../components/CollapsibleFilterSidebar";
 import { SearchSelectFilter } from "../components/SearchSelectFilter";
 import { FILTER_ORDER, type FilterKey } from "../dashboardFilters";
@@ -14,6 +14,7 @@ import { isAdminRole } from "../utils/pageNavigation";
 import { segmentLabel, SwissMarketShare } from "./SwissMarketShare";
 import { SwissCantonMix } from "./SwissCantonMix";
 import type { MapNote } from "./SwissMapNotes";
+import type { ReachMethod } from "./swissDriveTime";
 import { shiftPeriod } from "../utils/marketScanInsights";
 import "./SwissRegionsPage.css";
 
@@ -167,8 +168,8 @@ function siteProductivity(months: Dataset["months"], vehicle: Vehicle, codes: st
   return { value: perSite(units / count), note, spike };
 }
 
-function sharedSites(makes: string[]) {
-  return network.addresses.map(site => site.listings.map(row => row.make).filter(make => makes.includes(make)))
+function sharedSites(makes: string[], matchedOnly: boolean) {
+  return network.addresses.map(site => site.listings.filter(row => !matchedOnly || isMatched(row)).map(row => row.make).filter(make => makes.includes(make)))
     .filter(group => group.length > 1);
 }
 
@@ -188,29 +189,31 @@ function SharedAddresses({ points, shared }: { points: number; shared: ReturnTyp
   </div>;
 }
 
-function NetworkSnapshot({ canton }: { canton: string | null }): ReactElement {
-  const rows = network.brands.filter(b => !b.partial).map(({ name, sites, residents20km }) => ({
+function NetworkSnapshot({ canton, matchedOnly }: { canton: string | null; matchedOnly: boolean }): ReactElement {
+  const brands = (matchedOnly ? network.matchedBrands : network.brands).filter(b => !b.partial);
+  const rows = brands.map(({ name, sites, residents20km }) => ({
     name, total: Object.values(sites).reduce((sum, value) => sum + value, 0),
     local: canton ? (sites as Partial<Counts>)[canton] ?? 0 : null, covered: 100 * residents20km / network.population,
   })).sort((a, b) => b.covered - a.covered);
   return <details className="swiss-match">
     <summary>National network snapshot · 20 km</summary>
-    <SharedAddresses points={rows.reduce((sum, row) => sum + row.total, 0)} shared={sharedSites(network.brands.filter(b => !b.partial).map(b => b.make))} />
+    <SharedAddresses points={rows.reduce((sum, row) => sum + row.total, 0)} shared={sharedSites(brands.map(b => b.make), matchedOnly)} />
     {rows.map(row => <span key={row.name}>{row.name} · {row.total} sites · Population {row.covered.toFixed(1)}%{canton && ` · ${names[canton]} ${row.local} sites`}</span>)}
     <small>STATPOP 2025 · Residents within 20 km, counted once.</small>
     <a href={network.source} target="_blank" rel="noreferrer">Source ↗</a>
   </details>;
 }
 
-function BrandComparison({ filters, available, period, mode, vehicle, select, region, planned, radius }: {
-  radius: { weighted: boolean; setWeighted: (value: boolean) => void; km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
+function BrandComparison({ matchedOnly, filters, available, period, mode, vehicle, select, region, planned, radius }: {
+  matchedOnly: boolean;
+  radius: { method: ReachMethod; setMethod: (value: ReachMethod) => void; km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
   mode: Mode;
   planned?: PlannedDealer[];
   region?: string;
   filters: Selections; available: string[]; period: string; vehicle: Vehicle; select: (make: string, code: string) => void;
 }): ReactElement {
-  const brands = useMemo(() => network.brands.filter(({ make, partial }) =>
-    !partial && (filters.make?.length ? filters.make : available).includes(make)), [filters.make, available]);
+  const brands = useMemo(() => (matchedOnly ? network.matchedBrands : network.brands).filter(({ make, partial }) =>
+    !partial && (filters.make?.length ? filters.make : available).includes(make)), [filters.make, available, matchedOnly]);
   const [result, setResult] = useState<{ filters: Selections; byMake?: BrandVolumes; market?: Dataset["months"] }>();
   const [basis, setBasis] = useState<ProductivityMode>("launch");
   const [expanded, setRadiusOpen] = useState<boolean>();
@@ -263,7 +266,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   const first = rows[0];
   const units = rows.reduce((sum, row) => sum + row.total, 0);
   const points = rows.reduce((sum, row) => sum + row.stores, 0);
-  const shared = sharedSites(rows.map(row => row.make));
+  const shared = sharedSites(rows.map(row => row.make), matchedOnly);
   const showOverlap = !excludeAI && rows.length > 1;
   const omitted = (filters.make?.length ? filters.make : brands.map(b => b.make))
     .filter(make => !rows.some(row => row.make === make));
@@ -274,7 +277,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   const coverage = result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
     <summary><strong>Estimated registration reach · {region || "CH"}</strong></summary>
     {radiusOpen && <Suspense fallback={<span role="status">Loading population grid…</span>}>
-      <SwissRadiusCoverage weighted={radius.weighted} setWeighted={radius.setWeighted} model={model} names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
+      <SwissRadiusCoverage matchedOnly={matchedOnly} method={radius.method} setMethod={radius.setMethod} model={model} names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
         select={select} units={(code, make, bev) => registrationTotal(
           (make ? volumesByMake[make] : market) ?? {}, bev ? "bev" : vehicle, code)} />
     </Suspense>}
@@ -424,8 +427,9 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [month, setMonth] = useState<string>("");
   const [vehicle, setVehicle] = useState<Vehicle>("cars");
   const [chosenMode, setMode] = useState<Mode>();
+  const [matchedOnly, setMatchedOnly] = useState(false);
   const [km, setKm] = useState(28);
-  const [weighted, setWeighted] = useState(true);
+  const [method, setMethod] = useState<ReachMethod>("weighted");
   const [excludeAI, setExcludeAI] = useState(false);
   const [rankGrowth, setRankGrowth] = useState(false);
   const [selected, setSelected] = useState<string>("");
@@ -603,7 +607,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         changeNotes={mapNotes => setReport(current => current && { ...current, mapNotes })} layer={registrations ? {
         counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
         network: view === "network" ? {
-          cantons: names, makes: networkMakes, setMakes: make => setFilters(model
+          matchedOnly, setMatchedOnly, cantons: names, makes: networkMakes, setMakes: make => setFilters(model
             ? { ...filters, make, model: [], version: [] } : { ...filters, make }),
           models: networkMakes?.length === 1 && (filters.model?.length ?? 0) <= 1 ? data?.options?.model : undefined,
           model, setModel: value => setFilters({ ...filters, make: networkMakes, model: value ? [value] : [], version: [] }),
@@ -691,14 +695,14 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             {period && vehicle === "deck" && periods.some(p => p >= start && p <= period && !report?.months[p]?.deck)
               ? <p role="status">Missing vehicle categories. Reimport the canton report in JATO Monthly Update.</p>
               : period && report?.options?.make?.length && vehicle !== "lcv" ?
-              <BrandComparison radius={{ km, setKm, weighted, setWeighted, excludeAI, setExcludeAI, auto: view === "network" && (!planning || overlay) }}
+              <BrandComparison matchedOnly={matchedOnly} radius={{ km, setKm, method, setMethod, excludeAI, setExcludeAI, auto: view === "network" && (!planning || overlay) }}
                 region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={networkMakes?.length ? networkMakes : report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
                 setSelected(code);
                 if (view === "network" && report.plannedDealers?.length) {
                   setLayers({ ...layers, planned: true, rivals: true, shade: true });
                 }
                 if (filters.make?.length !== 1 || filters.make[0] !== make) setFilters({ ...filters, make: [make] });
-              }} /> : !period || !report?.options?.make?.length ? <NetworkSnapshot canton={selected} /> : null}
+              }} /> : !period || !report?.options?.make?.length ? <NetworkSnapshot matchedOnly={matchedOnly} canton={selected} /> : null}
             <details className="swiss-tools">
               <summary>Registration totals</summary>
               <div className="swiss-data">
