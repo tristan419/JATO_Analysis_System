@@ -28,7 +28,7 @@ from app.services.market_scan_service import (
     query_positioning_pricing_deck,
     query_version_comparison_deck,
 )
-from app.services.swiss_regions import read_planned_dealers, read_swiss_regions
+from app.services.swiss_regions import MapNote, change_map_note, read_map_notes, read_planned_dealers, read_swiss_regions
 
 router = APIRouter(prefix="/market-scan", tags=["market-scan"])
 
@@ -50,10 +50,33 @@ def swiss_regions(
     data = read_swiss_regions(filters, by_make=by_make, share_period=share_period,
                               share_start=share_start, share_canton=share_canton)
     if filters is None and not by_make and share_period is None and (is_admin(user.role) or user.role == "editor"):
+        data["mapNotes"] = read_map_notes(user.name)
         sites = read_planned_dealers()
         if sites:
             data["plannedDealers"] = sites
     return data
+
+
+def _map_note_owner(
+    response: Response,
+    user: UserContext = Depends(get_authenticated_user),
+    session: Session = Depends(get_db_session),
+) -> str:
+    validate_country_access(session, user.name, user.role, "CH")
+    if not (is_admin(user.role) or user.role == "editor"):
+        raise HTTPException(403, "Editor access required")
+    response.headers["Cache-Control"] = "private, no-store"
+    return user.name
+
+
+@router.post("/swiss-regions/notes")
+def save_map_note(note: MapNote, owner: str = Depends(_map_note_owner)) -> list[dict]:
+    return change_map_note(owner, note.id, note)
+
+
+@router.delete("/swiss-regions/notes/{note_id}")
+def delete_map_note(note_id: str, owner: str = Depends(_map_note_owner)) -> list[dict]:
+    return change_map_note(owner, note_id, None)
 
 
 @router.post("/deck")

@@ -4,6 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import { network as sales, salesSites } from "./swissSales";
 import { SwissPopulation, type Candidate } from "./SwissPopulation";
+import { SwissMapNotes, type MapNote } from "./SwissMapNotes";
 import { drawSiteLayer, pointModes, type PointMode } from "./swissPointLayers";
 import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type NearbyResult, type Point } from "./swissBusinesses";
 
@@ -138,7 +139,8 @@ function groupShops(shops: Business[]): ShopGroup[] {
   ];
 }
 
-export default function SwissBusinessMap({ dealers, layer, navigation, cantonLink, children, validPins }: {
+export default function SwissBusinessMap({ dealers, layer, navigation, cantonLink, children, validPins, notes, changeNotes }: {
+  notes?: MapNote[]; changeNotes: (notes: MapNote[]) => void;
   navigation: ReactElement;
   dealers: MapPlace[]; layer: CantonLayer | null; children: ReactElement;
   validPins: boolean;
@@ -153,6 +155,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
   const focusCode = (picking || layer?.network) && layer?.selected;
   const [mapError, setMapError] = useState(false);
   const [contextError, setContextError] = useState(false);
+  const [stationSummary, setStationSummary] = useState<string>("");
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<SearchOrigin>(develier);
   const [charging, setCharging] = useState(false);
@@ -365,10 +368,18 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
     let current = true;
     const removers: (() => void)[] = [];
     setContextError(false);
-    void import("./swissContext").then(({ drawContext }) => {
+    setStationSummary("");
+    void import("./swissContext").then(({ drawContext, samples, contextPoints }) => {
       if (!current) return;
       if (population) removers.push(drawContext(view, "population", region));
-      if (power) removers.push(drawContext(view, "charging", region));
+      if (power) {
+        removers.push(drawContext(view, "charging", region));
+        const { month, locations } = samples.charging.official;
+        const totals: Record<string, number> = locations;
+        const count = contextPoints.charging.filter(point => !region || point.code === region).length;
+        const scope = region || "CH";
+        setStationSummary(`${scope} · BFE ${month} 月均 ${totals[scope].toLocaleString("en-US")} 个站址；地图有 ${count.toLocaleString("en-US")} 个公开站样本。`);
+      }
       if (retail) removers.push(drawContext(view, "retail", region));
     }).catch(() => { if (current) setContextError(true); });
     return () => {
@@ -529,10 +540,12 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
             <i className={key} />{layerNames[key]}{key === "planned" && overlay && ` · ${dealers.length}`}
           </label>)}
       </div>
+      {notes && <SwissMapNotes notes={notes} change={changeNotes} view={ready ? map.current : null} focused={focused} />}
       <details className="swiss-more"><summary>更多地图工具</summary>{navigation}</details>
       {(population || power || retail) && <small>
         {population && "橙色越深，常住人口越集中 · STATPOP 2025。"}
-        {(power || retail) && <>公共充电站及购物中心为样本，非全量。<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a></>}
+        {power && stationSummary}
+        {(power || retail) && <>公共充电站、购物中心及商业街区为样本，非全量。<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a></>}
         {contextError && <span role="alert">参考图层加载失败，请关闭后重试。</span>}
       </small>}
       {rivals && <div className="swiss-brands" role="group" aria-label="竞品品牌">
@@ -548,7 +561,10 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         <option value="">全部车型 · 单店销能</option>
         {network.models.map(model => <option key={model} value={model}>{model}</option>)}
       </select>}
-      {rivals && selectedBrands.some(b => b.partial) && <small>Kia 仅为已核实样本，不参与全国排名。</small>}
+      {rivals && selectedBrands.filter(b => b.partial).map(b => <small key={b.make}>
+        {b.name} · 全国已核到 {Object.values(b.sites).reduce((sum, count) => sum + count, 0)} 店，分布在 {Object.keys(b.sites).length} 州。
+        未核全，不参与全国排名。{region && !b.sites[region] && "该州暂无已核实样本，不代表没有门店。"}
+      </small>)}
       {rivals && selectedBrands.some(b => b.make === "BYD") && <small>BYD 含官网已列出的试营业销售点。</small>}
       <select aria-label="网点所在州" value={region} onChange={e => layer.select(e.target.value)}>
         <option value="">瑞士全国 · 所有州</option>
@@ -571,7 +587,8 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         <h2>{focused.name}</h2><p>{focused.address}</p>
         {"listings" in focused && focused.listings.map(item => {
           const make = sales.brands.find(b => b.make === item.make);
-          return <p key={item.make}><a target="_blank" rel="noreferrer" href={item.url ?? make?.url}>{make?.name} ↗</a> · {item.name}{item.softLaunch && " · 试营业"}</p>;
+          return <p key={item.make}><a target="_blank" rel="noreferrer" href={item.url ?? make?.url}>{make?.name} ↗</a> · {item.name}{item.softLaunch && " · 试营业"}
+            {make?.partial && item.url && (/\.kia\.ch\//.test(item.url) ? " · 品牌官网" : " · 经销商官网")}</p>;
         })}
         {"multiplePins" in focused && focused.multiplePins && <small>同址坐标有差异，选择单品牌查看对应定位。</small>}
         {"service" in focused && <small>{focused.service}</small>}

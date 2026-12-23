@@ -273,6 +273,47 @@ def test_planning_is_private_idempotent_and_separate_from_registrations(tmp_path
     assert client.get(read).status_code == 403
 
 
+def test_map_notes_are_private_to_authenticated_ch_editors(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path / "swiss_regions")
+    monkeypatch.setenv("APP_JATO_MONTHLY_ENABLED", "true")
+    db = Mock()
+    account = SimpleNamespace(primary_country_code="DE", secondary_country_codes=[])
+    db.query.return_value.filter.return_value.first.return_value = account
+    app = FastAPI()
+    app.include_router(market_scan.router)
+    app.dependency_overrides[get_db_session] = lambda: db
+    client = TestClient(app)
+    read = "/market-scan/swiss-regions"
+    path = read + "/notes"
+    draft = {"lat": 47.37, "lon": 8.54, "text": "  考察展厅  "}
+    assert client.post(path, json=draft).status_code == 401
+    user = UserContext("editor", "alice")
+    app.dependency_overrides[get_authenticated_user] = lambda: user
+    assert client.post(path, json=draft).status_code == 403
+    account.secondary_country_codes = ["CH"]
+    for invalid in [{"text": " "}, {"text": "a" * 501}, {"lon": 90}, {"owner": "bob"}]:
+        assert client.post(path, json={**draft, **invalid}).status_code == 422
+    [note] = client.post(path, json=draft).json()
+    assert note["text"] == "考察展厅"
+    delete = path + "/" + note["id"]
+    assert client.get(read).json()["mapNotes"] == [note]
+    user = UserContext("admin", "bob")
+    assert client.get(read).json()["mapNotes"] == []
+    assert client.post(path, json=note).status_code == 404
+    assert client.delete(delete).status_code == 404
+    user = UserContext("viewer", "alice")
+    assert "mapNotes" not in client.get(read).json()
+    assert client.post(path, json=note).status_code == 403
+    assert client.delete(delete).status_code == 403
+    user = UserContext("editor", "alice")
+    note["text"] = "下周复访"
+    assert client.post(path, json=note).json() == [note]
+    assert client.get(read).json()["mapNotes"] == [note]
+    assert client.delete(delete).json() == []
+    assert client.get(read).json()["mapNotes"] == []
+    assert not (swiss.ROOT / "registrations.json").exists()
+
+
 def test_swiss_routes_permissions_preview_and_replacement(tmp_path, monkeypatch):
     monkeypatch.setattr(swiss, "ROOT", tmp_path / "swiss_regions")
     monkeypatch.setattr(swiss.monthly, "MONTHLY_UPDATE_JOB_ROOT", tmp_path / "national")

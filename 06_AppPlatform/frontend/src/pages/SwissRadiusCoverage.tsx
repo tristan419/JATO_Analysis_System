@@ -3,7 +3,7 @@ import cantonWeights from "../assets/swiss-canton-weights-2025.json";
 import population from "../assets/swiss-population-2025.json";
 import residents from "../assets/swiss-residents-2025.json";
 import income from "../assets/swiss-income.json";
-import { contextPoints, samples } from "./swissContext";
+import { contextPoints, districts, malls, samples } from "./swissContext";
 import { populationReach, RadiusControl } from "./SwissPopulation";
 import { salesSites } from "./swissSales";
 import type { Point } from "./swissBusinesses";
@@ -120,7 +120,7 @@ export default function SwissRadiusCoverage({ model, brands, planned = noPlan, u
       return { make, name, sites, count: sites.length, rows, perStore: sites.length ? reachedResidents / sites.length : 0,
         population: number(reached) + " / " + number(total) + " · " + (100 * reached / total).toFixed(2) + "%",
         charging: sampleReach(contextPoints.charging, sites, km),
-        retail: sampleReach(contextPoints.retail, sites, km) };
+        malls: sampleReach(malls, sites, km), streets: sampleReach(districts, sites, km) };
     });
   }, [brands, planned, km]);
   const scores = networks.map(network => {
@@ -134,7 +134,7 @@ export default function SwissRadiusCoverage({ model, brands, planned = noPlan, u
       make, name: network.name, code, value: gap * (units(code, make) ?? 0), people: gap * inhabitants[code],
     })) : [];
     const target = rows.reduce((sum, row) => sum + inhabitants[row.code] * row.share, 0);
-    return { ...network, rows, target, gaps, brand, pop, charging: network.charging(codes), retail: network.retail(codes),
+    return { ...network, rows, target, gaps, brand, pop, charging: network.charging(codes), retail: network.malls(codes), streets: network.streets(codes),
       market: covered(rows, units), bev: covered(rows, code => units(code, undefined, true)) };
   });
   const plan = scores.find(item => !item.make);
@@ -153,6 +153,9 @@ export default function SwissRadiusCoverage({ model, brands, planned = noPlan, u
   const comparison = scores.find(item => item.make === top?.make);
   const incomeCode = region || top?.code || "CH";
   const median = medians[incomeCode];
+  const official = samples.charging.official;
+  const locations: Record<string, number> = official.locations;
+  const market = region || "CH";
   const second = ranked.find(g => g.code !== top?.code);
   const opportunities = useMemo(() => {
     if (!plan || !comparison || !top) return [];
@@ -222,7 +225,10 @@ export default function SwissRadiusCoverage({ model, brands, planned = noPlan, u
       return <span key={item.make}>{item.name}{model && " · " + model} 上牌覆盖：本品牌 {item.brand.percent} · O&amp;J 规划 {oj.percent}
         （差 {delta > 0 ? "+" : ""}{delta.toFixed(2)} 个百分点）</span>;
     })}
-    {scores.map(({ make, name, count, pop, market, brand, bev, charging, retail }) => <details key={name} className="swiss-radius-row" open={scores.length <= 2 || !make}>
+    {locations[market] != null && !(excludeAI && (!region || region === "AI")) && <small>
+      {market} · {official.month} 月均公共充电站址 {number(locations[market])} 处（BFE）。半径覆盖仅按地图样本计算。
+    </small>}
+    {scores.map(({ make, name, count, pop, market, brand, bev, charging, retail, streets }) => <details key={name} className="swiss-radius-row" open={scores.length <= 2 || !make}>
       <summary>{name} · {count} 点 <b>{market?.percent ?? "—"}</b></summary>
       <span>覆盖市场 / 市场上牌 · {market?.amount ?? "—"}</span>
       {make && <span>{model ?? "该品牌"}上牌 · {brand ? brand.percent + " · " + brand.amount : "—"}</span>}
@@ -230,13 +236,16 @@ export default function SwissRadiusCoverage({ model, brands, planned = noPlan, u
       <span>覆盖常住人口 · {pop ?? "—"}{!region && !excludeAI && " · 1 km 网格"}</span>
       <span>公共充电站样本 · {charging}</span>
       <span>购物中心商圈样本 · {retail}</span>
+      <span>商业街区样本 · {streets}</span>
     </details>)}
     <details>
       <summary>口径与来源 · 各数据期不同</summary>
       <small>建议按竞品独有区域的预计品牌上牌量排序，同量时优先人口多的区域。商圈按 3 km 内充电样本数提示踏勘顺序，不预测销量或客流。规划点含近似位置，非在营、非车程。</small>
       <small>全国网点跨州去重，州筛选限定需求地。上牌按州内人口权重分配；全国人口用 1 km 网格，分州用 2 km 权重和
         <a href="https://statistik.admin.ch/fr/asset/36681834" target="_blank" rel="noreferrer"> STATPOP 2025 州人口</a>。时间轴仅影响上牌。</small>
+      <small><a href="https://statistik.admin.ch/de/news/2026-0155" target="_blank" rel="noreferrer">瑞士联邦统计局 · 2026 年第三季度</a> 全国常住人口 9,175,991 人。季度汇总无对应人口网格，不替换覆盖率分母。</small>
       <small><a href={income.url} target="_blank" rel="noreferrer">{income.source}</a> · {income.definition}</small>
+      <small><a href={official.url} target="_blank" rel="noreferrer">{official.source}</a> · {official.month} 月均站址，非充电枪数。全国及各州分别取整，不与地图样本相加。</small>
       <small><a href={samples.retail.url} target="_blank" rel="noreferrer">{samples.retail.source}</a> · {samples.retail.asOf} · {samples.retail.definition}</small>
       <small>{samples.charging.asOf} · {samples.charging.definition}</small>
     </details>

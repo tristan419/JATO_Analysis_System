@@ -6,7 +6,7 @@ import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
 import { siteGrid } from "../../pages/swissPointLayers";
 import { catchmentLoads, sampleReach, storeCapacity } from "../../pages/SwissRadiusCoverage";
-import { contextPoints } from "../../pages/swissContext";
+import { contextPoints, districts, malls, samples } from "../../pages/swissContext";
 import residents from "../../assets/swiss-residents-2025.json";
 import income from "../../assets/swiss-income.json";
 import { network, salesSites } from "../../pages/swissSales";
@@ -43,7 +43,7 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
     { name: "Garage B", address: "1201 Genève", lat: 46.21, lon: 6.14, plannedMonth: "2027-02", approximate: true },
   ] });
   render(<SwissRegionsPage />);
-  await screen.findByText("443 个点");
+  await screen.findByText("461 个点");
   expect(document.querySelector(".swiss-presets")).toBeNull();
   fireEvent.click(screen.getByLabelText("O&J 规划网点"));
   fireEvent.click(screen.getByLabelText("竞品销售网点"));
@@ -60,17 +60,17 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   fireEvent.click(screen.getByText("重置视图"));
   fireEvent.click(screen.getByLabelText("竞品销售网点"));
   fireEvent.click(screen.getByLabelText("O&J 规划网点"));
-  expect(screen.getByText("443 个点")).toBeTruthy();
+  expect(screen.getByText("461 个点")).toBeTruthy();
   expect(screen.queryByText("Garage A")).toBeNull();
 });
 
 it("opens the verified national network, deduplicates addresses and links canton and brand filters", async () => {
   request.mockResolvedValue({ months: { "2026-11": { cars: { ZH: 15 } } } });
   render(<SwissRegionsPage />);
-  await screen.findByText("443 个点");
+  await screen.findByText("461 个点");
   expect(screen.getByText("聚合").getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByLabelText("仅多品牌共址"));
-  expect(screen.getByText("81 个点")).toBeTruthy();
+  expect(screen.getByText("85 个点")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("仅多品牌共址"));
   fireEvent.click(screen.getByText("Tesla"));
   expect(screen.getByText("13 个点")).toBeTruthy();
@@ -83,7 +83,7 @@ it("opens the verified national network, deduplicates addresses and links canton
     expect(screen.getByText("2 个点")).toBeTruthy();
   }
   fireEvent.click(screen.getByText("重置视图"));
-  expect(screen.getByText("443 个点")).toBeTruthy();
+  expect(screen.getByText("461 个点")).toBeTruthy();
   fireEvent.click(screen.getByText("网格"));
   const labels = screen.getByLabelText<HTMLInputElement>("显示数字");
   expect(labels.checked).toBe(false);
@@ -95,11 +95,39 @@ it("opens the verified national network, deduplicates addresses and links canton
   expect(fetch).not.toHaveBeenCalled();
 });
 
+it("saves a personal note on a selected dealership, retains failed edits and deletes after confirmation", async () => {
+  const note = { id: "a".repeat(32), text: "复核展厅", lon: 7.31125, lat: 47.361427 };
+  request.mockResolvedValueOnce({ months: {}, mapNotes: [] }).mockResolvedValueOnce([note]);
+  render(<SwissRegionsPage />);
+  fireEvent.change(await screen.findByLabelText("搜索竞品门店"), { target: { value: "Willemin" } });
+  fireEvent.click(screen.getByText("Garage St-Christophe Willemin SA"));
+  fireEvent.click(screen.getByText("地图备注 · 0"));
+  fireEvent.click(screen.getByText("备注所选门店"));
+  fireEvent.change(screen.getByLabelText("备注内容"), { target: { value: " 复核展厅 " } });
+  fireEvent.click(screen.getByText("保存备注"));
+  await screen.findByText("地图备注 · 1");
+  expect(JSON.parse(request.mock.calls.at(-1)?.[1].body)).toEqual({ text: note.text, lat: note.lat, lon: note.lon });
+  fireEvent.change(screen.getByLabelText("搜索竞品门店"), { target: { value: "Zürich" } });
+  fireEvent.click(screen.getByText(note.text));
+  request.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.change(screen.getByLabelText("备注内容"), { target: { value: "下周再看" } });
+  fireEvent.click(screen.getByText("保存备注"));
+  await screen.findByText(/未能保存更改/);
+  expect(screen.getByLabelText<HTMLTextAreaElement>("备注内容").value).toBe("下周再看");
+  vi.stubGlobal("confirm", vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true));
+  fireEvent.click(screen.getByText("删除备注"));
+  expect(screen.getByLabelText("备注内容")).toBeTruthy();
+  request.mockResolvedValueOnce([]);
+  fireEvent.click(screen.getByText("删除备注"));
+  await screen.findByText("地图备注 · 0");
+  expect(request).toHaveBeenLastCalledWith("/market-scan/swiss-regions/notes/" + note.id, { method: "DELETE" });
+});
+
 it("distinguishes verified sales addresses from brand listings and preserves each brand's pin", () => {
   const sites = salesSites([], "", "", false);
-  expect(sites).toHaveLength(443);
-  expect(sites.reduce((n, site) => n + site.points, 0)).toBe(548);
-  expect(sites.filter(site => site.shared)).toHaveLength(81);
+  expect(sites).toHaveLength(461);
+  expect(sites.reduce((n, site) => n + site.points, 0)).toBe(570);
+  expect(sites.filter(site => site.shared)).toHaveLength(85);
   expect(salesSites(["SKODA"], "", "", true)).toHaveLength(48);
   expect(salesSites(["SKODA", "VOLKSWAGEN"], "", "", true)).toHaveLength(34);
   expect(salesSites(["AUDI"], "ZG", "Alte Steinhauserstrasse 1", false)).toMatchObject([
@@ -440,6 +468,11 @@ it("deduplicates overlapping catchments, distinguishes an empty sample and verif
   expect(Object.values(residents).reduce((n, p) => n + p, 0)).toBe(network.population);
   expect(Object.keys(residents).sort()).toEqual(Object.keys(zeros).sort());
   expect(Object.keys(income.values).sort()).toEqual([...Object.keys(zeros), "CH"].sort());
+  expect(Object.keys(samples.charging.official.locations).sort()).toEqual([...Object.keys(zeros), "CH"].sort());
+  expect(samples.charging.official.locations.CH).toBe(9097);
+  expect(malls).toHaveLength(292);
+  expect(districts).toHaveLength(4);
+  expect(new Set(contextPoints.retail.map(p => p.code)).size).toBe(26);
   for (const points of [contextPoints.charging, contextPoints.retail]) {
     expect(points.every(p => p.code in residents && p.position.every(Number.isFinite))).toBe(true);
     expect(new Set(points.map(p => p.position.join(","))).size).toBe(points.length);
@@ -504,6 +537,7 @@ it("prioritizes rival-only demand and keeps the radius on canton drilldown", asy
   await screen.findByLabelText("开网建议");
   expect(screen.getByText("15 km").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText(/CHF 63,593/)).toBeTruthy();
+  expect(screen.getByText(/ZH · 2026-11 月均公共充电站址 909 处/)).toBeTruthy();
   expect(screen.getAllByText(/覆盖常住人口 ·/)[0].textContent).toContain("0 / 1,632,918");
   fireEvent.click(screen.getByText("排除 AI 州复核（仅影响本对比）"));
   fireEvent.change(screen.getByLabelText("网点所在州"), { target: { value: "AI" } });
@@ -518,7 +552,12 @@ it("identifies partial networks and soft launches without mixing them into confi
   request.mockResolvedValue({ months, options: { make: ["KIA"] } });
   render(<SwissRegionsPage />);
   fireEvent.click(await screen.findByText("Kia"));
-  expect(screen.getByText("63 个点")).toBeTruthy();
+  expect(screen.getByText("85 个点")).toBeTruthy();
+  expect(screen.getByText(/全国已核到 85 店，分布在 25 州/)).toBeTruthy();
+  expect(screen.queryByText(/地图备注/)).toBeNull();
+  const kia = salesSites(["KIA"], "", "", false);
+  expect(populationReach(population, kia, 20).reached).toBe(network.brands.find(b => b.make === "KIA")?.residents20km);
+  expect(salesSites(["KIA", "BYD"], "VD", "Saint-Sulpice", true)).toHaveLength(1);
   expect(await screen.findByText(/不计算全国匹配度/)).toBeTruthy();
   expect(screen.queryByLabelText("竞品网络结论")).toBeNull();
   expect(request.mock.calls.some(([url]) => url.includes("by_make=true"))).toBe(false);

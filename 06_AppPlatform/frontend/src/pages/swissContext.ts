@@ -7,18 +7,20 @@ export const samples = { charging, retail };
 export type ContextKey = "population" | "charging" | "retail";
 type Entry = { code: string; position: [number, number]; label: string; weight: number };
 
-function sample(rows: (string | number)[][]): Entry[] {
+function sample(rows: (string | number)[][], prefix = ""): Entry[] {
   return rows.map(([x, y, title, code]) => ({
     position: [Number(x), Number(y)], code: String(code), weight: 1,
-    label: typeof title === "string" ? title : "公共充电站样本",
+    label: typeof title === "string" ? prefix + title : "公共充电站样本",
   }));
 }
 
+export const malls = sample(retail.points);
+export const districts = sample(retail.districts, "商业街区 · ");
 export const contextPoints: Record<ContextKey, Entry[]> = {
   population: Object.entries(weights).flatMap(([code, cells]) => cells.map(([x, y, weight]): Entry =>
     ({ code, position: [x, y], label: "", weight }))),
   charging: sample(charging.points),
-  retail: sample(retail.points),
+  retail: [...malls, ...districts],
 };
 
 // Draw under dealer pins, above canton fills; no DOM marker per POI.

@@ -12,6 +12,7 @@ import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
 import { SwissMarketShare } from "./SwissMarketShare";
+import type { MapNote } from "./SwissMapNotes";
 import { shiftPeriod } from "../utils/marketScanInsights";
 import "./SwissRegionsPage.css";
 
@@ -30,6 +31,7 @@ type PlannedDealer = {
 type Dataset = {
   months: Record<string, Month>; updatedAt?: string; options?: Selections; unavailable?: string[];
   plannedDealers?: PlannedDealer[];
+  mapNotes?: MapNote[];
 };
 const dimensions: { key: Dimension; label: string }[] = [
   ...FILTER_ORDER.filter((field): field is { key: Exclude<FilterKey, "country">; label: string } => field.key !== "country"),
@@ -590,7 +592,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
         })}
       </CollapsibleFilterSidebar>}
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
-      <SwissBusinessMap navigation={navigation} dealers={dealers} layer={registrations ? {
+      <SwissBusinessMap navigation={navigation} dealers={dealers} notes={report?.mapNotes}
+        changeNotes={mapNotes => setReport(current => current && { ...current, mapNotes })} layer={registrations ? {
         counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
         network: view === "network" ? {
           cantons: names, makes: networkMakes, setMakes: make => setFilters(model

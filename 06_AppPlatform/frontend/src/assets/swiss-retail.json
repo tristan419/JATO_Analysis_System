@@ -1,9 +1,20 @@
 {
   "source": "© OpenStreetMap contributors · ODbL 1.0",
   "url": "https://www.openstreetmap.org/copyright",
-  "asOf": "2026-12-22",
-  "definition": "抓取日快照（overpass.osm.ch）：瑞士境内具名 shop=mall 对象，排除停车场及非公开点。间距不超过 300 米的相连点合并，以组内总距离最短的样本代表商圈。仅为购物中心样本，非完整商圈或客流统计。",
+  "asOf": "2026-12-23",
+  "definition": "瑞士 OSM：具名购物中心排除停车场和非公开点后，300 米内相连点合并。另核验 5 个有多家零售商的商业设施及 4 个商业街区，距已有点均超过 300 米。商业街区按代表点单列，非商圈边界、完整清单或客流。",
+  "districts": [
+    [9.407842,47.331173,"Appenzell · Hauptgasse","AI","https://www.appenzell.ch/de/dorf-appenzell/einkaufen-in-appenzell.html"],
+    [9.279482,47.385686,"Herisau · Obstmarkt","AR","https://www.gewerbe-herisau.ch/aktuelles/artikel/herishopping-in-herisau-2026"],
+    [8.307099,47.053602,"Luzern · Altstadt","LU","https://www.luzern.com/de/poi/altstadt"],
+    [8.519134,47.38531,"Frau Gerolds Garten","ZH","https://www.fraugerold.ch/de/shops"]
+  ],
   "points": [
+    [8.453205,47.278117,"Zentrum Oberdorf","ZH","https://www.einkaufszentrum-oberdorf.ch/"],
+    [8.416069,46.978875,"Nähseydi","NW","https://www.handylino.ch/"],
+    [7.191932,46.847024,"Düdingen · Käsereistrasse 3","FR","https://www.denner.ch/de/filialen/3186-duedingen-einkaufszentrum~s1145067"],
+    [7.407746,46.251541,"Uvrier Centre","VS","https://www.uvrier-centre.ch/"],
+    [8.267078,47.413229,"Im Geerig","AG","https://imgeerig.ch/"],
     [6.081463,46.228546,"Gilbert Centre","GE"],
     [6.082616,46.232356,"Centre commercial de Meyrin","GE"],
     [6.083211,46.216692,"ARCenter","GE"],
