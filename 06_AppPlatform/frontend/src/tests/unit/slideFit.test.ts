@@ -40,8 +40,8 @@ describe("assessSlideFit", () => {
     });
 
     expect(assessment.status).toBe("compress");
-    expect(assessment.recommendedActions).toContain("同页系列建议控制在 5 条以内，更多系列优先拆页或切标签。");
-    expect(assessment.recommendedActions).toContain("长标签建议缩写到 18 字以内，或拆到独立页面。");
+    expect(assessment.recommendedActions).toContain("Show up to 5 series per slide or tab.");
+    expect(assessment.recommendedActions).toContain("Shorten labels to 18 characters or move them to a separate slide.");
   });
 
   it("asks for split when hard limits are exceeded", () => {
@@ -57,6 +57,6 @@ describe("assessSlideFit", () => {
 
     expect(assessment.status).toBe("split");
     expect(assessment.splitSlides).toBeGreaterThan(1);
-    expect(assessment.summary).toContain("建议至少拆成");
+    expect(assessment.summary).toContain("Split it into at least");
   });
 });

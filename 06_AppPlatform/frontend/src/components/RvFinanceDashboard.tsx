@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { Data } from "plotly.js";
 
 import { api } from "../api/client";
+import { JATO_COUNTRIES } from "../utils/jatoCountries";
 import type {
   RvContourMatrix,
   RvFinanceResult,
@@ -40,6 +41,12 @@ const FALLBACK_PRESETS: Record<string, Partial<RvFinanceVehicle>> = {
   "英国": { down_pct: 10, rv_pct: 42, apr_pct: 5.9, term: 48 },
   "荷兰": { down_pct: 15, rv_pct: 45, apr_pct: 3.5, term: 36 },
 };
+// Preset keys come from the finance API. Only the displayed name is translated.
+function presetLabel(name: string): string {
+  if (name === "英国") return "United Kingdom";
+  return JATO_COUNTRIES.find(country => country.countryNameZh === name)?.countryName ?? name;
+}
+
 const EMPTY_VEHICLE: RvFinanceVehicle = {
   vehicle: "",
   msrp: 0,
@@ -51,9 +58,9 @@ const EMPTY_VEHICLE: RvFinanceVehicle = {
 
 function buildDefaultVehicles(): RvFinanceVehicle[] {
   return [
-    { ...EMPTY_VEHICLE, vehicle: "方案 A", msrp: 35000 },
-    { ...EMPTY_VEHICLE, vehicle: "方案 B", msrp: 42000 },
-    { ...EMPTY_VEHICLE, vehicle: "方案 C", msrp: 50000, down_pct: 15, rv_pct: 50, term: 48 },
+    { ...EMPTY_VEHICLE, vehicle: "Plan A", msrp: 35000 },
+    { ...EMPTY_VEHICLE, vehicle: "Plan B", msrp: 42000 },
+    { ...EMPTY_VEHICLE, vehicle: "Plan C", msrp: 50000, down_pct: 15, rv_pct: 50, term: 48 },
   ];
 }
 
@@ -104,7 +111,7 @@ export function RvFinanceDashboard() {
   const addVehicle = useCallback(() => {
     setVehicles((prev) => [
       ...prev,
-      { ...EMPTY_VEHICLE, vehicle: `方案 ${String.fromCharCode(65 + prev.length)}`, ...activePreset },
+      { ...EMPTY_VEHICLE, vehicle: `Plan ${String.fromCharCode(65 + prev.length)}`, ...activePreset },
     ]);
   }, [activePreset]);
 
@@ -213,7 +220,7 @@ export function RvFinanceDashboard() {
           type: "bar",
           x: results.map((row) => row.vehicle),
           y: results.map((row) => row.monthly),
-          name: "月供",
+          name: "Monthly payment",
           marker: { color: palette[0] },
           text: results.map((row) => row.monthly.toFixed(0)),
           textposition: "auto",
@@ -222,7 +229,7 @@ export function RvFinanceDashboard() {
           type: "bar",
           x: results.map((row) => row.vehicle),
           y: results.map((row) => row.total_payments),
-          name: "总支付",
+          name: "Total paid",
           marker: { color: palette[1] },
           yaxis: "y2",
         } as Data,
@@ -236,18 +243,18 @@ export function RvFinanceDashboard() {
           orientation: "h",
           y: sensitivitySummary.map((row) => row.param),
           x: sensitivitySummary.map((row) => row.low - row.base),
-          name: "低值",
+          name: "Low",
           marker: { color: "#3b82f6" },
-          hovertemplate: "%{y}<br>变化: %{x:,.0f}<extra>低值</extra>",
+          hovertemplate: "%{y}<br>Change: %{x:,.0f}<extra>Low</extra>",
         } as Data,
         {
           type: "bar",
           orientation: "h",
           y: sensitivitySummary.map((row) => row.param),
           x: sensitivitySummary.map((row) => row.high - row.base),
-          name: "高值",
+          name: "High",
           marker: { color: "#ef4444" },
-          hovertemplate: "%{y}<br>变化: %{x:,.0f}<extra>高值</extra>",
+          hovertemplate: "%{y}<br>Change: %{x:,.0f}<extra>High</extra>",
         } as Data,
       ]
     : [];
@@ -260,8 +267,8 @@ export function RvFinanceDashboard() {
         z: contour.z,
         colorscale: "Viridis",
         contours: { coloring: "heatmap" },
-        colorbar: { title: { text: "月供" } },
-        hovertemplate: "APR%: %{x:.1f}<br>RV%: %{y:.0f}<br>月供: %{z:,.0f}<extra></extra>",
+        colorbar: { title: { text: "Monthly payment" } },
+        hovertemplate: "APR%: %{x:.1f}<br>RV%: %{y:.0f}<br>Monthly payment: %{z:,.0f}<extra></extra>",
       } as Data]
     : [];
 
@@ -283,7 +290,7 @@ export function RvFinanceDashboard() {
         <div className="analysis-deck-copy">
           <span className="panel-kicker">04 / Powertrain Cost</span>
           <h3>RV Finance Leverage Deck</h3>
-          <p>用统一的 control deck 组织模板、汇率、方案矩阵、敏感性和等高线，让金融测算区也保持与主分析一致的操作节奏。</p>
+          <p>Compare financing plans and see how interest rates and residual values affect monthly payments.</p>
           <div className="analysis-chip-row">
             <span className="analysis-chip">{`1 EUR = ${effectiveRate.toFixed(4)} ${currency}`}</span>
             <span className="analysis-chip">{fxMode === "manual" ? "Manual FX" : "Preset FX"}</span>
@@ -294,7 +301,7 @@ export function RvFinanceDashboard() {
           <div className={`analysis-deck-stat${loading ? " is-loading" : ""}`}>
             <span className="analysis-deck-stat-label">Calc state</span>
             <strong className="analysis-deck-stat-value">{loading ? "SYNC" : results.length ? "READY" : "IDLE"}</strong>
-            <span className="analysis-deck-stat-subvalue">{results.length ? `${results.length} 个方案已计算` : "等待执行计算"}</span>
+            <span className="analysis-deck-stat-subvalue">{results.length ? `${results.length} plan${results.length === 1 ? "" : "s"} calculated` : "Ready to calculate"}</span>
           </div>
           <div className="analysis-deck-stat">
             <span className="analysis-deck-stat-label">Vehicles</span>
@@ -307,25 +314,25 @@ export function RvFinanceDashboard() {
       {error && <div className="alert alert-error">{error}</div>}
 
       <div className="analysis-inline-note">
-        {`汇率口径：1 EUR = ${effectiveRate.toFixed(4)} ${currency} · ${fxMode === "manual" ? "手动输入" : "预设汇率"} · MSRP 输入始终按 EUR`}
+        {`Exchange rate: 1 EUR = ${effectiveRate.toFixed(4)} ${currency} · ${fxMode === "manual" ? "Manual" : "Preset"} · Always enter MSRP in EUR`}
       </div>
 
       <div className="adv-controls adv-controls-panel rv-finance-actions">
         <div className="filter-group adv-control-unit">
-          <label>{"参数模板"}</label>
+          <label>Market preset</label>
           <select value={selectedPreset} onChange={(e) => setSelectedPreset(e.target.value)}>
             {Object.keys(presetOptions).map((name) => (
-              <option key={name} value={name}>{name}</option>
+              <option key={name} value={name}>{presetLabel(name)}</option>
             ))}
           </select>
         </div>
-        <button className="btn btn-sm btn-secondary" onClick={applyPresetToAll}>{"应用模板到全部方案"}</button>
-        <button className="btn btn-sm btn-secondary" onClick={resetVehicles}>{"重置参数"}</button>
+        <button className="btn btn-sm btn-secondary" onClick={applyPresetToAll}>Apply preset to all plans</button>
+        <button className="btn btn-sm btn-secondary" onClick={resetVehicles}>Reset inputs</button>
       </div>
 
       <div className="adv-controls adv-controls-panel adv-controls-panel-secondary rv-finance-actions">
         <div className="filter-group adv-control-unit">
-          <label>{"展示币种"}</label>
+          <label>Display currency</label>
           <select
             value={currency}
             onChange={(e) => {
@@ -341,15 +348,15 @@ export function RvFinanceDashboard() {
           </select>
         </div>
         <div className="filter-group adv-control-unit">
-          <label>{"汇率来源"}</label>
+          <label>Exchange rate source</label>
           <select value={fxMode} onChange={(e) => setFxMode(e.target.value as "preset" | "manual") }>
-            <option value="preset">{"预设汇率"}</option>
-            <option value="manual">{"手动输入"}</option>
+            <option value="preset">Preset</option>
+            <option value="manual">Manual</option>
           </select>
         </div>
         {fxMode === "manual" && (
           <div className="filter-group adv-control-unit">
-            <label>{`手动汇率（1 EUR = ? ${currency}）`}</label>
+            <label>{`Manual rate (${currency} per EUR)`}</label>
             <input
               type="number"
               min={0.0001}
@@ -361,16 +368,16 @@ export function RvFinanceDashboard() {
           </div>
         )}
         <div className="filter-group adv-control-unit">
-          <label>{"敏感性分析对象"}</label>
+          <label>Plan for sensitivity analysis</label>
           <select value={safeSensitivityIdx} onChange={(e) => setSensitivityIdx(Number(e.target.value))}>
             {vehicles.map((vehicle, idx) => (
-              <option key={vehicle.vehicle || idx} value={idx}>{vehicle.vehicle || `方案 ${idx + 1}`}</option>
+              <option key={vehicle.vehicle || idx} value={idx}>{vehicle.vehicle || `Plan ${idx + 1}`}</option>
             ))}
           </select>
         </div>
-        <button className="btn btn-sm btn-secondary" onClick={addVehicle}>{"+ 添加方案"}</button>
-        <LoadingActionButton loading={loading} loadingLabel="计算中…" disabled={vehicles.length === 0} onClick={calculate}>
-          计算
+        <button className="btn btn-sm btn-secondary" onClick={addVehicle}>+ Add plan</button>
+        <LoadingActionButton loading={loading} loadingLabel="Calculating…" disabled={vehicles.length === 0} onClick={calculate}>
+          Calculate
         </LoadingActionButton>
       </div>
 
@@ -378,12 +385,12 @@ export function RvFinanceDashboard() {
         <table className="data-table rv-finance-table">
           <thead>
             <tr>
-              <th>{"方案"}</th>
-              <th>{"MSRP (EUR)"}</th>
-              <th>{"首付%"}</th>
-              <th>{"RV%"}</th>
-              <th>{"APR%"}</th>
-              <th>{"期数(月)"}</th>
+              <th>Plan</th>
+              <th>MSRP (EUR)</th>
+              <th>Down payment (%)</th>
+              <th>RV%</th>
+              <th>APR%</th>
+              <th>Term (months)</th>
               <th />
             </tr>
           </thead>
@@ -422,24 +429,24 @@ export function RvFinanceDashboard() {
       {summaryKpis && (
         <div className="kpi-grid rv-finance-kpi-grid">
           <div className="kpi-card kpi-primary">
-            <div className="kpi-label">{"方案数"}</div>
+            <div className="kpi-label">Plans</div>
             <div className="kpi-value">{summaryKpis.count}</div>
-            <div className="kpi-sub">{`敏感性对象：${results[safeSensitivityIdx]?.vehicle ?? "-"}`}</div>
+            <div className="kpi-sub">{`Sensitivity: ${results[safeSensitivityIdx]?.vehicle ?? "-"}`}</div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label">{"月供均值"}</div>
+            <div className="kpi-label">Average monthly payment</div>
             <div className="kpi-value">{summaryKpis.avgMonthly.toLocaleString(undefined, { maximumFractionDigits: 0 })}</div>
-            <div className="kpi-sub">{`${currency}/月`}</div>
+            <div className="kpi-sub">{`${currency}/month`}</div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label">{"月供最高"}</div>
+            <div className="kpi-label">Highest monthly payment</div>
             <div className="kpi-value">{summaryKpis.maxMonthly.toLocaleString(undefined, { maximumFractionDigits: 0 })}</div>
-            <div className="kpi-sub">{`${currency}/月`}</div>
+            <div className="kpi-sub">{`${currency}/month`}</div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label">{"月供最低"}</div>
+            <div className="kpi-label">Lowest monthly payment</div>
             <div className="kpi-value">{summaryKpis.minMonthly.toLocaleString(undefined, { maximumFractionDigits: 0 })}</div>
-            <div className="kpi-sub">{`${currency}/月`}</div>
+            <div className="kpi-sub">{`${currency}/month`}</div>
           </div>
         </div>
       )}
@@ -448,8 +455,8 @@ export function RvFinanceDashboard() {
         <div className="rv-finance-results analysis-subsection">
           <div className="analysis-subsection-head">
             <div>
-              <div className="analysis-subsection-title">计算结果</div>
-              <p className="section-note">以当前汇率与模板设定输出 Down、Balloon、净贷款和月供对比。</p>
+              <div className="analysis-subsection-title">Results</div>
+              <p className="section-note">Compare down payments, balloon payments, net financing and monthly payments at the selected exchange rate.</p>
             </div>
             <div className="analysis-chip-row analysis-chip-row--compact">
               <span className="analysis-chip">{`Baseline ${results[safeSensitivityIdx]?.vehicle ?? "-"}`}</span>
@@ -460,14 +467,14 @@ export function RvFinanceDashboard() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>{"方案"}</th>
-                  <th>{"MSRP"}</th>
-                  <th>{"首付"}</th>
-                  <th>{"Balloon"}</th>
-                  <th>{"净贷款"}</th>
-                  <th>{"月供"}</th>
-                  <th>{"相对基准"}</th>
-                  <th>{"总支付"}</th>
+                  <th>Plan</th>
+                  <th>MSRP</th>
+                  <th>Down payment</th>
+                  <th>Balloon</th>
+                  <th>Net financed</th>
+                  <th>Monthly payment</th>
+                  <th>vs. baseline</th>
+                  <th>Total paid</th>
                 </tr>
               </thead>
               <tbody>
@@ -492,14 +499,14 @@ export function RvFinanceDashboard() {
       <div ref={(el) => { chartRef.current = el; }}>
         {comparisonTraces.length > 0 && (
           <div className="rv-finance-chart analysis-chart-block">
-            <div className="analysis-subsection-title">多方案月供对比</div>
+            <div className="analysis-subsection-title">Monthly payment comparison</div>
             <PlotlyChart
               data={applyRvExport(comparisonTraces)}
               layout={applyExportToLayout({
                 barmode: "group",
-                xaxis: { title: { text: "方案" } },
-                yaxis: { title: { text: `月供 (${currency}/月)` } },
-                yaxis2: { title: { text: `总支付 (${currency})` }, overlaying: "y", side: "right" },
+                xaxis: { title: { text: "Plan" } },
+                yaxis: { title: { text: `Monthly payment (${currency}/month)` } },
+                yaxis2: { title: { text: `Total paid (${currency})` }, overlaying: "y", side: "right" },
               }, exportSettings)}
               height={360}
             />
@@ -508,7 +515,7 @@ export function RvFinanceDashboard() {
 
         {waterfallTrace.length > 0 && (
           <div className="rv-finance-chart analysis-chart-block">
-            <div className="analysis-subsection-title">资金流瀑布图</div>
+            <div className="analysis-subsection-title">Cash flow waterfall</div>
             <PlotlyChart
               data={applyRvExport(waterfallTrace)}
               layout={applyExportToLayout({ yaxis: { title: { text: currency } } }, exportSettings)}
@@ -519,12 +526,12 @@ export function RvFinanceDashboard() {
 
         {tornadoTraces.length > 0 && (
           <div className="rv-finance-chart analysis-chart-block">
-            <div className="analysis-subsection-title">敏感性分析（龙卷风图）</div>
+            <div className="analysis-subsection-title">Sensitivity analysis</div>
             <PlotlyChart
               data={applyRvExport(tornadoTraces)}
               layout={applyExportToLayout({
                 barmode: "relative",
-                xaxis: { title: { text: `月供变化 (${currency}/月)` } },
+                xaxis: { title: { text: `Monthly payment change (${currency}/month)` } },
               }, exportSettings)}
               height={320}
             />
@@ -533,7 +540,7 @@ export function RvFinanceDashboard() {
 
         {contourTrace.length > 0 && (
           <div className="rv-finance-chart analysis-chart-block">
-            <div className="analysis-subsection-title">APR × RV 月供等高线</div>
+            <div className="analysis-subsection-title">Monthly payments by APR and residual value</div>
             <PlotlyChart
               data={applyRvExport(contourTrace)}
               layout={applyExportToLayout({
@@ -548,16 +555,16 @@ export function RvFinanceDashboard() {
 
       {sensitivitySummary.length > 0 && (
         <details className="adv-disclosure analysis-disclosure" open>
-          <summary>{"敏感性汇总"}</summary>
+          <summary>Sensitivity summary</summary>
           <div className="table-wrapper analysis-table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>{"参数"}</th>
-                  <th>{"低值月供"}</th>
-                  <th>{"基准月供"}</th>
-                  <th>{"高值月供"}</th>
-                  <th>{"最大波动"}</th>
+                  <th>Parameter</th>
+                  <th>Payment at low value</th>
+                  <th>Baseline payment</th>
+                  <th>Payment at high value</th>
+                  <th>Maximum change</th>
                 </tr>
               </thead>
               <tbody>
@@ -578,23 +585,23 @@ export function RvFinanceDashboard() {
 
       {sensitivity.length > 0 && (
         <details className="adv-disclosure analysis-disclosure">
-          <summary>{"敏感性场景明细"}</summary>
+          <summary>Sensitivity scenarios</summary>
           <div className="table-wrapper analysis-table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>{"参数"}</th>
-                  <th>{"场景"}</th>
-                  <th>{"参数值"}</th>
-                  <th>{"月供"}</th>
-                  <th>{"相对基准"}</th>
+                  <th>Parameter</th>
+                  <th>Scenario</th>
+                  <th>Parameter value</th>
+                  <th>Monthly payment</th>
+                  <th>vs. baseline</th>
                 </tr>
               </thead>
               <tbody>
                 {sensitivity.map((row, idx) => (
                   <tr key={`${row.param}-${row.scenario}-${idx}`}>
                     <td>{row.param}</td>
-                    <td>{row.scenario === "low" ? "低值" : "高值"}</td>
+                    <td>{row.scenario === "low" ? "Low" : "High"}</td>
                     <td>{row.param_value}</td>
                     <td>{row.monthly.toLocaleString(undefined, { maximumFractionDigits: 0 })}</td>
                     <td>{row.delta.toLocaleString(undefined, { maximumFractionDigits: 0, signDisplay: "always" })}</td>
@@ -615,7 +622,7 @@ export function RvFinanceDashboard() {
       />
 
       {results.length === 0 && !loading && (
-        <div className="chart-empty">{"填入多方案参数后点击“计算”查看 RV 金融结果、敏感性和等高线。"}</div>
+        <div className="chart-empty">Enter the plan details and click Calculate to see the payment comparison and sensitivity analysis.</div>
       )}
     </div>
   );

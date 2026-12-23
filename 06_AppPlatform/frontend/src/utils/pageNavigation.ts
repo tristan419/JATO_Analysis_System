@@ -7,13 +7,13 @@ export interface PageNavigationItem {
 
 export const PAGE_NAV_ITEMS: PageNavigationItem[] = [
   { to: "/", code: "01", label: "Overview", sublabel: "Dashboard" },
-  { to: "/msrp", code: "06", label: "MSRP", sublabel: "当前价格" },
-  { to: "/market-scan", code: "07", label: "Scan", sublabel: "市场扫描" },
-  { to: "/positioning-pricing", code: "08", label: "Pricing", sublabel: "定位定价" },
-  { to: "/version-comparison", code: "09", label: "Compare", sublabel: "版型对比" },
-  { to: "/customer-insights", code: "10", label: "Customer", sublabel: "看客户" },
-  { to: "/customer-hev", code: "11", label: "Hybrid", sublabel: "看HEV" },
-  { to: "/copilot", code: "12", label: "Copilot", sublabel: "国家助手" },
+  { to: "/msrp", code: "06", label: "MSRP", sublabel: "" },
+  { to: "/market-scan", code: "07", label: "Scan", sublabel: "" },
+  { to: "/positioning-pricing", code: "08", label: "Pricing", sublabel: "" },
+  { to: "/version-comparison", code: "09", label: "Compare", sublabel: "" },
+  { to: "/customer-insights", code: "10", label: "Customer", sublabel: "" },
+  { to: "/customer-hev", code: "11", label: "Hybrid", sublabel: "" },
+  { to: "/copilot", code: "12", label: "Copilot", sublabel: "" },
 ];
 
 function matchesNavPath(pathname: string, path: string): boolean {
@@ -242,15 +242,15 @@ export const MEGA_MENU_ITEMS: MegaMenuItem[] = [
   {
     id: "dashboard",
     label: "Dashboard",
-    sublabel: "JATO看板",
+    sublabel: "",
     type: "mega",
     minRole: "viewer",
     groups: [
       {
-        title: "JATO Board / JATO 看板",
+        title: "JATO Board",
         items: [
-          { label: "Dashboard", sublabel: "JATO 总览", to: "/dashboard", minRole: "viewer" },
-          { label: "Spec Detail", sublabel: "规格明细", to: "/data/spec-detail", minRole: "viewer" },
+          { label: "Dashboard", sublabel: "", to: "/dashboard", minRole: "viewer" },
+          { label: "Spec Detail", sublabel: "", to: "/data/spec-detail", minRole: "viewer" },
         ],
       },
     ],
@@ -258,23 +258,23 @@ export const MEGA_MENU_ITEMS: MegaMenuItem[] = [
   {
     id: "market-scan",
     label: "Market Scan",
-    sublabel: "市场扫描",
+    sublabel: "",
     type: "mega",
     minRole: "viewer",
     groups: [
       {
-        title: "Market Analysis / 市场分析",
+        title: "Market Analysis",
         items: [
-          { label: "Overview", sublabel: "市场总览", to: "/market/overview", minRole: "viewer" },
-          { label: "SwissDeck", sublabel: "瑞士网点与州级上牌", to: "/market/swiss-regions", country: "CH" },
-          { label: "Share Transfer", sublabel: "份额转移分析", to: "/market/advanced-analysis", minRole: "viewer" },
-          { label: "Hero Product", sublabel: "BEV 动总分析", to: "/market/advanced-analysis?mode=hero-product", minRole: "viewer" },
+          { label: "Overview", sublabel: "", to: "/market/overview", minRole: "viewer" },
+          { label: "SwissDeck", sublabel: "", to: "/market/swiss-regions", country: "CH" },
+          { label: "Share Transfer", sublabel: "", to: "/market/advanced-analysis", minRole: "viewer" },
+          { label: "Hero Product", sublabel: "", to: "/market/advanced-analysis?mode=hero-product", minRole: "viewer" },
         ],
       },
       {
-        title: "Market Monitor / 市场监控",
+        title: "Market Monitor",
         items: [
-          { label: "MSRP监控", sublabel: "跨国调价", to: "/market/msrp-monitor", minRole: "viewer" },
+          { label: "MSRP Monitor", sublabel: "", to: "/market/msrp-monitor", minRole: "viewer" },
         ],
       },
     ],
@@ -282,26 +282,26 @@ export const MEGA_MENU_ITEMS: MegaMenuItem[] = [
   {
     id: "product-deck",
     label: "Product Deck",
-    sublabel: "产品平台",
+    sublabel: "",
     type: "mega",
     minRole: "viewer",
     groups: [
       {
-        title: "Pricing & Positioning / 价格与定位",
+        title: "Pricing & Positioning",
         items: [
-          { label: "Pricing", sublabel: "定位定价", to: "/product/pricing" },
-          { label: "Compare", sublabel: "版型对比", to: "/product/compare" },
-          { label: "Lease Comparison", sublabel: "租赁对比", to: "/product/lease-comparison" },
-          { label: "Customer Insight", sublabel: "看客户", to: "/product/customer-insight" },
-          { label: "Current MSRP", sublabel: "当前价格", to: "/product/current-msrp" },
+          { label: "Pricing", sublabel: "", to: "/product/pricing" },
+          { label: "Compare", sublabel: "", to: "/product/compare" },
+          { label: "Lease Comparison", sublabel: "", to: "/product/lease-comparison" },
+          { label: "Customer Insight", sublabel: "", to: "/product/customer-insight" },
+          { label: "Current MSRP", sublabel: "", to: "/product/current-msrp" },
         ],
       },
       {
-        title: "Product Toolkit / 产品工具包",
+        title: "Product Toolkit",
         items: [
-          { label: "Order Genius", sublabel: "订单矩阵", to: "/product/order-genius", minRole: "order_filler" },
-          { label: "Vehicle Allocation", sublabel: "PI 分车", to: "/product/order-genius/vehicle-allocation", minRole: "order_filler" },
-          { label: "COC Match", sublabel: "COC 比对", to: "/product/coc-match", minRole: "editor" },
+          { label: "Order Genius", sublabel: "", to: "/product/order-genius", minRole: "order_filler" },
+          { label: "Vehicle Allocation", sublabel: "", to: "/product/order-genius/vehicle-allocation", minRole: "order_filler" },
+          { label: "COC Match", sublabel: "", to: "/product/coc-match", minRole: "editor" },
         ],
       },
     ],
@@ -309,24 +309,24 @@ export const MEGA_MENU_ITEMS: MegaMenuItem[] = [
   {
     id: "data-ops",
     label: "Data Ops",
-    sublabel: "数据运维",
+    sublabel: "",
     type: "mega",
     groups: [
       {
-        title: "Data View / 数据查看",
+        title: "Data View",
         items: [
-          { label: "Hermes Steward", sublabel: "Hermes 小管家", to: "/data/overview?view=hermes" },
-          { label: "Data Overview", sublabel: "数据总览", to: "/data/overview" },
+          { label: "Hermes Steward", sublabel: "", to: "/data/overview?view=hermes" },
+          { label: "Data Overview", sublabel: "", to: "/data/overview" },
         ],
       },
       {
-        title: "Data Workflow / 数据流程",
+        title: "Data Workflow",
         items: [
-          { label: "Config Import", sublabel: "配置导入", to: "/data/config-import", minRole: "editor" },
-          { label: "Matching Review", sublabel: "匹配审核", to: "/data/matching-review", minRole: "editor" },
-          { label: "JATO Monthly Update", sublabel: "JATO 月更", to: "/data/jato-monthly-update", minRole: "editor" },
-          { label: "Eng Config", sublabel: "工程配置", to: "/engineering-config", minRole: "viewer" },
-          { label: "Access Control", sublabel: "权限管理", to: "/admin/access-control", minRole: "admin" },
+          { label: "Config Import", sublabel: "", to: "/data/config-import", minRole: "editor" },
+          { label: "Matching Review", sublabel: "", to: "/data/matching-review", minRole: "editor" },
+          { label: "JATO Monthly Update", sublabel: "", to: "/data/jato-monthly-update", minRole: "editor" },
+          { label: "Eng Config", sublabel: "", to: "/engineering-config", minRole: "viewer" },
+          { label: "Access Control", sublabel: "", to: "/admin/access-control", minRole: "admin" },
         ],
       },
     ],

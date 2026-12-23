@@ -264,7 +264,7 @@ export function LeaseComparisonPage() {
 
       {/* ═══ Block A: Parameter Solver ═══ */}
       <details className="card crud-card" style={{ padding: 16, marginBottom: 16 }}>
-        <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 15 }}>Parameter Solver / 参数反推器</summary>
+        <summary style={{ cursor: "pointer", fontWeight: 700, fontSize: 15 }}>Parameter Solver</summary>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12, alignItems: "flex-end" }}>
           <label style={{ fontSize: 12 }}>
             Solve for
@@ -337,7 +337,7 @@ export function LeaseComparisonPage() {
         <div className="detail-section-head">
           <div>
             <div className="card-title">Official Finance Observations</div>
-            <p className="section-note">从 MSRP 抓取 pipeline 入库的月供 / lease / finance offer；用于和手工 lease offer 一起判断真实市场可用方案。</p>
+            <p className="section-note">Compare published monthly payments, lease offers and financing terms with manually entered offers.</p>
           </div>
           <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadFinanceOffers()} disabled={financeLoading}>
             {financeLoading ? "Loading" : "Refresh"}

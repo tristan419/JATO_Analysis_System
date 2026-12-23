@@ -22,7 +22,7 @@ export function resolveCurrentPriceGroupModel(price: CurrentPriceContract): stri
     return officialModel;
   }
 
-  return "待映射";
+  return "Unmapped";
 }
 
 export function buildCurrentPriceGroupKey(price: CurrentPriceContract): string {
@@ -64,7 +64,7 @@ export function formatCurrentPriceDate(value: string | null | undefined): string
   if (Number.isNaN(parsed.getTime())) {
     return "—";
   }
-  return parsed.toLocaleDateString();
+  return parsed.toLocaleDateString("en-GB");
 }
 
 export function averageCurrentMsrpValue(prices: CurrentPriceContract[]): number {

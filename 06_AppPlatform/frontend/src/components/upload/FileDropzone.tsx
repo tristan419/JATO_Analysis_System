@@ -61,8 +61,8 @@ export function FileDropzone({
       {file && onClear ? (
         <button
           type="button"
-          aria-label={`清除${label}`}
-          title="清除文件"
+          aria-label={`Clear ${label}`}
+          title="Clear file"
           onClick={(event) => {
             event.stopPropagation();
             onClear();

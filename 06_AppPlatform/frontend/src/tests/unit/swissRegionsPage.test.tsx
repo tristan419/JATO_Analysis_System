@@ -78,6 +78,27 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   expect(screen.queryByText("Garage A")).toBeNull();
 });
 
+it("keeps the four map modes available for each layer alone and test pins inside the map", async () => {
+  request.mockResolvedValue({ months: { "2026-11": { cars: { ZH: 15 } } },
+    plannedDealers: [{ name: "A", address: "Bern", lat: 46.9, lon: 7.4, plannedMonth: "2027-01" }] });
+  render(<SwissRegionsPage />);
+  await screen.findByText("461 sites");
+  expect(screen.getByText("Test sites").closest(".swiss-streets")).toBeTruthy();
+  expect(screen.getByText("BYD ↗").tagName).toBe("STRONG");
+  expect(screen.getByText(/19 open · 17 soft launches/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Competitor sites"));
+  for (const layer of ["O&J planned sites", "Registrations", "Population density", "Public charging", "Retail areas"]) {
+    fireEvent.click(screen.getByLabelText(layer, { selector: "input" }));
+    for (const mode of ["Points", "Clusters", "Heatmap", "Grid"]) {
+      const button = screen.getByText(mode);
+      fireEvent.click(button);
+      expect(button.getAttribute("aria-pressed")).toBe("true");
+    }
+    expect(screen.getByLabelText<HTMLInputElement>("Show counts").checked).toBe(false);
+    fireEvent.click(screen.getByLabelText(layer, { selector: "input" }));
+  }
+});
+
 it("opens the verified national network, deduplicates addresses and links canton and brand filters", async () => {
   request.mockResolvedValue({ months: { "2026-11": { cars: { ZH: 15 } } } });
   render(<SwissRegionsPage />);
@@ -485,15 +506,32 @@ it("aligns upward and downward pulses with both timeline handles, using prior hi
   expect(screen.queryByText("A · Main")).toBeNull();
   expect(request.mock.calls[2][0]).toContain("mix_canton=TI&mix_models=true");
   expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ powertrain: ["BEV"] });
+  request.mockResolvedValueOnce({ spikes: [{ label: "SUV B", cantons: [
+    { code: "BE", now: 15, avg: 10 }, { code: "ZH", now: 6, avg: 0 },
+  ] }] }).mockResolvedValueOnce({ spikes: [{ label: "B · Growth · Plus", cantons: [{ code: "ZH", now: 6, avg: 0 }] }] });
+  fireEvent.click(april);
+  fireEvent.mouseLeave(trend);
+  const pinned = screen.getByRole("region", { name: "Model changes" });
+  expect(pinned.textContent).toContain("B · Growth");
+  expect(pinned.textContent).toContain("A · Main");
+  expect(await screen.findByText("SUV B")).toBeTruthy();
+  expect(request.mock.calls[3][0]).toContain("spike_period=2026-04&spike_group=segment&spike_vehicle=cars");
+  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ powertrain: ["BEV"] });
+  fireEvent.click(screen.getByLabelText("Compare by version"));
+  expect(await screen.findByText("B · Growth · Plus")).toBeTruthy();
+  expect(request.mock.calls[4][0]).toContain("spike_group=version");
+  fireEvent.click(screen.getByLabelText("Close breakdown"));
+  expect(screen.queryByLabelText("Model changes")).toBeNull();
+  request.mockResolvedValueOnce({ mix: { model } });
   fireEvent.mouseEnter(trend.querySelectorAll("rect")[1]);
-  expect(screen.getByRole("tooltip").textContent).toContain("Top declines");
+  await screen.findByText(/Top declines/);
   expect(screen.getByRole("tooltip").querySelector("div")?.textContent).toContain("A · Main");
   fireEvent.mouseLeave(trend);
   expect(screen.queryByRole("tooltip")).toBeNull();
   fireEvent.change(last, { target: { value: "3" } });
   expect(trend.querySelectorAll("circle")).toHaveLength(2);
   expect(screen.queryByText(/2026-05 · BEV -100%/)).toBeNull();
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(6);
 });
 
 it("distinguishes true zero from missing mix data and discards stale canton requests", async () => {

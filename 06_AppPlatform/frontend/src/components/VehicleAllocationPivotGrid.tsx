@@ -57,8 +57,8 @@ function ValueListFilter({ api, getValue, model, onModelChange }: CustomFilterPr
   const doesFilterPass = useCallback(({ node }: IDoesFilterPassParams<PiVehicleUnit>) => model === null || model.includes(String(getValue(node) ?? "")), [model, getValue]);
   useGridFilter({ doesFilterPass });
   return <div style={{ minWidth: 260, padding: 12 }}>
-    <CommandMultiSelect selected={model ?? values} options={values.map((value) => ({ value, label: value || "(Blank)" }))} onChange={onModelChange} placeholder="Filter values / 筛选值" />
-    <button type="button" onClick={() => onModelChange(null)}>All values / 全部值</button>
+    <CommandMultiSelect selected={model ?? values} options={values.map((value) => ({ value, label: value || "(Blank)" }))} onChange={onModelChange} placeholder="Filter values" />
+    <button type="button" onClick={() => onModelChange(null)}>All values</button>
   </div>;
 }
 export function VehicleAllocationGrid({ vehicles, ordinaryVehicles, columns, groups, visibleKeys, selectedCodes, busy, loading = false, resetKey, filterScope, cocStatuses, renderCell, onEdit, onSelection, onFilterChange, onViewChange, preferenceKey }: Props) {
@@ -153,20 +153,20 @@ export function VehicleAllocationGrid({ vehicles, ordinaryVehicles, columns, gro
   return <section className="va-grid" aria-label="Vehicle details">
     <div className="va-grid-toolbar">
       <span role="status">{filteredCount} filtered · {currentSelected} selected here · {selectedCodes.size} selected total{selectedCodes.size > currentSelected ? ` · ${selectedCodes.size - currentSelected} outside filters` : ""}</span>
-      <label><input type="checkbox" checked={showSelected} disabled={busy} onChange={(event) => toggleSelectedView(event.target.checked)} />Show selected / 只看勾选</label>
+      <label><input type="checkbox" checked={showSelected} disabled={busy} onChange={(event) => toggleSelectedView(event.target.checked)} />Show selected</label>
       <button type="button" className="btn-secondary" disabled={busy} onClick={() => {
         const scope = showSelected ? ordinaryRows.current : grid.current?.api ? rows(grid.current.api) : [];
         const next = new Set(selectedCodes);
         for (const vehicle of scope) { if (next.has(vehicle.carCode)) next.delete(vehicle.carCode); else next.add(vehicle.carCode); }
         onSelection(next);
-      }}>Invert selection / 反选筛选结果</button>
+      }}>Invert selection</button>
     </div>
     <div className="va-grid-body">
       <AgGridReact<PiVehicleUnit>
         ref={grid}
         loading={loading}
         overlayComponentSelector={({ overlayType }) => overlayType === "loading"
-          ? { component: GridLoadingRows, params: { label: "Loading PI / 正在读取 PI…" } } : undefined}
+          ? { component: GridLoadingRows, params: { label: "Loading PI" } } : undefined}
         theme={themeAlpine}
         rowData={showSelected ? vehicles.filter((vehicle) => selectedCodes.has(vehicle.carCode)) : ordinaryVehicles}
         columnDefs={definitions}
@@ -217,7 +217,7 @@ export function VehicleAllocationGrid({ vehicles, ordinaryVehicles, columns, gro
         onCellClicked={(event) => {
           if (event.data && event.column.getColId() !== "ag-Grid-SelectionColumn" && event.column.getColId() !== "cocPdf") onEdit(event.data);
         }}
-        overlayNoRowsTemplate="No vehicles in this view / 当前视图无车辆"
+        overlayNoRowsTemplate="No vehicles in this view"
       />
     </div>
   </section>;

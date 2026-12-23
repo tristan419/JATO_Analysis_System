@@ -31,35 +31,35 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 function review(): void {
   fireEvent.click(screen.getByLabelText(/I confirm the total calculation/));
-  fireEvent.click(screen.getByRole("button", { name: "Review before saving / 保存前核对" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review before saving" }));
 }
 
 it("upload is personal until explicit share and cannot save before reviewing", async () => {
   render(<PiInvoiceTemplateManager initial={catalog} onClose={vi.fn()} />);
   const file = new File(["xlsx"], "CZ.xlsx");
   fireEvent.change(screen.getByLabelText("Upload PI template"), { target: { files: [file] } });
-  await screen.findByRole("button", { name: "Review before saving / 保存前核对" });
+  await screen.findByRole("button", { name: "Review before saving" });
   expect((screen.getByLabelText(/Share to country/) as HTMLInputElement).checked).toBe(false);
   review();
   expect(api.savePiTemplate).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Save template / 保存模板" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save template" }));
   await waitFor(() => expect(api.savePiTemplate).toHaveBeenCalledWith({ name: "CZ", country: "CZ", brands: ["OMODA"], shared: false, sha256: "digest", config }, file));
 });
 
 it("retains a failed save draft and does not retry a saved write on refresh failure", async () => {
   vi.mocked(api.savePiTemplate).mockRejectedValueOnce(new Error("Save failed"));
   render(<PiInvoiceTemplateManager initial={catalog} onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Edit / 编辑" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   fireEvent.change(screen.getByLabelText("Template name"), { target: { value: "Changed" } });
   review();
-  fireEvent.click(screen.getByRole("button", { name: "Save template / 保存模板" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save template" }));
   await screen.findByText("Save failed");
   expect((screen.getByLabelText("Template name") as HTMLInputElement).value).toBe("Changed");
   vi.mocked(api.getInvoiceTemplates).mockRejectedValueOnce(new Error("Read failed"));
-  fireEvent.click(screen.getByRole("button", { name: "Save template / 保存模板" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save template" }));
   await screen.findByText(/Saved, but refresh failed/);
   expect(api.savePiTemplate).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole("button", { name: "Reload list / 重读列表" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reload list" }));
   await waitFor(() => expect(api.getInvoiceTemplates).toHaveBeenCalledTimes(2));
   expect(api.savePiTemplate).toHaveBeenCalledTimes(2);
 });
@@ -70,9 +70,9 @@ it("drag reorders locally then saves only the current account's complete list", 
   const mine = screen.getByText("Mine").closest("li")!;
   fireEvent.dragStart(shared); fireEvent.dragOver(mine); fireEvent.drop(mine);
   expect(api.orderPiTemplates).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Save order / 保存排序" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save order" }));
   await waitFor(() => expect(api.orderPiTemplates).toHaveBeenCalledWith(scope, ["second", "first"], "alice"));
-  expect(screen.getAllByRole("button", { name: "Edit / 编辑" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
   expect(screen.queryByLabelText("Manage template owner")).toBeNull();
 });
 
@@ -86,11 +86,11 @@ it("admin can explicitly switch to another owner's list", async () => {
 
 it("requires explicit confirmation to delete only the owned source", async () => {
   render(<PiInvoiceTemplateManager initial={catalog} onClose={vi.fn()} />);
-  expect(screen.getAllByRole("button", { name: "Delete / 删除" })).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Delete / 删除" }));
+  expect(screen.getAllByRole("button", { name: "Delete" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   expect(api.deletePiTemplate).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-  fireEvent.click(screen.getByRole("button", { name: "Delete / 删除" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
   fireEvent.click(screen.getByRole("button", { name: "Delete template" }));
   await waitFor(() => expect(api.deletePiTemplate).toHaveBeenCalledWith(scope, "first"));
 });
@@ -98,7 +98,7 @@ it("requires explicit confirmation to delete only the owned source", async () =>
 it("opens an empty country/brand library and uploads without any saved PI", async () => {
   vi.mocked(api.getInvoiceTemplates).mockResolvedValue({ ...catalog, country: "BG", brands: ["OMODA", "JAECOO"], items: [] });
   render(<PiInvoiceTemplateManager countries={["BG", "CH"]} brands={["OMODA", "JAECOO"]} defaultCountry="BG" onClose={vi.fn()} />);
-  const open = screen.getByRole("button", { name: "Open templates / 打开模板" });
+  const open = screen.getByRole("button", { name: "Open templates" });
   expect((open as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByLabelText("OMODA")); fireEvent.click(screen.getByLabelText("JAECOO"));
   fireEvent.click(open);
@@ -114,7 +114,7 @@ it("retains scope after a permission error and does not load without a country",
   vi.mocked(api.getInvoiceTemplates).mockRejectedValueOnce(new Error("Permission revoked"));
   render(<PiInvoiceTemplateManager countries={["BG"]} brands={["OMODA"]} onClose={vi.fn()} />);
   fireEvent.click(screen.getByLabelText("OMODA"));
-  fireEvent.click(screen.getByRole("button", { name: "Open templates / 打开模板" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open templates" }));
   await screen.findByText("Permission revoked");
   expect((screen.getByLabelText("OMODA") as HTMLInputElement).checked).toBe(true);
   expect(screen.queryByLabelText("Upload PI template")).toBeNull();
@@ -124,7 +124,7 @@ it("cancelling before opening a scope performs no request or write", () => {
   const close = vi.fn();
   render(<PiInvoiceTemplateManager countries={[]} brands={["OMODA"]} onClose={close} />);
   fireEvent.click(screen.getByLabelText("OMODA"));
-  expect((screen.getByRole("button", { name: "Open templates / 打开模板" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole("button", { name: "Open templates" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(close).toHaveBeenCalledOnce();
   expect(api.getInvoiceTemplates).not.toHaveBeenCalled(); expect(api.savePiTemplate).not.toHaveBeenCalled();
@@ -136,30 +136,30 @@ it("lists every missing field before confirmation and can locate the input", asy
   render(<PiInvoiceTemplateManager initial={catalog} onClose={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("Upload PI template"), { target: { files: [new File(["xlsx"], "RO.xlsx")] } });
   await screen.findByLabelText("Template name");
-  fireEvent.click(screen.getByRole("button", { name: "Review before saving / 保存前核对" }));
-  expect(screen.getByText("Mapping incomplete / 映射未完成")).toBeTruthy();
-  expect(screen.getByRole("button", { name: /Bank details.*选择有效/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Seller.*填入完整原文/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Review before saving" }));
+  expect(screen.getByText("Mapping incomplete")).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Bank details.*Choose a valid/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: /Seller.*Enter the full original text/ }));
   expect(document.activeElement).toBe(screen.getByLabelText("sellerName value"));
   expect(api.savePiTemplate).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Source sellerName"), { target: { value: "A1" } });
   expect((screen.getByLabelText("sellerName cell") as HTMLTextAreaElement).value).toBe("A1");
   expect((screen.getByLabelText("sellerName value") as HTMLTextAreaElement).value).toBe("Original seller");
-  expect(screen.queryByRole("button", { name: /Seller.*填入完整原文/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Seller.*Enter the full original text/ })).toBeNull();
 });
 
 it("requires deliberate FOB-only confirmation and changing charges invalidates it", () => {
   render(<PiInvoiceTemplateManager initial={catalog} onClose={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Edit / 编辑" }));
-  fireEvent.click(screen.getByRole("button", { name: "Review before saving / 保存前核对" }));
-  expect(screen.getByRole("button", { name: /明确确认合计费用/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review before saving" }));
+  expect(screen.getByRole("button", { name: /Confirm the total calculation/ })).toBeTruthy();
   review();
-  expect(screen.getByRole("button", { name: "Save template / 保存模板" })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Change mapping / 返回调整" }));
+  expect(screen.getByRole("button", { name: "Save template" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Change mapping" }));
   expect((screen.getByLabelText("buyerName value") as HTMLTextAreaElement).value).toBe("Buyer");
   fireEvent.click(screen.getByLabelText("freightEur"));
   expect((screen.getByLabelText(/I confirm the total calculation/) as HTMLInputElement).checked).toBe(false);
-  expect(screen.getByText(/本次公式.*运费/)).toBeTruthy();
+  expect(screen.getByText(/Calculation.*Freight/)).toBeTruthy();
 });
 
 it("shows the original formula, rejects overlapping columns and highlights saved template", async () => {
@@ -169,10 +169,10 @@ it("shows the original formula, rejects overlapping columns and highlights saved
   await screen.findByText("=(E11+F11+G11)*D11", { selector: "code" });
   fireEvent.change(screen.getByLabelText("Column total"), { target: { value: "E" } });
   review();
-  expect(screen.getByRole("button", { name: /Total amount.*不重复/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Total amount.*unique/ })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Column total"), { target: { value: "I" } });
-  fireEvent.click(screen.getByRole("button", { name: "Review before saving / 保存前核对" }));
-  fireEvent.click(screen.getByRole("button", { name: "Save template / 保存模板" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review before saving" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save template" }));
   await screen.findByText(/Saved and refreshed/);
-  expect(screen.getByText("Mine").closest("li")?.textContent).toContain("刚保存");
+  expect(screen.getByText("Mine").closest("li")?.textContent).toContain("Saved");
 });

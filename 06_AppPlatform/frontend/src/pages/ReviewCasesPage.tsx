@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import { ChangeEvent, FormEvent, Fragment, useEffect, useRef, useState } from "react";
 import { animate } from "animejs";
 
@@ -84,7 +85,7 @@ function formatDateTime(value?: string | null) {
     return "-";
   }
   const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString("en-GB");
 }
 
 function getReviewerName() {
@@ -96,7 +97,7 @@ function isActionableStatus(status: string) {
 }
 
 function resolveReviewCaseModel(reviewCase: ReviewCase) {
-  return reviewCase.officialModel || reviewCase.jatoModel || "待映射";
+  return reviewCase.officialModel || reviewCase.jatoModel || "Unmapped";
 }
 
 function buildReviewCaseGroupKey(reviewCase: ReviewCase) {
@@ -342,7 +343,7 @@ function getGroupReasonBrief(reviewCases: ReviewCase[]) {
       }
     });
   });
-  return categories.size > 0 ? `依据 ${Array.from(categories).join(" / ")}` : "";
+  return categories.size > 0 ? `Based on ${Array.from(categories).join(" / ")}` : "";
 }
 
 export function ReviewCasesPage() {
@@ -682,8 +683,8 @@ export function ReviewCasesPage() {
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
         onToggle={() => setHeroCollapsed((c) => !c)}
-        expandedLabel="展开审核概览"
-        collapsedLabel="收起审核概览"
+        expandedLabel="Expand review overview"
+        collapsedLabel="Collapse review overview"
         expandedTitle="Expand review overview"
         collapsedTitle="Collapse review overview"
         className="header-card dashboard-hero crud-hero"
@@ -692,7 +693,7 @@ export function ReviewCasesPage() {
             <div className="dashboard-hero-copy crud-hero-copy">
               <span className="page-kicker">05 / Review</span>
               <h1>Review Cases Deck</h1>
-              <p>匹配审核工作台 review open case| approve / reject / remap </p>
+              <p>Review open matches, then approve, reject or remap.</p>
               <div className="dashboard-hero-inline-summary">
                 <span className="selection-ribbon-label">Current filter</span>
                 <span className="selection-ribbon-value">
@@ -704,7 +705,7 @@ export function ReviewCasesPage() {
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Total cases</span>
                 <strong className="hero-meta-value">{cases.length}</strong>
-                <span className="hero-meta-subvalue">当前筛选全量 backlog</span>
+                <span className="hero-meta-subvalue">All pending cases matching these filters</span>
               </div>
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Pending</span>
@@ -741,7 +742,7 @@ export function ReviewCasesPage() {
                   setStatusFilter("");
                 }}
               >
-                重置
+                Reset
               </button>
               <button
                 type="button"
@@ -754,7 +755,7 @@ export function ReviewCasesPage() {
                   void refreshCases(appliedTextFilters);
                 }}
               >
-                刷新
+                Refresh
               </button>
             </div>
           </div>
@@ -800,7 +801,7 @@ export function ReviewCasesPage() {
         <div className="detail-section-head">
           <div>
             <div className="card-title">Review Cases</div>
-            <p className="section-note">按 country / brand / model 收纳。低风险决策可直接在行内 approve / reject，只有 remap 或追溯时再打开详情。{loading && cases.length > 0 ? " 正在后台同步最新筛选…" : ""}</p>
+            <p className="section-note">Grouped by country, brand and model. Approve or reject low-risk cases here. Open details to remap or investigate.{loading && cases.length > 0 ? " Updating results…" : ""}</p>
           </div>
           <div className="crud-table-toolbar">
             <div className="btn-group">
@@ -810,7 +811,7 @@ export function ReviewCasesPage() {
                 disabled={caseGroups.length === 0}
                 onClick={() => setAllGroupsExpanded(true)}
               >
-                全部展开
+                Expand all
               </button>
               <button
                 type="button"
@@ -818,7 +819,7 @@ export function ReviewCasesPage() {
                 disabled={caseGroups.length === 0}
                 onClick={() => setAllGroupsExpanded(false)}
               >
-                全部收起
+                Collapse all
               </button>
             </div>
             <div className="review-table-toolbar-status">
@@ -841,7 +842,7 @@ export function ReviewCasesPage() {
         </div>
 
         {showLoadingOverlay && (
-          <LoadingSurface mode="overlay" label="正在加载" detail="同步审核案例" kicker="Review" />
+          <LoadingSurface mode="overlay" label="Loading" detail="Syncing review cases" kicker="Review" />
         )}
 
         <div className="table-wrapper">
@@ -858,7 +859,7 @@ export function ReviewCasesPage() {
                 <th>Scraped MSRP</th>
                 <th>Confidence</th>
                 <th>Assignee</th>
-                <th style={{ width: 240 }}>操作</th>
+                <th style={{ width: 240 }}>Actions</th>
               </tr>
             </thead>
             <tbody ref={tbodyRef}>
@@ -890,7 +891,7 @@ export function ReviewCasesPage() {
                           >
                             <span className="data-table-group-toggle-mark">{expanded ? "-" : "+"}</span>
                             <span className="data-table-group-copy">
-                              <span className="data-table-group-title">{group.country} / {group.brand} / {group.model}</span>
+                              <span className="data-table-group-title">{englishLabel(group.country)} / {group.brand} / {group.model}</span>
                               <span className="data-table-group-subtitle">
                                 {group.items.length} trims · {summarizeReviewCaseTrims(group.items)}{groupReasonBrief ? ` · ${groupReasonBrief}` : ""}
                               </span>
@@ -905,7 +906,7 @@ export function ReviewCasesPage() {
                                   disabled={groupSubmitting}
                                   onClick={() => void submitGroupDecision(group, "approve")}
                                 >
-                                  {approvingGroup ? "处理中…" : "一键 Approve"}
+                                  {approvingGroup ? "Processing…" : "Approve"}
                                 </button>
                                 <button
                                   type="button"
@@ -913,7 +914,7 @@ export function ReviewCasesPage() {
                                   disabled={groupSubmitting}
                                   onClick={() => void submitGroupDecision(group, "reject")}
                                 >
-                                  {rejectingGroup ? "处理中…" : "一键 Reject"}
+                                  {rejectingGroup ? "Processing…" : "Reject"}
                                 </button>
                               </div>
                             )}
@@ -941,7 +942,7 @@ export function ReviewCasesPage() {
                               {getReviewStatusLabel(c.reviewStatus)}
                             </span>
                           </td>
-                          <td>{c.country}</td>
+                          <td>{englishLabel(c.country)}</td>
                           <td>{c.brand}</td>
                           <td className="review-table-meta-cell">
                             <div className="review-table-meta">
@@ -955,7 +956,7 @@ export function ReviewCasesPage() {
                               )}
                             </div>
                           </td>
-                          <td><strong>{c.jatoModel || "待映射"}</strong></td>
+                          <td><strong>{c.jatoModel || "Unmapped"}</strong></td>
                           <td>{c.officialModel}</td>
                           <td>
                             <div className="review-table-meta">
@@ -965,7 +966,7 @@ export function ReviewCasesPage() {
                           </td>
                           <td><strong>{formatMsrp(c.msrpValue, c.currency || "EUR")}</strong></td>
                           <td>{(c.matchConfidence * 100).toFixed(0)}%</td>
-                          <td>{c.currentAssignee || "未分配"}</td>
+                          <td>{c.currentAssignee || "Unassigned"}</td>
                           <td>
                             <div className="crud-row-actions review-row-actions">
                               {actionable && (
@@ -976,7 +977,7 @@ export function ReviewCasesPage() {
                                     disabled={rowSubmitting || groupActionState !== null}
                                     onClick={() => void submitInlineDecision(c, "approve")}
                                   >
-                                    {rowSubmitting ? "处理中…" : "Approve"}
+                                    {rowSubmitting ? "Processing…" : "Approve"}
                                   </button>
                                   <button
                                     type="button"
@@ -1000,7 +1001,7 @@ export function ReviewCasesPage() {
                 );
               })}
               {cases.length === 0 && !loading && (
-                <tr><td colSpan={11}><div className="crud-empty-state">暂无审核案例</div></td></tr>
+                <tr><td colSpan={11}><div className="crud-empty-state">No cases to review</div></td></tr>
               )}
             </tbody>
           </table>
@@ -1023,7 +1024,7 @@ export function ReviewCasesPage() {
           <div className="detail-section-head review-detail-dock-head">
             <div>
               <div className="card-title">Case Detail</div>
-              <p className="section-note">{detail.brand} {detail.jatoModel} — {detail.country}</p>
+              <p className="section-note">{detail.brand} {detail.jatoModel} — {englishLabel(detail.country)}</p>
             </div>
             <div className="review-detail-dock-actions">
               {detail.sourceUrl && (
@@ -1041,7 +1042,7 @@ export function ReviewCasesPage() {
                 className="btn btn-sm btn-secondary"
                 onClick={() => setDetailCollapsed((current) => !current)}
               >
-                {detailCollapsed ? "展开" : "收起"}
+                {detailCollapsed ? "Expand" : "Collapse"}
               </button>
               <button
                 type="button"
@@ -1051,12 +1052,12 @@ export function ReviewCasesPage() {
                   setDetailCollapsed(false);
                 }}
               >
-                关闭
+                Close
               </button>
             </div>
           </div>
           {detailLoading && (
-            <LoadingSurface mode="inline" label="正在加载详情" detail="" kicker="Detail" />
+            <LoadingSurface mode="inline" label="Loading details" detail="" kicker="Detail" />
           )}
           {!detailCollapsed && (
             <div ref={detailBodyRef} className="review-detail-dock-body">
@@ -1071,7 +1072,7 @@ export function ReviewCasesPage() {
                 </div>
                 <div className="admin-detail-item">
                   <span className="admin-detail-label">JATO Model</span>
-                  <span className="admin-detail-value">{detail.jatoModel || "待映射"}</span>
+                  <span className="admin-detail-value">{detail.jatoModel || "Unmapped"}</span>
                 </div>
                 <div className="admin-detail-item">
                   <span className="admin-detail-label">Official Model / Trim</span>
@@ -1118,13 +1119,13 @@ export function ReviewCasesPage() {
                 <div className="admin-detail-item">
                   <span className="admin-detail-label">Source URL</span>
                   <span className="admin-detail-value">
-                    {detail.sourceUrl ? <a href={detail.sourceUrl} target="_blank" rel="noreferrer">打开来源</a> : "-"}
+                    {detail.sourceUrl ? <a href={detail.sourceUrl} target="_blank" rel="noreferrer">Open source</a> : "-"}
                   </span>
                 </div>
                 <div className="admin-detail-item">
                   <span className="admin-detail-label">Registry URL</span>
                   <span className="admin-detail-value">
-                    {detail.sourceRegistryUrl ? <a href={detail.sourceRegistryUrl} target="_blank" rel="noreferrer">打开 source registry</a> : "-"}
+                    {detail.sourceRegistryUrl ? <a href={detail.sourceRegistryUrl} target="_blank" rel="noreferrer">Open source registry</a> : "-"}
                   </span>
                 </div>
               </div>
@@ -1133,7 +1134,7 @@ export function ReviewCasesPage() {
                 <div className="detail-section-head review-inline-section-head">
                   <div>
                     <div className="card-title">Current Price Snapshot</div>
-                    <p className="section-note">如果这条 case 已经物化为 current price，这里直接给出最终价格和来源链接。</p>
+                    <p className="section-note">If this case already has a current price, the final amount and source appear here.</p>
                   </div>
                   {currentPrice?.sourceUrl && (
                     <a href={currentPrice.sourceUrl} target="_blank" rel="noreferrer" className="review-table-link">
@@ -1172,12 +1173,12 @@ export function ReviewCasesPage() {
                     <div className="admin-detail-item">
                       <span className="admin-detail-label">Source URL</span>
                       <span className="admin-detail-value">
-                        {currentPrice.sourceUrl ? <a href={currentPrice.sourceUrl} target="_blank" rel="noreferrer">打开 current price 来源</a> : "-"}
+                        {currentPrice.sourceUrl ? <a href={currentPrice.sourceUrl} target="_blank" rel="noreferrer">Open price source</a> : "-"}
                       </span>
                     </div>
                   </div>
                 ) : (
-                  <p className="section-note">当前 case 还没有对应的 current price 物化记录。</p>
+                  <p className="section-note">No current price has been generated for this case yet.</p>
                 )}
               </div>
 
@@ -1185,7 +1186,7 @@ export function ReviewCasesPage() {
                 <div className="detail-section-head review-inline-section-head">
                   <div>
                     <div className="card-title">Candidate Matches</div>
-                    <p className="section-note">导入侧给出的候选映射会在这里展开，方便人工快速判断是否要 remap。</p>
+                    <p className="section-note">Review suggested matches from the import to decide whether to remap.</p>
                   </div>
                 </div>
                 {detailCandidateMatches.length > 0 ? (
@@ -1218,7 +1219,7 @@ export function ReviewCasesPage() {
                     ))}
                   </div>
                 ) : (
-                  <p className="section-note">当前没有可展示的候选映射；这通常说明该市场还没有同国别 current price 基线。</p>
+                  <p className="section-note">No matches suggested. The market may not have a current price baseline yet.</p>
                 )}
               </div>
 
@@ -1227,7 +1228,7 @@ export function ReviewCasesPage() {
                   <div className="detail-section-head review-inline-section-head">
                     <div>
                       <div className="card-title">EVKX Variant / Spec Diff</div>
-                      <p className="section-note">这里集中展示 EVKX 变体身份、目标市场价格和关键规格，辅助 reviewer 判断这个 variant 应该映射到哪条 JATO 车型。</p>
+                      <p className="section-note">Compare EVKX variant details, target-market prices and key specifications to choose a JATO model.</p>
                     </div>
                     {Boolean(detailEvkxContext.infoUrl) && (
                       <a href={String(detailEvkxContext.infoUrl)} target="_blank" rel="noreferrer" className="review-table-link">
@@ -1280,7 +1281,7 @@ export function ReviewCasesPage() {
                       ))}
                     </div>
                   ) : (
-                    <p className="section-note">当前 EVKX 记录没有提取到可对比的关键规格。</p>
+                    <p className="section-note">No comparable specifications for this EVKX record.</p>
                   )}
                 </div>
               )}
@@ -1288,7 +1289,7 @@ export function ReviewCasesPage() {
               <div className="admin-match-reason">
                 <h3 className="admin-subsection-title">Match Reason</h3>
                 {!detailMatchReason ? (
-                  <p className="section-note">当前案例没有结构化 match reason，通常说明它是在旧版 confidence 逻辑下生成的。</p>
+                  <p className="section-note">No structured match reason available. This case may predate the current confidence rules.</p>
                 ) : (
                   <>
                     {detailConfidenceRule && (
@@ -1360,7 +1361,7 @@ export function ReviewCasesPage() {
                         {d.decision}
                       </span>
                       <span>{d.decidedBy}</span>
-                      <span>{new Date(d.decidedAt).toLocaleString()}</span>
+                      <span>{new Date(d.decidedAt).toLocaleString("en-GB")}</span>
                       {d.note && <span className="admin-decision-note">{d.note}</span>}
                     </div>
                   ))}
@@ -1393,12 +1394,12 @@ export function ReviewCasesPage() {
                   )}
                   <div className="filter-group">
                     <label>Note</label>
-                    <input type="text" value={decisionNote} onChange={(e: ChangeEvent<HTMLInputElement>) => setDecisionNote(e.target.value)} placeholder="可选备注" />
+                    <input type="text" value={decisionNote} onChange={(e: ChangeEvent<HTMLInputElement>) => setDecisionNote(e.target.value)} placeholder="Optional note" />
                   </div>
                 </div>
                 <div className="crud-form-actions" style={{ marginTop: 12 }}>
                   <button type="submit" className="btn btn-primary" disabled={submitting}>
-                    {submitting ? "提交中…" : "提交决策"}
+                    {submitting ? "Submitting…" : "Submit decision"}
                   </button>
                 </div>
               </form>

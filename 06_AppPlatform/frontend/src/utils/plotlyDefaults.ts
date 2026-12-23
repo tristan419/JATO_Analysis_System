@@ -55,9 +55,9 @@ export function buildCategoryAxis(
 
 /* ── Bar chart label formatting ─────────────────────── */
 
-/** Compact label used in horizontal bar rankings: "12,345台 · 23.5%" */
+/** Compact label used in horizontal bar rankings: "12,345 units · 23.5%" */
 export function formatCompactBarLabel(volume: number, share: number): string {
-  return `${volume.toLocaleString()}台 · ${(share * 100).toFixed(1)}%`;
+  return `${volume.toLocaleString()} units · ${(share * 100).toFixed(1)}%`;
 }
 
 /** Default label position for bar charts */

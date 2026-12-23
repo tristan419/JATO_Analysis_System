@@ -66,7 +66,7 @@ export function summarizeReviewTrimCollection(
   );
 
   if (tokens.length === 0) {
-    return "未命名 Trim";
+    return "Unnamed trim";
   }
 
   if (!Number.isFinite(maxItems) || tokens.length <= maxItems) {

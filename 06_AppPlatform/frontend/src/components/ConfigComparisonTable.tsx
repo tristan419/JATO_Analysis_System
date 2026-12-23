@@ -5,8 +5,8 @@ function CellDisplay({ row, colIndex }: { row: CompareRow; colIndex: number }) {
   const cell = row.values[colIndex];
   if (!cell) return <td className="compare-cell compare-cell-missing">-</td>;
   const cls = `compare-cell compare-cell-${cell.availability.toLowerCase()}`;
-  if (cell.availability === "STANDARD") return <td className={cls}>● 标配</td>;
-  if (cell.availability === "OPTIONAL") return <td className={cls}>○ 选装</td>;
+  if (cell.availability === "STANDARD") return <td className={cls}>● Standard</td>;
+  if (cell.availability === "OPTIONAL") return <td className={cls}>○ Optional</td>;
   if (cell.availability === "NOT_AVAILABLE" || cell.availability === "NOT_APPLICABLE") return <td className={cls}>-</td>;
   if (cell.availability === "UNKNOWN") return <td className={cls}>?</td>;
   return <td className={cls}>{cell.rawValue}{cell.unit && <span className="compare-unit"> {cell.unit}</span>}</td>;
@@ -38,13 +38,13 @@ export function ConfigComparisonTable({ data }: { data: CompareResponse }) {
   return (
     <div className="comparison-container">
       <div className="comparison-toolbar">
-        <input className="input" placeholder="搜索配置项..." value={search} onChange={(e) => setSearch(e.target.value)} />
-        <label className="toggle-label"><input type="checkbox" checked={hlDiffs} onChange={(e) => setHlDiffs(e.target.checked)} />高亮差异</label>
-        <span className="text-muted">共 {filtered.length} 项</span>
+        <input className="input" placeholder="Search features…" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <label className="toggle-label"><input type="checkbox" checked={hlDiffs} onChange={(e) => setHlDiffs(e.target.checked)} />Highlight differences</label>
+        <span className="text-muted">Total: {filtered.length} items</span>
       </div>
       <div className="comparison-table-wrapper">
         <table className="comparison-table">
-          <thead><tr><th>大类</th><th>配置项</th>{data.trims.map((t) => <th key={t.trimId}>{t.fullTrimName}</th>)}</tr></thead>
+          <thead><tr><th>Category</th><th>Feature</th>{data.trims.map((t) => <th key={t.trimId}>{t.fullTrimName}</th>)}</tr></thead>
           <tbody>
             {Object.entries(byCat).map(([cat, rows]) => {
               const c = collapsed.has(cat);

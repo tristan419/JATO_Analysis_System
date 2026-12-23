@@ -104,7 +104,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch (error) {
       if (isAbortLikeError(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`网络请求失败：${path} (${message})`);
+      throw new Error(`Network request failed: ${path} (${message})`);
     }
     if (!response.ok) {
       const message = await readErrorMessage(response);

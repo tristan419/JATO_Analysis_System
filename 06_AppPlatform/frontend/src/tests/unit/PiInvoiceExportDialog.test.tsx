@@ -34,8 +34,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.resetAllMocks(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 function fillFees(): void {
-  fireEvent.change(screen.getByLabelText("Freight / 运费 (EUR / unit)"), { target: { value: "0" } });
-  fireEvent.change(screen.getByLabelText("Insurance / 保费 (EUR / unit)"), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Freight (EUR / unit)"), { target: { value: "0" } });
+  fireEvent.change(screen.getByLabelText("Insurance (EUR / unit)"), { target: { value: "0" } });
 }
 
 it("exports a selected saved PI snapshot without creating another PI; zero costs are explicit", async () => {
@@ -61,12 +61,12 @@ it.each(["details", "data"] as const)("exports %s for a country with no template
     output === "template" ? { catalog: { ...catalog, country: "BG", items: [] }, batches: [], context: null }
       : { catalog: null, batches: [], context: generic });
   render(<PiInvoiceExportDialog countries={["BG"]} month="2026-10" onClose={vi.fn()} />);
-  await screen.findByText(/可选无需模板的通用明细/);
+  await screen.findByText(/Choose general details/);
   fireEvent.change(screen.getByLabelText("Export format"), { target: { value: format } });
   await screen.findByText(/No template required/);
   expect(screen.queryByText("Example Buyer")).toBeNull();
   expect(screen.queryByLabelText("PI template")).toBeNull();
-  expect(screen.queryByLabelText("Port of shipment / 装运港")).toBeNull();
+  expect(screen.queryByLabelText("Port of shipment")).toBeNull();
   fillFees(); fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
   await waitFor(() => expect(api.exportMonthlyInvoice).toHaveBeenCalledWith("BG", "2026-10", {
     ...generic.defaults, outputFormat: format, scope: "single", piCode: generic.piCode, sourceRevision: "saved-v1",
@@ -79,14 +79,14 @@ it("switching output formats preserves fee drafts and keeps unbatched quantities
   const create = vi.fn();
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} onCreateBatch={create} />);
   await screen.findByText("Example Buyer");
-  fireEvent.change(screen.getByLabelText("Freight / 运费 (EUR / unit)"), { target: { value: "1700" } });
+  fireEvent.change(screen.getByLabelText("Freight (EUR / unit)"), { target: { value: "1700" } });
   vi.mocked(api.getMonthlyInvoiceContext).mockResolvedValue({ catalog: null, batches, context: { ...context, templateKey: "",
     charges: ["freightEur", "insuranceEur", "handlingEur"], defaults: { ...context.defaults, portOfShipment: "", portOfDischarge: "" } } });
   fireEvent.change(screen.getByLabelText("Export format"), { target: { value: "details" } });
   await screen.findByText(/No template required/);
   expect(screen.getByDisplayValue("1700")).toBeTruthy();
-  expect(screen.getByText(/尚未创建PI的数量不包含/)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Create next PI / 前往创建下一批" }));
+  expect(screen.getByText(/Unbatched quantities are excluded/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Create next PI" }));
   expect(create).toHaveBeenCalledWith("SE", "2026-10");
   expect(api.generateVehicleAllocationFromOrderMatrix).not.toHaveBeenCalled();
 });
@@ -101,7 +101,7 @@ it("the same September-named template can be reused for October and November", a
   await screen.findByDisplayValue("PI-SE-202611");
   expect(api.getMonthlyInvoiceContext).toHaveBeenLastCalledWith("SE", "2026-11", "", "single", "", "template");
   expect(screen.getByText(/2026-11.*20 units/)).toBeTruthy();
-  expect((screen.getByLabelText("Freight / 运费 (EUR / unit)") as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("Freight (EUR / unit)") as HTMLInputElement).value).toBe("");
   fillFees(); fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
   await waitFor(() => expect(api.exportMonthlyInvoice).toHaveBeenCalledWith("SE", "2026-11", expect.objectContaining({ templateId: "SE_OJ", referenceNo: "PI-SE-202611" })));
 });
@@ -111,7 +111,7 @@ it("failed downloads retain modified fields and closing never writes", async () 
   const close = vi.fn();
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={close} />);
   await screen.findByText("Example Buyer"); fillFees();
-  fireEvent.change(screen.getByLabelText("Ref. No / PI 编号"), { target: { value: "Changed reference" } });
+  fireEvent.change(screen.getByLabelText("Ref. No"), { target: { value: "Changed reference" } });
   fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
   await screen.findByText("Download failed");
   expect(screen.getByDisplayValue("Changed reference")).toBeTruthy();
@@ -126,7 +126,7 @@ it("no template offers the existing upload manager without creating an order", a
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} />);
   await screen.findByText(/Choose general details or PI data without a template/);
   expect((screen.getByRole("button", { name: "Download XLSX" }) as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.click(screen.getByRole("button", { name: "Manage templates / 管理模板" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open template manager" }));
   expect(screen.getByLabelText("Upload PI template")).toBeTruthy();
 });
 
@@ -158,21 +158,21 @@ it("a broken top template reports failure and never silently chooses a fallback"
   expect(api.getMonthlyInvoiceContext).toHaveBeenCalledTimes(1);
   expect(api.exportMonthlyInvoice).not.toHaveBeenCalled();
   expect(screen.getByLabelText("PI template")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Manage templates / 管理模板" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open template manager" })).toBeTruthy();
 });
 
-const modelToggle = "By model / 按车型设置运费";
-const model5 = "JAECOO · JAECOO5 HEV freight / 运费";
-const model7 = "JAECOO · JAECOO7 SHS freight / 运费";
+const modelToggle = "By model";
+const model5 = "JAECOO · JAECOO5 HEV freight";
+const model7 = "JAECOO · JAECOO7 SHS freight";
 
 it("defaults to uniform freight; model mode inherits it and sends only explicit model rates", async () => {
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} />);
   await screen.findByText("Example Buyer"); fillFees();
   expect((screen.getByLabelText(modelToggle) as HTMLInputElement).checked).toBe(false);
   expect(screen.queryByLabelText(model5)).toBeNull();
-  fireEvent.change(screen.getByLabelText("Freight / 运费 (EUR / unit)"), { target: { value: "1700" } });
+  fireEvent.change(screen.getByLabelText("Freight (EUR / unit)"), { target: { value: "1700" } });
   fireEvent.click(screen.getByLabelText(modelToggle));
-  expect(screen.queryByLabelText("Freight / 运费 (EUR / unit)")).toBeNull();
+  expect(screen.queryByLabelText("Freight (EUR / unit)")).toBeNull();
   expect((screen.getByLabelText(model5) as HTMLInputElement).value).toBe("1700");
   expect(screen.getByText(/JAECOO5 HEV · 50 units/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText(model7), { target: { value: "1750" } });
@@ -188,15 +188,15 @@ it("reports each missing model; zero is valid and a failed download preserves al
   vi.mocked(api.exportMonthlyInvoice).mockRejectedValue(new Error("Monthly models changed; reload"));
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} />);
   await screen.findByText("Example Buyer");
-  fireEvent.change(screen.getByLabelText("Insurance / 保费 (EUR / unit)"), { target: { value: "20" } });
+  fireEvent.change(screen.getByLabelText("Insurance (EUR / unit)"), { target: { value: "20" } });
   fireEvent.click(screen.getByLabelText(modelToggle));
   fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
-  expect(screen.getByText(/请填写车型运费：JAECOO · JAECOO5 HEV, JAECOO · JAECOO7 SHS/)).toBeTruthy();
+  expect(screen.getByText(/Enter freight for JAECOO · JAECOO5 HEV, JAECOO · JAECOO7 SHS/)).toBeTruthy();
   expect(api.exportMonthlyInvoice).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText(model5), { target: { value: "0" } });
   fireEvent.change(screen.getByLabelText(model7), { target: { value: "-1" } });
   fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
-  expect(screen.getByText(/车型运费无效：JAECOO · JAECOO7 SHS/)).toBeTruthy();
+  expect(screen.getByText(/Invalid freight: JAECOO · JAECOO7 SHS/)).toBeTruthy();
   expect(api.exportMonthlyInvoice).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText(model7), { target: { value: "1750" } });
   fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
@@ -209,11 +209,11 @@ it("reports each missing model; zero is valid and a failed download preserves al
 it("unchecking restores the uniform draft and excludes model rates from that export", async () => {
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} />);
   await screen.findByText("Example Buyer"); fillFees();
-  fireEvent.change(screen.getByLabelText("Freight / 运费 (EUR / unit)"), { target: { value: "1700" } });
+  fireEvent.change(screen.getByLabelText("Freight (EUR / unit)"), { target: { value: "1700" } });
   fireEvent.click(screen.getByLabelText(modelToggle));
   fireEvent.change(screen.getByLabelText(model7), { target: { value: "1750" } });
   fireEvent.click(screen.getByLabelText(modelToggle));
-  expect((screen.getByLabelText("Freight / 运费 (EUR / unit)") as HTMLInputElement).value).toBe("1700");
+  expect((screen.getByLabelText("Freight (EUR / unit)") as HTMLInputElement).value).toBe("1700");
   fireEvent.click(screen.getByLabelText(modelToggle));
   expect((screen.getByLabelText(model7) as HTMLInputElement).value).toBe("1750");
   fireEvent.click(screen.getByLabelText(modelToggle));
@@ -232,9 +232,9 @@ it.each([["Invoice country", "CH"], ["Plan month", "2026-11"], ["PI template", "
     fireEvent.click(screen.getByLabelText(modelToggle));
     fireEvent.change(screen.getByLabelText(model7), { target: { value: "1750" } });
     fireEvent.change(screen.getByLabelText(label), { target: { value } });
-    await screen.findByLabelText("Freight / 运费 (EUR / unit)");
+    await screen.findByLabelText("Freight (EUR / unit)");
     expect((screen.getByLabelText(modelToggle) as HTMLInputElement).checked).toBe(false);
-    expect((screen.getByLabelText("Freight / 运费 (EUR / unit)") as HTMLInputElement).value).toBe("");
+    expect((screen.getByLabelText("Freight (EUR / unit)") as HTMLInputElement).value).toBe("");
     fireEvent.click(screen.getByLabelText(modelToggle));
     expect((screen.getByLabelText(model7) as HTMLInputElement).value).toBe("");
     expect(api.exportMonthlyInvoice).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ it("does not offer model freight when the selected template excludes freight", a
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} />);
   await screen.findByText("Example Buyer");
   expect(screen.queryByLabelText(modelToggle)).toBeNull();
-  fireEvent.change(screen.getByLabelText("Insurance / 保费 (EUR / unit)"), { target: { value: "20" } });
+  fireEvent.change(screen.getByLabelText("Insurance (EUR / unit)"), { target: { value: "20" } });
   fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
   await waitFor(() => expect(api.exportMonthlyInvoice).toHaveBeenCalledWith("SE", "2026-10", {
     ...context.defaults, ...source, templateId: "SE_OJ", insuranceEur: 20,
@@ -256,11 +256,11 @@ it("does not offer model freight when the selected template excludes freight", a
 
 it("no saved PI offers a bilingual, direct PI Batch action, not a missing-template error", async () => {
   vi.mocked(api.getMonthlyInvoiceContext).mockResolvedValue({ catalog, context: null, batches: [], issue: {
-    code: "no_saved_pi", message: "No saved PI / 尚无已保存PI", suggestion: "Create a batch / 请创建批次" } });
+    code: "no_saved_pi", message: "No saved PI", suggestion: "Create a batch" } });
   const create = vi.fn();
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} onCreateBatch={create} />);
-  await screen.findByText(/No saved PI.*尚无已保存PI.*Create a batch/);
-  fireEvent.click(screen.getByRole("button", { name: "Go to PI Batch / 前往创建批次" }));
+  await screen.findByText(/No saved PI.*Create a batch/);
+  fireEvent.click(screen.getByRole("button", { name: "Go to PI Batch" }));
   expect(create).toHaveBeenCalledWith("SE", "2026-10");
   expect(api.generateVehicleAllocationFromOrderMatrix).not.toHaveBeenCalled();
   expect(api.exportMonthlyInvoice).not.toHaveBeenCalled();
@@ -268,26 +268,26 @@ it("no saved PI offers a bilingual, direct PI Batch action, not a missing-templa
 
 it("monthly summary is explicit; a changed source reload preserves edited fields and costs", async () => {
   vi.mocked(api.exportMonthlyInvoice).mockRejectedValue(new Error(JSON.stringify({ code: "source_changed",
-    message: "Source changed / 来源变化", suggestion: "Reload / 请重读" })));
+    message: "Source changed", suggestion: "Reload" })));
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} />);
   await screen.findByText("Example Buyer");
   fireEvent.change(screen.getByLabelText("Export scope"), { target: { value: "monthly" } });
   await waitFor(() => expect(api.getMonthlyInvoiceContext).toHaveBeenLastCalledWith("SE", "2026-10", "", "monthly", "", "template"));
   await screen.findByText("Example Buyer"); fillFees();
-  fireEvent.change(screen.getByLabelText("Ref. No / PI 编号"), { target: { value: "My summary" } });
+  fireEvent.change(screen.getByLabelText("Ref. No"), { target: { value: "My summary" } });
   fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
-  await screen.findByText(/Source changed.*来源变化/);
+  await screen.findByText(/Source changed.*Reload/);
   expect(api.exportMonthlyInvoice).toHaveBeenCalledWith("SE", "2026-10", expect.objectContaining({ scope: "monthly", sourceRevision: "saved-v1" }));
-  fireEvent.click(screen.getByRole("button", { name: "Reload source / 重读来源（保留输入）" }));
+  fireEvent.click(screen.getByRole("button", { name: "Reload source" }));
   await screen.findByDisplayValue("My summary");
-  expect((screen.getByLabelText("Freight / 运费 (EUR / unit)") as HTMLInputElement).value).toBe("0");
+  expect((screen.getByLabelText("Freight (EUR / unit)") as HTMLInputElement).value).toBe("0");
 });
 
 it("missing cost guidance focuses the actual field and does not submit", async () => {
   render(<PiInvoiceExportDialog countries={["SE"]} month="2026-10" onClose={vi.fn()} />);
   await screen.findByText("Example Buyer");
   fireEvent.click(screen.getByRole("button", { name: "Download XLSX" }));
-  fireEvent.click(screen.getByRole("button", { name: "Go to field / 定位填写项" }));
-  expect(document.activeElement).toBe(screen.getByLabelText("Freight / 运费 (EUR / unit)"));
+  fireEvent.click(screen.getByRole("button", { name: "Go to field" }));
+  expect(document.activeElement).toBe(screen.getByLabelText("Freight (EUR / unit)"));
   expect(api.exportMonthlyInvoice).not.toHaveBeenCalled();
 });

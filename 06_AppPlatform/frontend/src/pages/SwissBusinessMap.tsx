@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type MapLayerMouseEvent } from "maplibre-gl";
+import { Map as StreetMap, NavigationControl, Marker, Popup, LngLatBounds, type MapMouseEvent, type MapLayerMouseEvent } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import geo from "../assets/swiss-cantons.json";
 import quarter from "../assets/swiss-residents-quarterly.json";
 import income from "../assets/swiss-income.json";
 import { network as sales, salesSites } from "./swissSales";
 import { SwissPopulation, type Candidate } from "./SwissPopulation";
-import { SwissMapNotes, type MapNote } from "./SwissMapNotes";
-import { drawSiteLayer, pointModes, type PointMode } from "./swissPointLayers";
+import { SwissMapNotes, useMapPick, type MapNote } from "./SwissMapNotes";
+import { drawSiteLayer, pointModes, pointTarget, type PointMode } from "./swissPointLayers";
 import { develier, distanceM, locate, nearby, nearbyBoundary, nearbyRadiusM, nearbyStreet, type Business, type NearbyResult, type Point } from "./swissBusinesses";
 
 const accessLabels = { yes: "Public", customers: "Customers only", unknown: "Unverified" };
@@ -144,7 +144,43 @@ function groupShops(shops: Business[]): ShopGroup[] {
   ];
 }
 
-export default function SwissBusinessMap({ dealers, layer, navigation, cantonLink, children, validPins, notes, changeNotes }: {
+type TestSites = {
+  locations: string; setLocations: (value: string) => void; invalid: number;
+  cantonAt: (point: [number, number]) => string | undefined;
+};
+
+function SiteTool({ sites, view }: { sites: TestSites; view: StreetMap | null }): ReactElement {
+  const [placing, setPlacing] = useState(false);
+  const [outside, setOutside] = useState(false);
+  const { locations, setLocations, invalid, cantonAt } = sites;
+  useMapPick(view, placing, point => {
+    if (!point || !cantonAt([point.lon, point.lat])) { setOutside(true); return; }
+    const lines = locations.trim();
+    const n = lines ? lines.split("\n").length + 1 : 1;
+    setLocations([lines, `Site ${n}, ${point.lat.toFixed(6)}, ${point.lon.toFixed(6)}`].filter(Boolean).join("\n"));
+    setPlacing(false);
+    setOutside(false);
+  });
+  return <details className="swiss-test-sites" onToggle={event => {
+    if (!event.currentTarget.open) { setPlacing(false); setOutside(false); }
+  }}>
+    <summary>Test sites</summary>
+    <div>
+      <button type="button" disabled={!view} aria-pressed={placing} onClick={() => {
+        setPlacing(!placing); setOutside(false);
+      }}>{placing ? "Click the map · Cancel" : "+ Drop pin"}</button>
+      <small>Temporary · Not saved</small>
+      <label>One site per line: name, latitude, longitude, optional address (WGS84).
+        <textarea rows={4} value={locations} onChange={e => setLocations(e.target.value)} />
+      </label>
+      {outside && <small role="alert">Choose a point in Switzerland.</small>}
+      {invalid > 0 && <small role="alert">{invalid} invalid or out-of-range.</small>}
+    </div>
+  </details>;
+}
+
+export default function SwissBusinessMap({ dealers, testSites, layer, navigation, cantonLink, children, validPins, notes, changeNotes }: {
+  testSites?: TestSites;
   notes?: MapNote[]; changeNotes: (notes: MapNote[]) => void;
   navigation: ReactElement;
   dealers: MapPlace[]; layer: CantonLayer | null; children: ReactElement;
@@ -218,6 +254,10 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
   const sitePanel = useRef<HTMLElement>(null);
   const [focus, setFocus] = useState<Business>();
   const display = network ? networkMode : mode;
+  const stacked = [shade, population, power, retail, planned, rivals].filter(Boolean).length > 1;
+  const gridLabels = display === "grid" && gridNumbers;
+  const showModes = !layer || showSites || shade || population || power || retail;
+  const registrationKey = shade && layer ? JSON.stringify(layer.counts) : "";
   const gridSize = network ? gridMetres : metres;
   const plan = network?.plan;
   const selectedBrands = sales.brands.filter(b => !makes?.length || makes.includes(b.make));
@@ -361,7 +401,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
     const view = map.current;
     if (!view || !ready || !layer) return;
     const { counts, selected, select } = layer;
-    view.setPaintProperty("cantons", "fill-opacity", !layer.network ? 0.6 : shade ? 0.42 : 0);
+    view.setPaintProperty("cantons", "fill-opacity", !layer.network ? 0.6 : shade ? 0.12 : 0);
     const max = Math.max(1, ...geo.features.map(f => counts[f.properties.code] ?? 0));
     view.setPaintProperty("cantons", "fill-color", [
       "case", ["has", ["get", "code"], ["literal", counts]],
@@ -372,8 +412,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
     const click = (event: MapLayerMouseEvent): void => {
       if (layer.network && !picking) {
         if (!shade || event.originalEvent.detail > 1) return;
-        const target = display === "grid" ? "site-cells" : "site-points";
-        if (view.getLayer(target) && view.queryRenderedFeatures(event.point, { layers: [target] }).length) return;
+        if (pointTarget(view, event)) return;
       }
       const code = event.features?.[0]?.properties?.code;
       if (picking) {
@@ -393,29 +432,71 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
 
   useEffect(() => {
     const view = map.current;
-    if (!view || !ready || (!population && !power && !retail)) return;
+    if (!view || !ready || (!population && !power && !retail && !registrationKey)) return;
     let current = true;
     const removers: (() => void)[] = [];
     setContextError(false);
     setStationSummary("");
-    void import("./swissContext").then(({ drawContext, samples, contextPoints }) => {
+    void import("./swissContext").then(({ cantonAnchors, samples, contextPoints }) => {
       if (!current) return;
-      if (population) removers.push(drawContext(view, "population", region));
+      for (const key of ["population", "charging", "retail"] as const) {
+        if (!({ population, charging: power, retail })[key]) continue;
+        const points = contextPoints[key].filter(p => !region || p.code === region)
+          .map(({ position: [lon, lat], code, label, weight }) => ({ lon, lat, weight, name: label || code }));
+        if (points.length) removers.push(drawSiteLayer(view, display, points, gridSize, undefined, {
+          id: key, color: { population: "#d36a06", charging: "#008557", retail: "#9e3489" }[key],
+          unit: { population: "residents", charging: "charging sites", retail: "retail locations" }[key],
+          weighted: key === "population", numbers: gridLabels, secondary: stacked,
+        }));
+      }
+      if (registrationKey) {
+        const counts: Record<string, number> = JSON.parse(registrationKey);
+        const points = cantonAnchors.filter(p => (!region || p.code === region) && counts[p.code] > 0)
+          .map(p => ({ ...p, weight: counts[p.code], name: p.code + " · " + counts[p.code].toLocaleString("en-US") }));
+        if (points.length) removers.push(drawSiteLayer(view, display, points, gridSize, p => selectCanton?.(p.code), {
+          id: "registrations", unit: "Cantons", color: "#1657b4", weighted: true, numbers: gridLabels, secondary: stacked,
+        }));
+      }
       if (power) {
-        removers.push(drawContext(view, "charging", region));
         const { month, locations, stations } = samples.charging.official;
         const totals: Record<string, number> = locations;
         const chargers: Record<string, number> = stations;
         const count = contextPoints.charging.filter(point => !region || point.code === region).length;
         setStationSummary(`${count.toLocaleString("en-US")} mapped sites (${samples.charging.asOf}) · ${marketCode} monthly avg ${month}: ${totals[marketCode].toLocaleString("en-US")} locations / ${chargers[marketCode].toLocaleString("en-US")} stations`);
       }
-      if (retail) removers.push(drawContext(view, "retail", region));
+
     }).catch(() => { if (current) setContextError(true); });
     return () => {
       current = false;
       if (map.current === view) removers.forEach(remove => remove());
     };
-  }, [ready, population, power, retail, region, marketCode]);
+  }, [ready, population, power, retail, region, marketCode, display, gridSize, gridLabels, registrationKey, selectCanton, stacked]);
+
+  useEffect(() => {
+    const view = map.current;
+    if (!view || !ready || !nationwide || picking || (!population && !power && !retail && !shade)) return;
+    const units: Record<string, string> = { population: "residents", charging: "charging sites", retail: "retail locations", registrations: "registrations" };
+    const popup = new Popup({ closeButton: false, closeOnClick: false, offset: 14, className: "swiss-popup" });
+    const clear = (): void => { popup.remove(); };
+    const hover = (e: MapMouseEvent): void => {
+      const layers = Object.keys(units).map(key => key + (display === "grid" ? "-cells" : "-points")).filter(id => view.getLayer(id));
+      if (!layers.length) return clear();
+      const rows = new Map<string, string>();
+      for (const hit of view.queryRenderedFeatures(e.point, { layers })) {
+        const key = hit.source.slice("swiss-".length);
+        if (rows.has(key)) continue;
+        const { label, total, count, weight } = hit.properties;
+        const prefix = label && key !== "registrations" ? label + " · " : "";
+        rows.set(key, prefix + (total ?? count ?? weight).toLocaleString("en-US") + " " + units[key]);
+      }
+      if (!rows.size) return clear();
+      popup.setLngLat(e.lngLat).setText([...rows.values()].join("\n"));
+      if (!popup.isOpen()) popup.addTo(view);
+    };
+    view.on("mousemove", hover);
+    view.on("mouseout", clear);
+    return () => { clear(); view.off("mousemove", hover); view.off("mouseout", clear); };
+  }, [ready, nationwide, picking, population, power, retail, shade, display]);
 
   function choose(place: Business): void {
     setTrial(false);
@@ -431,17 +512,17 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
 
   useEffect(() => {
     const view = map.current;
-    if (!ready || !view || (!nationwide && (showCantons || display === "dots")) || !sites.length || picking) return;
-    const remove = drawSiteLayer(view, display, sites, gridSize, nationwide ? locateSales : choose);
-    return () => { if (map.current === view) remove(); };
-  }, [ready, showCantons, sites, display, gridSize, nationwide, picking]);
-
-  useEffect(() => {
-    const view = map.current;
-    if (ready && display === "grid" && view?.getLayer("site-grid-labels")) {
-      view.setLayoutProperty("site-grid-labels", "visibility", gridNumbers ? "visible" : "none");
-    }
-  }, [ready, display, sites, gridSize, nationwide, picking, showCantons, gridNumbers]);
+    if (!ready || !view || (!nationwide && (showCantons || display === "dots")) || picking) return;
+    const remove = sites.length ? drawSiteLayer(view, display, sites, gridSize, nationwide ? locateSales : choose,
+      { id: "site", color: plan ? "#c76314" : "#147eac", unit: "Sites", numbers: gridLabels }) : undefined;
+    const removePlan = overlay && dealers.length ? drawSiteLayer(view, display, dealers, gridSize, locateSales,
+      { id: "plan", color: "#c76314", unit: "O&J sites", numbers: gridLabels }) : undefined;
+    return () => {
+      if (map.current !== view) return;
+      remove?.();
+      removePlan?.();
+    };
+  }, [ready, showCantons, sites, display, gridSize, nationwide, picking, overlay, dealers, !!plan, gridLabels]);
 
   function placeButton(place: Business, index: number, distanceLabel?: string): ReactElement {
     return <button key={place.source ?? index} aria-pressed={place === active} onClick={() => choose(place)}>
@@ -457,7 +538,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
   useEffect(() => {
     const view = map.current;
     if (!view) return;
-    const pins: MapPlace[] = overlay && !picking ? dealers : !dots || nationwide ? [] : layer || source === "nearby" ? places : sites;
+    const pins: MapPlace[] = nationwide ? (planned || picking ? [] : dealers) : !dots ? [] : layer || source === "nearby" ? places : sites;
     const markers = pins.map(place => {
       const pin = document.createElement("button");
       pin.className = "swiss-pin";
@@ -483,7 +564,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
       focusAfterOpen: false, className: "swiss-popup", maxWidth: "240px" })
       .setLngLat([active.lon, active.lat]).setText(active.name + "\n" + (active.address || "No listed address")).addTo(view);
     return () => { popup?.remove(); markers.forEach(marker => marker.remove()); };
-  }, [dealers, shops, active, local, selectCanton, shopFilter, candidates, charging, dots, sites, source, nationwide, overlay, picking]);
+  }, [dealers, shops, active, local, selectCanton, shopFilter, candidates, charging, dots, sites, source, nationwide, planned, overlay, picking]);
 
   function checkCharging(shop: Business): void {
     const view = map.current;
@@ -646,9 +727,11 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
       </div>}
       {rivals && selectedBrands.length > 0 && <details className="swiss-sources">
         <summary>Dealer sources · {selectedBrands[0].evidence.checkedAt}</summary>
-        {selectedBrands.map(({ make, name, url, sites, evidence }) =>
-          <small key={make}><a href={url} target="_blank" rel="noreferrer">{name} ↗</a>
-            {" · "}{evidence.matched} / {Object.values(sites).reduce((sum, n) => sum + n, 0)} matched · {evidence.note}</small>)}
+        {selectedBrands.map(({ make, name, url, sites, evidence, softLaunches }) =>
+          <small key={make}><a href={url} target="_blank" rel="noreferrer"><strong>{name} ↗</strong></a>
+            {" · "}{evidence.matched} / {Object.values(sites).reduce((sum, n) => sum + n, 0)} matched
+            {softLaunches > 0 && <> · {evidence.matched - softLaunches} open · {softLaunches} soft launches (opening not confirmed)</>}
+            {" · "}{evidence.note.replace(/^BYD sales locator includes \d+ soft launches\. /, "")}</small>)}
       </details>}
       <div className="swiss-legend">
         {region && <button onClick={() => layer.select("")}>Clear {region} ×</button>}
@@ -666,28 +749,30 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
     </aside>}
     <div className="swiss-streets" data-mode={display}>
       <div className="swiss-canvas" ref={canvas} aria-label="Street map" />
-      {(!layer || showSites) && !picking && <div className="swiss-modes">
+      {testSites && !picking && <SiteTool sites={testSites} view={ready ? map.current : null} />}
+      {showModes && !picking && <div className="swiss-modes">
         <div className="swiss-switch" role="group" aria-label="Map mode">
           {(Object.keys(pointModes) as PointMode[]).map(key =>
             <button type="button" key={key} aria-pressed={display === key} onClick={() => network ? setNetworkMode(key) : setMode(key)}>{pointModes[key]}</button>)}
         </div>
         <div className="swiss-mode-key">
-          {network ? <span>{plan ? "Planned" : overlay ? "Competitors" : "Sales"}</span> : !charging && (dealers.length || shortlist.length || scope !== "nearby") ? (
+          {network ? <span>{!showSites ? "Context layers" : plan ? "Planned" : overlay ? "Competitors" : "Sales"}</span> : !charging && (dealers.length || shortlist.length || scope !== "nearby") ? (
             <select aria-label="Site filter" value={source} onChange={e => setScope(e.target.value)}>
               <option value="nearby">{filtered?.label ?? "Nearby businesses"}</option>
               <option value="dealers">Your sites</option>
               <option value="candidates">Candidate sites</option>
             </select>
           ) : <span>{charging ? "Charging stations" : filtered?.label ?? "Nearby businesses"}</span>}
-          <b>{sites.length} {sites.length === 1 ? "site" : "sites"}</b>
+          {(!network || showSites) && <b>{sites.length} {sites.length === 1 ? "site" : "sites"}</b>}
           {display === "grid" && <select aria-label="Cell size" value={gridSize} onChange={e => (network ? setGridMetres : setMetres)(Number(e.target.value))}>
             <option value={500}>~500 m</option><option value={1000}>~1 km</option><option value={5000}>~5 km</option>
             {network && <option value={20000}>~20 km</option>}
           </select>}
         </div>
-        {sites.length === 0 && !busy ? <small>No sites to show</small>
+        {shade && <small>Registrations · canton totals, not street locations</small>}
+        {sites.length === 0 && !busy && !shade && !power && !retail && !population && !overlay ? <small>No sites to show</small>
           : display === "heat" ? <small>Density: low <i /> high</small>
-          : display === "grid" ? <small className="swiss-grid-key">Sites per cell <span>1</span><span>2–4</span><span>5–9</span><span>10+</span>
+          : display === "grid" ? <small className="swiss-grid-key">{population || shade || retail || power ? "Totals by layer" : <>Sites per cell <span>1</span><span>2–4</span><span>5–9</span><span>10+</span></>}
             <label><input type="checkbox" checked={gridNumbers} onChange={e => setGridNumbers(e.target.checked)} />Show counts</label>
           </small>
           : null}

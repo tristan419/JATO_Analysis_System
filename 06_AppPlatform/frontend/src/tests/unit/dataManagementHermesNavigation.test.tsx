@@ -190,8 +190,8 @@ describe("DataManagementPage Hermes navigation", () => {
     user.role = role;
     renderDataManagementRoute("/data-management");
     expect(screen.getByText(/Editor access is required/)).toBeTruthy();
-    expect(screen.queryByText("正在读取数据总览")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "刷新概览" }));
+    expect(screen.queryByText("Loading data overview")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh overview" }));
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     expect(api.hermesOverview).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "VOC" }));
@@ -216,7 +216,7 @@ describe("DataManagementPage Hermes navigation", () => {
   it("loads just the summary on Overview and does not wait for it before mounting history", async () => {
     mockedApiMethod("hermesOverview").mockReturnValueOnce(new Promise(() => {}));
     renderDataManagementRoute("/data/overview");
-    await screen.findByText("入库活跃度");
+    await screen.findByText("Ingestion activity");
     expect(screen.getByText("—/—")).toBeTruthy();
     expect(api.hermesOverview).toHaveBeenCalledTimes(1);
     expect(api.hermesDailySummary).toHaveBeenCalledTimes(1);

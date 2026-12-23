@@ -6,12 +6,12 @@ const CONTROL_CONFIG: Array<{
   label: string;
   hint: string;
 }> = [
-  { key: "paddingX", label: "左右边距", hint: "控制画布左右留白" },
-  { key: "paddingY", label: "上下边距", hint: "控制画布上下留白" },
-  { key: "frameGap", label: "头身间距", hint: "标题区与正文区之间的距离" },
-  { key: "headGap", label: "标题内部间距", hint: "标题文案与右侧标签的间距" },
-  { key: "bodyGap", label: "正文主间距", hint: "指标区与内容区之间的距离" },
-  { key: "contentGap", label: "内容块间距", hint: "正文内部模块之间的距离" },
+  { key: "paddingX", label: "Horizontal padding", hint: "Space on each side of the canvas" },
+  { key: "paddingY", label: "Vertical padding", hint: "Space above and below the canvas" },
+  { key: "frameGap", label: "Header gap", hint: "Space between header and body" },
+  { key: "headGap", label: "Title gap", hint: "Space between title and tags" },
+  { key: "bodyGap", label: "Body gap", hint: "Space between KPIs and content" },
+  { key: "contentGap", label: "Block gap", hint: "Space between content blocks" },
 ];
 
 export function SlideLayoutEditor({
@@ -28,7 +28,7 @@ export function SlideLayoutEditor({
       <div className="slide-layout-editor-head">
         <div>
           <strong>Layout Edit</strong>
-          <p>仅调整 presentation layer 的固定画布版式参数，不改内容密度规则。</p>
+          <p>These settings adjust slide spacing only. Content limits stay the same.</p>
         </div>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onReset}>
           Reset layout

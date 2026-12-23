@@ -137,12 +137,15 @@ describe("Lightweight Notice Board", () => {
     rendered.rerender(view()); await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     rendered.rerender(view({ authorizationKey: "newRole" })); await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
   });
-  it("compares explicit bases across models and preserves EN/中文 preference", async () => {
+  it("compares explicit bases across models and ignores the retired language preference", async () => {
+    localStorage.setItem("jato:material-language", "zh");
     vi.spyOn(api, "getMaterialTimeline").mockResolvedValue(data("CH", [node("A**"), node("B**", { modelName: "J8" })]));
     renderExpanded(); await screen.findByText("A**"); fireEvent.click(screen.getByLabelText("Compare A** CH")); fireEvent.click(screen.getByLabelText("Compare B** CH"));
     fireEvent.click(screen.getByRole("button", { name: "Compare 2" }));
     expect(props.onCompare).toHaveBeenCalledWith([{ brand: "JAECOO", modelName: "J7", bomTemplate: "A**" }, { brand: "JAECOO", modelName: "J8", bomTemplate: "B**" }]);
-    fireEvent.click(screen.getByRole("button", { name: "中文" })); expect(screen.getByRole("region", { name: "物料公告" })).toBeTruthy(); expect(localStorage.getItem("jato:material-language")).toBe("zh");
+    expect(screen.queryByRole("button", { name: "中文" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Notice Board" })).toBeTruthy();
+    localStorage.removeItem("jato:material-language");
   });
   it("loads a single projection per country and only lays out the calendar on expansion", async () => {
     const get = vi.spyOn(api, "getMaterialTimeline").mockResolvedValue({ ...data(), notices: [{

@@ -126,16 +126,16 @@ describe("JATO monthly data scope", () => {
     await act(async () => open("?scope=swiss-regions"));
     expect(api.listJatoMonthlyUpdateJobs).toHaveBeenCalledTimes(1);
     expect(document.querySelectorAll('input[type="file"]')).toHaveLength(1);
-    expect(screen.queryByRole("group", { name: "月更数据范围" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Monthly data scope" })).toBeNull();
     const file = new File(["rows"], "national.xlsx");
-    fireEvent.drop(screen.getByRole("button", { name: /拖拽 JATO Excel/ }), { dataTransfer: { files: [file] } });
-    fireEvent.click(screen.getByRole("button", { name: "上传并启动月更" }));
-    await screen.findByText("新增月份：2026-12");
-    expect(screen.getByText("整月替换：2026-11")).toBeTruthy();
+    fireEvent.drop(screen.getByRole("button", { name: /Drop a JATO Excel/ }), { dataTransfer: { files: [file] } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload and start update" }));
+    await screen.findByText("New months: 2026-12");
+    expect(screen.getByText("Months replaced in full: 2026-11")).toBeTruthy();
     expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
     expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledWith(file, expect.any(Function));
     expect(request).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("确认发布"));
+    fireEvent.click(screen.getByText("Confirm publication"));
     await screen.findByText("SwissDeck");
     expect(request).toHaveBeenCalledTimes(1);
     expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/publish");
@@ -148,18 +148,18 @@ describe("JATO monthly data scope", () => {
       .mockResolvedValueOnce({ id: "review", filename: "ch.xlsx", added: ["2026-12"], replaced: [] })
       .mockResolvedValueOnce({ months: {} });
     open();
-    expect(screen.getByText(/已锁定全国月更/)).toBeTruthy();
+    expect(screen.getByText(/Use the production site for national updates/)).toBeTruthy();
     const input = screen.getByLabelText("JATO Excel");
     const file = new File(["test"], "ch.xlsx");
     fireEvent.change(input, { target: { files: [file] } });
-    await screen.findByText("整月替换：2026-11");
+    await screen.findByText("Months replaced in full: 2026-11");
     expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/preview");
     expect(request.mock.calls[0][1].body.get("file")).toBe(file);
-    fireEvent.click(screen.getByText("取消"));
+    fireEvent.click(screen.getByText("Cancel"));
     expect(request).toHaveBeenCalledTimes(1);
     fireEvent.change(input, { target: { files: [file] } });
-    await screen.findByText("新增月份：2026-12");
-    fireEvent.click(screen.getByText("确认更新 Candidate"));
+    await screen.findByText("New months: 2026-12");
+    fireEvent.click(screen.getByText("Update Candidate"));
     await screen.findByText("SwissDeck");
     expect(request.mock.calls[2][0]).toBe("/msrp/swiss-regions/publish");
     expect(request.mock.calls[2][1].body.get("preview_id")).toBe("review");
@@ -178,13 +178,13 @@ describe("JATO monthly data scope", () => {
     expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/preview");
     expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
     expect(api.listJatoMonthlyUpdateJobs).not.toHaveBeenCalled();
-    expect(screen.queryByText("确认更新 Candidate")).toBeNull();
+    expect(screen.queryByText("Update Candidate")).toBeNull();
   });
 
   it("does not open either upload flow for a non-admin using the Swiss link", () => {
     session.role = "editor";
     open("?scope=swiss-regions");
-    expect(screen.getByRole("alert").textContent).toContain("仅限管理员");
+    expect(screen.getByRole("alert").textContent).toContain("Only administrators");
     expect(screen.queryByLabelText("JATO Excel")).toBeNull();
     expect(api.listJatoMonthlyUpdateJobs).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
@@ -204,9 +204,9 @@ describe("JATO web activity recheck", () => {
     vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity({ repairedUploads: ["old-upload"] }) });
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
     expect(api.recheckJatoMonthlyUpdateActivity).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
-    expect(screen.getByText("Idle / 当前空闲")).toBeTruthy();
-    expect(screen.getByText(/已收口结束记录：1/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
+    expect(screen.getByText("Idle")).toBeTruthy();
+    expect(screen.getByText(/Finished uploads reconciled: 1/)).toBeTruthy();
     expect(api.getJatoMonthlyUpdateMaintenanceStatus).toHaveBeenCalledTimes(1);
     expect(api.abandonJatoMonthlyUpdateUpload).not.toHaveBeenCalled();
     expect(api.retryJatoMonthlyUpdateUploadDigest).not.toHaveBeenCalled();
@@ -217,13 +217,13 @@ describe("JATO web activity recheck", () => {
       .mockResolvedValueOnce({ item: makeActivity({ busy: null, message: "State cannot be verified" }) })
       .mockRejectedValueOnce(new Error("network failed"));
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
-    const refresh = screen.getByRole("button", { name: "Refresh status / 刷新状态" });
+    const refresh = screen.getByRole("button", { name: "Refresh status" });
     await act(async () => { fireEvent.click(refresh); });
-    expect(screen.getByText("Unknown / 状态未确认")).toBeTruthy();
-    expect(screen.queryByText("Idle / 当前空闲")).toBeNull();
+    expect(screen.getByText("Unknown")).toBeTruthy();
+    expect(screen.queryByText("Idle")).toBeNull();
     await act(async () => { fireEvent.click(refresh); });
     expect(screen.getByText("network failed")).toBeTruthy();
-    expect(screen.queryByText("Idle / 当前空闲")).toBeNull();
+    expect(screen.queryByText("Idle")).toBeNull();
   });
 
   it("keeps an older selected job when polling the recent list", async () => {
@@ -239,8 +239,8 @@ describe("JATO web activity recheck", () => {
     vi.mocked(api.recheckJatoMonthlyUpdateActivity).mockResolvedValue({ item: makeActivity({ busy: true, busyJobs: [older.jobId] }) });
     try {
       await act(async () => { render(<JatoMonthlyUpdatePage />); });
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: `${older.jobId} · View job / 查看任务` })); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: `${older.jobId} · View job` })); });
       const focus = screen.getByText("Current focus").parentElement;
       expect(focus?.textContent).toContain(older.jobId);
       await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
@@ -257,8 +257,8 @@ describe("JATO web activity recheck", () => {
       updatedAt: null, elapsedSeconds: null, jobId: null, message: null, canAbandon: false, canRetry: false,
     }] }) });
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
-    expect(screen.queryByRole("button", { name: "Retry parsing / 重试解析" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
+    expect(screen.queryByRole("button", { name: "Retry parsing" })).toBeNull();
   });
 
   it.each([false, true])("requires confirmation for upload action (retry=%s), preserves unrelated selected file", async (retry) => {
@@ -274,8 +274,8 @@ describe("JATO web activity recheck", () => {
     const input = document.querySelector<HTMLInputElement>(".monthly-update-file-input");
     if (!input) throw new Error("file input missing");
     await act(async () => { fireEvent.change(input, { target: { files: [file] } }); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
-    const label = retry ? "Retry parsing / 重试解析" : "Cancel upload / 取消上传";
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
+    const label = retry ? "Retry parsing" : "Cancel upload";
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: label })); });
     expect(api.abandonJatoMonthlyUpdateUpload).not.toHaveBeenCalled();
     expect(api.retryJatoMonthlyUpdateUploadDigest).not.toHaveBeenCalled();
@@ -293,7 +293,7 @@ describe("JATO web activity recheck", () => {
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 2, items: [A, B] });
     vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation((id) => id === "A" ? old.promise : Promise.resolve({ item: B }));
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
-    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "详情" })[1]); });
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Details" })[1]); });
     await act(async () => { if (fail) old.reject(new Error("STALE A ERROR")); else old.resolve({ item: A }); });
     expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
     expect(screen.queryByText("STALE A ERROR")).toBeNull();
@@ -306,8 +306,8 @@ describe("JATO web activity recheck", () => {
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValueOnce({ rows: 2, items: [A, B] }).mockImplementation(() => old.promise);
     vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation(async (id) => ({ item: id === "A" ? A : B }));
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
-    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "详情" })[1]); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Details" })[1]); });
     await act(async () => { old.resolve({ rows: 2, items: [A, B] }); });
     expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
     expect(vi.mocked(api.getJatoMonthlyUpdateJob).mock.calls.filter(([id]) => id === "A")).toHaveLength(1);
@@ -319,9 +319,9 @@ describe("JATO web activity recheck", () => {
     vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation((id) => id === "B" ? loadingB.promise : Promise.resolve({ item: A }));
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
     expect(screen.getByText("Current focus").parentElement?.textContent).toContain("A");
-    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "详情" })[1]); });
+    await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Details" })[1]); });
     expect(screen.getByText("Current focus").parentElement?.textContent).not.toContain("A");
-    expect(screen.queryByRole("button", { name: "刷新任务状态" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh job status" })).toBeNull();
     await act(async () => { loadingB.resolve({ item: B }); });
     expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
   });
@@ -332,11 +332,11 @@ describe("JATO web activity recheck", () => {
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockImplementationOnce(() => old.promise).mockResolvedValue({ rows: 1, items: [B] });
     vi.mocked(api.getJatoMonthlyUpdateJob).mockResolvedValue({ item: B });
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
     await act(async () => { old.resolve({ rows: 1, items: [makeJob("A")] }); });
     expect(screen.getByText("Current focus").parentElement?.textContent).toContain("B");
     expect(screen.queryByText("A.xlsx")).toBeNull();
-    expect(screen.queryByText("正在加载任务")).toBeNull();
+    expect(screen.queryByText("Loading jobs")).toBeNull();
   });
 
   it("keeps one ordinary detail read pending without restarting slow polling", async () => {
@@ -345,7 +345,7 @@ describe("JATO web activity recheck", () => {
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 1, items: [A] });
     vi.mocked(api.getJatoMonthlyUpdateJob).mockImplementation(() => old.promise);
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
     expect(api.getJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
     expect(vi.mocked(api.getJatoMonthlyUpdateJob).mock.calls[0][1]?.aborted).toBe(false);
     await act(async () => { old.resolve({ item: A }); });
@@ -367,7 +367,7 @@ describe("JATO web activity recheck", () => {
       await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
       const signal = vi.mocked(api.getJatoMonthlyUpdateJob).mock.calls[1][1];
       expect(signal?.aborted).toBe(false);
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "刷新任务状态" })); });
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh job status" })); });
       expect(signal?.aborted).toBe(true);
       expect(screen.getByText("latest-phase", { selector: "strong" })).toBeTruthy();
       await act(async () => { old.resolve({ item: running }); });
@@ -389,14 +389,14 @@ describe("JATO web activity recheck", () => {
       elapsedSeconds: null, jobId: null, message: null, canAbandon: false, canRetry: true,
     }] }) });
     await act(async () => { render(<JatoMonthlyUpdatePage />); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status / 刷新状态" })); });
-    expect(screen.getByText("Action needed / 需处理")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Retry parsing / 重试解析" })).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel upload / 取消上传" })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Refresh status" })); });
+    expect(screen.getByText("Action needed")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry parsing" })).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel upload" })); });
     expect(api.abandonJatoMonthlyUpdateUpload).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel upload / 取消上传" })); });
+    await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel upload" })); });
     expect(api.abandonJatoMonthlyUpdateUpload).toHaveBeenCalledWith("waiting");
-    expect(screen.getByRole("button", { name: "Retry parsing / 重试解析" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry parsing" })).toBeTruthy();
     expect(api.retryJatoMonthlyUpdateUploadDigest).not.toHaveBeenCalled();
   });
 });
@@ -438,22 +438,22 @@ describe("JATO monthly update baseline promotion status", () => {
       render(<JatoMonthlyUpdatePage />);
     });
 
-    const queuedButton = screen.getByRole("button", { name: "保存排队中..." });
+    const queuedButton = screen.getByRole("button", { name: "Save queued…" });
     expect((queuedButton as HTMLButtonElement).disabled).toBe(true);
     expect((document.querySelector(".monthly-update-file-input") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.queryByText(/预期数据月份/)).toBeNull();
-    expect(screen.getByRole("button", { name: /拖拽 JATO Excel 到这里/ }).getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByText("status: 排队中")).toBeTruthy();
+    expect(screen.queryByText(/Expected month/)).toBeNull();
+    expect(screen.getByRole("button", { name: /Drop a JATO Excel file here/ }).getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByText("status: Queued")).toBeTruthy();
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
 
     expect(api.getJatoMonthlyUpdateMaintenanceStatus).toHaveBeenCalledTimes(2);
-    expect(screen.getByText("status: 已完成")).toBeTruthy();
+    expect(screen.getByText("status: Completed")).toBeTruthy();
     expect(screen.getByText("baseline: 01_RAW_DATA/baseline/JATO-2026.6.xlsx")).toBeTruthy();
     expect((
-      screen.getByRole("button", { name: "保存当前 active 为 baseline" }) as HTMLButtonElement
+      screen.getByRole("button", { name: "Save Active as baseline" }) as HTMLButtonElement
     ).disabled).toBe(false);
   });
 
@@ -482,7 +482,7 @@ describe("JATO monthly update baseline promotion status", () => {
       render(<JatoMonthlyUpdatePage />);
     });
 
-    expect(screen.getByText("status: 失败")).toBeTruthy();
+    expect(screen.getByText("status: Failed")).toBeTruthy();
     expect(screen.getByText("error: export failed")).toBeTruthy();
     expect(screen.getByText("source feedback: 请确认 active parquet 完整后重试。")).toBeTruthy();
   });
@@ -507,11 +507,11 @@ describe("JATO monthly update baseline promotion status", () => {
     });
 
     expect((document.querySelector(".monthly-update-file-input") as HTMLInputElement).disabled).toBe(true);
-    expect(screen.queryByText(/预期数据月份/)).toBeNull();
-    expect(screen.getByText(/无需填写月份/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /拖拽 JATO Excel 到这里/ }).getAttribute("aria-disabled")).toBe("true");
-    expect((screen.getByRole("button", { name: "保存当前 active 为 baseline" }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole("button", { name: /执行安全删/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Expected month/)).toBeNull();
+    expect(screen.getByText(/No month is required/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Drop a JATO Excel file here/ }).getAttribute("aria-disabled")).toBe("true");
+    expect((screen.getByRole("button", { name: "Save Active as baseline" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: /Run safe cleanup/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("lets the user abandon an unconsumed digest without touching active", async () => {
@@ -543,19 +543,19 @@ describe("JATO monthly update baseline promotion status", () => {
     fireEvent.change(fileInput, {
       target: { files: [new File([new Uint8Array([1, 2, 3, 4])], "patch.xlsx")] },
     });
-    fireEvent.click(screen.getByRole("button", { name: "上传并启动月更" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload and start update" }));
 
     await act(async () => {});
     expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledWith(
       expect.any(File),
       expect.any(Function),
     );
-    fireEvent.click(screen.getByRole("button", { name: "放弃本次上传" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard upload" }));
 
     await act(async () => {});
     expect(api.abandonJatoMonthlyUpdateUpload).toHaveBeenCalledWith("upload-123");
-    expect(screen.getByText("已放弃本次上传并清除本地续传信息；candidate 与 active 均未修改。")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "放弃本次上传" })).toBeNull();
+    expect(screen.getByText("Upload discarded and local resume information cleared. Candidate and Active are unchanged.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Discard upload" })).toBeNull();
   });
 
   it("hides abandon once task creation may have consumed the upload", async () => {
@@ -583,9 +583,9 @@ describe("JATO monthly update baseline promotion status", () => {
     fireEvent.change(fileInput, {
       target: { files: [new File([new Uint8Array([1, 2, 3, 4])], "patch.xlsx")] },
     });
-    fireEvent.click(screen.getByRole("button", { name: "上传并启动月更" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload and start update" }));
 
     await act(async () => {});
-    expect(screen.queryByRole("button", { name: "放弃本次上传" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Discard upload" })).toBeNull();
   });
 });

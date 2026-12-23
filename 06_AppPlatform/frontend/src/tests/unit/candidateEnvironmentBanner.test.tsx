@@ -58,13 +58,13 @@ describe("CandidateEnvironmentBanner", () => {
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
 
-    expect(screen.getByText("Candidate · 当前 main · 可测试")).toBeTruthy();
-    expect(screen.getByText("不是正式 www")).toBeTruthy();
+    expect(screen.getByText("Candidate · Current main · Ready to test")).toBeTruthy();
+    expect(screen.getByText("Not production")).toBeTruthy();
     expect(screen.getByText(commitSha.slice(0, 12))).toBeTruthy();
     expect(screen.getByText(archiveSha256.slice(0, 12))).toBeTruthy();
-    expect(screen.getByText(/Active DB 快照开始于/)).toBeTruthy();
+    expect(screen.getByText(/Active DB snapshot started/)).toBeTruthy();
     expect(screen.getByText(databaseName.slice(-8))).toBeTruthy();
-    expect(screen.getByText("物理诊断 slot 8001（角色固定，不互换）")).toBeTruthy();
+    expect(screen.getByText("Diagnostic slot 8001 (fixed role)")).toBeTruthy();
     expect(document.documentElement.dataset.releaseRole).toBe("candidate");
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
@@ -83,7 +83,7 @@ describe("CandidateEnvironmentBanner", () => {
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
 
-    expect(screen.getByText("Candidate 落后 main · 禁止据此验收")).toBeTruthy();
+    expect(screen.getByText("Candidate · Behind main · Do not sign off")).toBeTruthy();
     expect(screen.getByText(commitSha.slice(0, 12))).toBeTruthy();
     expect(screen.getByText(newerMainSha.slice(0, 12))).toBeTruthy();
     expect(screen.getByRole("alert").getAttribute("aria-live")).toBe("assertive");
@@ -98,10 +98,10 @@ describe("CandidateEnvironmentBanner", () => {
     render(<CandidateEnvironmentBanner />);
     await act(async () => Promise.resolve());
 
-    expect(screen.getByText("Candidate 身份已验证 · 正在确认最新 main")).toBeTruthy();
+    expect(screen.getByText("Candidate · Verified · Checking main")).toBeTruthy();
     expect(screen.getByRole("alert").getAttribute("aria-live")).toBe("assertive");
     expect(screen.getByRole("alert").classList.contains("candidate-environment-banner--unverified")).toBe(true);
-    expect(screen.queryByText("Candidate · 当前 main · 可测试")).toBeNull();
+    expect(screen.queryByText("Candidate · Current main · Ready to test")).toBeNull();
   });
 
   it("rechecks main when a long-open Candidate tab regains focus or becomes visible", async () => {
@@ -116,16 +116,16 @@ describe("CandidateEnvironmentBanner", () => {
     render(<CandidateEnvironmentBanner />);
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
-    expect(screen.getByText("Candidate · 当前 main · 可测试")).toBeTruthy();
+    expect(screen.getByText("Candidate · Current main · Ready to test")).toBeTruthy();
 
     await act(async () => window.dispatchEvent(new Event("focus")));
     await act(async () => Promise.resolve());
-    expect(screen.getByText("Candidate 落后 main · 禁止据此验收")).toBeTruthy();
+    expect(screen.getByText("Candidate · Behind main · Do not sign off")).toBeTruthy();
 
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     await act(async () => Promise.resolve());
-    expect(screen.getByText("Candidate · 当前 main · 可测试")).toBeTruthy();
+    expect(screen.getByText("Candidate · Current main · Ready to test")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
@@ -139,8 +139,8 @@ describe("CandidateEnvironmentBanner", () => {
     await act(async () => Promise.resolve());
     await act(async () => Promise.resolve());
 
-    expect(screen.getByText("Candidate 身份已验证，但无法确认最新 main")).toBeTruthy();
-    expect(screen.queryByText("Candidate · 当前 main · 可测试")).toBeNull();
+    expect(screen.getByText("Candidate · Verified · Latest main unknown")).toBeTruthy();
+    expect(screen.queryByText("Candidate · Current main · Ready to test")).toBeNull();
     expect(screen.getByRole("alert").getAttribute("aria-live")).toBe("assertive");
     expect(screen.getByRole("alert").classList.contains("candidate-environment-banner--unverified")).toBe(true);
   });
@@ -165,7 +165,7 @@ describe("CandidateEnvironmentBanner", () => {
     await act(async () => Promise.resolve());
     await act(async () => vi.advanceTimersByTimeAsync(5_000));
 
-    expect(screen.getByText("Candidate 身份已验证，但无法确认最新 main")).toBeTruthy();
+    expect(screen.getByText("Candidate · Verified · Latest main unknown")).toBeTruthy();
     expect(screen.getByRole("alert").getAttribute("aria-live")).toBe("assertive");
     expect(fetchMock.mock.calls[1]?.[1]?.signal.aborted).toBe(true);
   });
@@ -181,8 +181,8 @@ describe("CandidateEnvironmentBanner", () => {
     render(<CandidateEnvironmentBanner />);
     await act(async () => Promise.resolve());
 
-    expect(screen.queryByText("Candidate · 当前 main · 可测试")).toBeNull();
-    expect(screen.queryByText("Candidate 身份不可验证，禁止据此验收")).toBeNull();
+    expect(screen.queryByText("Candidate · Current main · Ready to test")).toBeNull();
+    expect(screen.queryByText("Candidate · Identity unverified · Do not sign off")).toBeNull();
     expect(document.documentElement.dataset.releaseRole).toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith("/candidate-preview.json", expect.any(Object));
@@ -194,7 +194,7 @@ describe("CandidateEnvironmentBanner", () => {
 
     render(<CandidateEnvironmentBanner />);
 
-    expect(screen.getByText("Candidate 身份验证中，禁止据此验收")).toBeTruthy();
+    expect(screen.getByText("Candidate · Verifying identity · Do not sign off")).toBeTruthy();
     expect(screen.getByRole("alert")).toBeTruthy();
     expect(document.documentElement.dataset.releaseRole).toBe("candidate");
   });
@@ -212,7 +212,7 @@ describe("CandidateEnvironmentBanner", () => {
     render(<CandidateEnvironmentBanner />);
     await act(async () => Promise.resolve());
 
-    expect(screen.getByText("Candidate 身份不可验证，禁止据此验收")).toBeTruthy();
+    expect(screen.getByText("Candidate · Identity unverified · Do not sign off")).toBeTruthy();
     expect(screen.getByRole("alert").getAttribute("aria-live")).toBe("assertive");
     expect(document.documentElement.dataset.releaseRole).toBe("candidate");
   });
@@ -223,7 +223,7 @@ describe("CandidateEnvironmentBanner", () => {
 
     const firstRender = render(<CandidateEnvironmentBanner />);
     await act(async () => Promise.resolve());
-    expect(screen.getByText("Candidate 身份不可验证，禁止据此验收")).toBeTruthy();
+    expect(screen.getByText("Candidate · Identity unverified · Do not sign off")).toBeTruthy();
 
     firstRender.unmount();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{", {
@@ -233,7 +233,7 @@ describe("CandidateEnvironmentBanner", () => {
     render(<CandidateEnvironmentBanner />);
     await act(async () => Promise.resolve());
 
-    expect(screen.getByText("Candidate 身份不可验证，禁止据此验收")).toBeTruthy();
+    expect(screen.getByText("Candidate · Identity unverified · Do not sign off")).toBeTruthy();
   });
 });
 

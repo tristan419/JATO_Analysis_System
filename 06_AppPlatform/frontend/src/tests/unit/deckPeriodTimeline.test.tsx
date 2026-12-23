@@ -43,14 +43,14 @@ describe("DeckPeriodTimeline", () => {
     }
     render(<CountryHarness />);
     expect(screen.getByText("26.03")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "展开时间轴" }));
-    const start = screen.getByRole("slider", { name: "开始月份" });
-    const end = screen.getByRole("slider", { name: "结束月份" });
+    fireEvent.click(screen.getByRole("button", { name: "Expand timeline" }));
+    const start = screen.getByRole("slider", { name: "Start month" });
+    const end = screen.getByRole("slider", { name: "End month" });
     expect(start.getAttribute("value")).toBe("1");
     fireEvent.change(end, { target: { value: "2" } }); fireEvent.pointerUp(end);
     fireEvent.change(start, { target: { value: "2" } }); fireEvent.pointerUp(start);
     expect(screen.getByText("2026-04")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "回到默认最新月" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to latest month" }));
     expect(screen.getByText("default")).toBeTruthy();
     expect(start.getAttribute("value")).toBe("1");
     expect(end.getAttribute("value")).toBe("1");
@@ -64,28 +64,28 @@ describe("DeckPeriodTimeline", () => {
 
     expect(screen.queryByRole("slider")).toBeNull();
     expect(screen.getByText("26.04")).toBeTruthy();
-    expect(screen.getByText("当前默认最新月当月")).toBeTruthy();
+    expect(screen.getByText("Latest month")).toBeTruthy();
   });
 
   it("lets users pick a custom range and collapse back to latest", async () => {
     render(<TestHarness />);
 
-    fireEvent.click(screen.getByRole("button", { name: "展开时间轴" }));
-    fireEvent.change(screen.getByRole("slider", { name: "开始月份" }), { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("button", { name: "Expand timeline" }));
+    fireEvent.change(screen.getByRole("slider", { name: "Start month" }), { target: { value: "0" } });
     expect(screen.getByText("Active period: latest")).toBeTruthy();
     await waitFor(() => {
       expect(screen.getByText("Active period: 2026-02~2026-04")).toBeTruthy();
     }, { timeout: 1500 });
 
-    fireEvent.click(screen.getByRole("button", { name: "回到默认最新月" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to latest month" }));
     expect(screen.getByText("Active period: latest")).toBeTruthy();
   });
 
   it("can defer drag commits until pointer release", () => {
     render(<TestHarness commitOnIdle={false} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "展开时间轴" }));
-    const startSlider = screen.getByRole("slider", { name: "开始月份" });
+    fireEvent.click(screen.getByRole("button", { name: "Expand timeline" }));
+    const startSlider = screen.getByRole("slider", { name: "Start month" });
     fireEvent.change(startSlider, { target: { value: "0" } });
     expect(screen.getByText("Active period: latest")).toBeTruthy();
 

@@ -14,7 +14,7 @@ const result: VehicleAllocationSearchResult = { vehicles, items: [{ piCode: vehi
 function setup(selectedCount = 0) {
   const onApply = vi.fn(), onPreview = vi.fn(), onAdd = vi.fn().mockResolvedValue(undefined);
   render(<VehicleAllocationSearch busy={false} selectedCount={selectedCount} onPreview={onPreview} onApply={onApply} onAdd={onAdd} />);
-  return { input: screen.getByRole("combobox", { name: "Search PI, VIN, material / 搜索" }), onApply, onPreview, onAdd };
+  return { input: screen.getByRole("combobox", { name: "Search PI, VIN, material" }), onApply, onPreview, onAdd };
 }
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
@@ -182,7 +182,7 @@ describe("business allocation search", () => {
     fireEvent.paste(input, { clipboardData: { getData: () => "LG-123\nOOOOOOOOOOOOOOOOO\nLVTDB21B9RD123451" } });
     await screen.findByText(/Logistics No LG-123/);
     expect(search.mock.calls[0].slice(0, 2)).toEqual(["LG-123\nOOOOOOOOOOOOOOOOO", ["LVTDB21B9RD123451"]]);
-    expect(screen.queryByText(/异常/)).toBeNull();
+    expect(screen.queryByText(/exceptions/)).toBeNull();
     fireEvent.paste(input, { clipboardData: { getData: () => "OOOOOOOOOOOOOOOOO" } });
     await waitFor(() => expect(search.mock.calls[1]?.slice(0, 2)).toEqual(["OOOOOOOOOOOOOOOOO", []]));
   });
@@ -197,24 +197,24 @@ describe("business allocation search", () => {
   it("waits 100ms after IME, displays results but never selects or mutates implicitly", async () => {
     vi.useFakeTimers(); const search = vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue(result);
     const { input, onPreview, onAdd } = setup();
-    expect(screen.queryByLabelText("Search scope / 搜索范围")).toBeNull();
+    expect(screen.queryByLabelText("Search scope")).toBeNull();
     fireEvent.compositionStart(input); fireEvent.change(input, { target: { value: "CH" } });
     await act(async () => { await vi.advanceTimersByTimeAsync(200); }); expect(search).not.toHaveBeenCalled();
     fireEvent.compositionEnd(input); await act(async () => { await vi.advanceTimersByTimeAsync(99); }); expect(search).not.toHaveBeenCalled();
     await act(async () => { await vi.advanceTimersByTimeAsync(1); }); expect(search).toHaveBeenCalledTimes(1);
     expect(onPreview).toHaveBeenCalledWith(vehicles); expect(onAdd).not.toHaveBeenCalled();
-    fireEvent.keyDown(input, { key: "ArrowDown" }); expect(document.activeElement?.textContent).toBe("勾选这 2 台");
-    fireEvent.keyDown(input, { key: "Escape" }); expect(screen.queryByRole("region", { name: "Search preview / 搜索预览" })).toBeNull();
+    fireEvent.keyDown(input, { key: "ArrowDown" }); expect(document.activeElement?.textContent).toBe("Select all 2 matches");
+    fireEvent.keyDown(input, { key: "Escape" }); expect(screen.queryByRole("region", { name: "Search preview" })).toBeNull();
   });
   it("invalidates old responses and clear restores viewing without selecting", async () => {
     let finish: (v: VehicleAllocationSearchResult) => void = () => undefined;
     const search = vi.spyOn(api, "searchVehicleAllocation").mockImplementationOnce(() => new Promise((r) => { finish = r; })).mockResolvedValue(result);
     const { input, onPreview, onApply, onAdd } = setup();
     fireEvent.change(input, { target: { value: "OLD" } }); await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
-    fireEvent.change(input, { target: { value: "NEW" } }); await screen.findByRole("button", { name: "勾选这 2 台" });
+    fireEvent.change(input, { target: { value: "NEW" } }); await screen.findByRole("button", { name: "Select all 2 matches" });
     expect(search.mock.calls[0][3]?.aborted).toBe(true);
     await act(async () => finish({ ...result, vehicles: [] })); expect(onPreview).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Clear search / 清空搜索" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(onPreview).toHaveBeenLastCalledWith(null); expect(onApply).toHaveBeenLastCalledWith("", null); expect(onAdd).not.toHaveBeenCalled();
   });
   it("summarizes pasted VINs, shows only real exceptions and selects just matching cars", async () => {
@@ -222,27 +222,27 @@ describe("business allocation search", () => {
     const { input, onAdd } = setup();
     const text = "LVTDB21B9RD123456\nLVTDB21B9RD123456\nLVTDB21B9RD123457\nBAD";
     fireEvent.paste(input, { clipboardData: { getData: () => text } });
-    await screen.findByRole("button", { name: "勾选这 2 台" });
+    await screen.findByRole("button", { name: "Select all 2 matches" });
     expect(search).toHaveBeenCalledTimes(1); expect(input.getAttribute("readonly")).not.toBeNull();
-    expect((input as HTMLInputElement).value).toBe("2 VINs · 查看"); expect(screen.queryByText("追加")).toBeNull();
-    expect(screen.getByText("已去重 1 条")).toBeTruthy(); expect(screen.getByText(/异常 2 条/)).toBeTruthy();
-    fireEvent.click(input); expect((screen.getByLabelText("VIN source / VIN原文") as HTMLTextAreaElement).value).toBe(text);
-    fireEvent.click(screen.getByRole("button", { name: "勾选这 2 台" })); await waitFor(() => expect(onAdd).toHaveBeenCalledWith([vehicles[0].piCode], ["CAR-1", "CAR-2"], text, ["LVTDB21B9RD123456", "LVTDB21B9RD123457"], true));
+    expect((input as HTMLInputElement).value).toBe("2 VINs · View"); expect(screen.queryByText("Append")).toBeNull();
+    expect(screen.getByText("Duplicates removed: 1")).toBeTruthy(); expect(screen.getByText(/2 exceptions/)).toBeTruthy();
+    fireEvent.click(input); expect((screen.getByLabelText("VIN source") as HTMLTextAreaElement).value).toBe(text);
+    fireEvent.click(screen.getByRole("button", { name: "Select all 2 matches" })); await waitFor(() => expect(onAdd).toHaveBeenCalledWith([vehicles[0].piCode], ["CAR-1", "CAR-2"], text, ["LVTDB21B9RD123456", "LVTDB21B9RD123457"], true));
   });
   it("selects every vehicle beyond eight PIs and only offers append when selection exists", async () => {
     const many = Array.from({ length: 10 }, (_, i) => ({ ...vehicles[0], carCode: `CAR-${i}`, piCode: `PI-${i}` }));
     vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue({ ...result, vehicles: many, total: 10, matched: 10, missingLogisticsNos: ["MISSING"] });
     const query = "LG-1，MISSING\nLG-2";
     const { input, onAdd } = setup(3); fireEvent.paste(input, { clipboardData: { getData: () => query } });
-    fireEvent.click(await screen.findByRole("button", { name: "追加" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Append" }));
     await waitFor(() => expect(onAdd).toHaveBeenCalledWith(many.map((v) => v.piCode), many.map((v) => v.carCode), query, null, false));
   });
   it("requeries the identical batch without clear and supports replacement or Backspace", async () => {
     const search = vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue(result);
     const { input, onAdd, onApply } = setup(); const text = "LVTDB21B9RD123456,LVTDB21B9RD123457";
-    fireEvent.change(input, { target: { value: text } }); fireEvent.click(await screen.findByRole("button", { name: "勾选这 2 台" }));
+    fireEvent.change(input, { target: { value: text } }); fireEvent.click(await screen.findByRole("button", { name: "Select all 2 matches" }));
     await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
-    fireEvent.paste(input, { clipboardData: { getData: () => text } }); await screen.findByRole("button", { name: "勾选这 2 台" });
+    fireEvent.paste(input, { clipboardData: { getData: () => text } }); await screen.findByRole("button", { name: "Select all 2 matches" });
     expect(search).toHaveBeenCalledTimes(2); expect(onAdd).toHaveBeenCalledTimes(1); expect(onApply).not.toHaveBeenCalled();
     fireEvent.paste(input, { clipboardData: { getData: () => "LVTDB21B9RD123458" } });
     await waitFor(() => expect(search.mock.calls.at(-1)?.[1]).toEqual(["LVTDB21B9RD123458"]));
@@ -266,7 +266,7 @@ describe("business allocation search", () => {
     const search = vi.spyOn(api, "searchVehicleAllocation").mockRejectedValueOnce(new Error("Search unavailable")).mockResolvedValue({ ...result, vehicles: [], matched: 0, total: 0, items: [] });
     const { input, onPreview } = setup(); fireEvent.change(input, { target: { value: "C" } }); expect(search).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: "FAIL" } }); await screen.findByText("Search unavailable"); expect(onPreview).not.toHaveBeenCalled();
-    fireEvent.change(input, { target: { value: "NONE" } }); await screen.findByText("No matches / 无匹配结果"); expect(onPreview).toHaveBeenCalledWith([]);
-    expect(screen.queryByRole("region", { name: "Search preview / 搜索预览" })).toBeNull();
+    fireEvent.change(input, { target: { value: "NONE" } }); await screen.findByText("No matches"); expect(onPreview).toHaveBeenCalledWith([]);
+    expect(screen.queryByRole("region", { name: "Search preview" })).toBeNull();
   });
 });

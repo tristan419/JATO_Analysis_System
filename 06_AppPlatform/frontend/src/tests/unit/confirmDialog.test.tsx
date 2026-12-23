@@ -181,7 +181,7 @@ describe("ConfirmDialog", () => {
     expect(alert.textContent).toContain("奥地利");
     expect(alert.textContent).toContain("建议处理");
     expect(alert.textContent).toContain("核对逐月销量与车型配置唯一性后重新导出。");
-    expect(alert.textContent).toContain("给洗数人员");
+    expect(alert.textContent).toContain("For data preparation");
     expect(alert.textContent).toContain(
       "奥地利有 5,987 行配置重复，请恢复用于区分 T5 与 T5 EVO 的字段。",
     );
@@ -204,7 +204,7 @@ describe("ConfirmDialog", () => {
       name: "返回修改",
     }) as HTMLButtonElement;
 
-    expect(alert.textContent).toContain("已锁定再次提交");
+    expect(alert.textContent).toContain("Resubmission is locked");
     expect(confirmButton.disabled).toBe(true);
     expect(cancelButton.disabled).toBe(false);
   });

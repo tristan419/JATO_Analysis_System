@@ -17,15 +17,15 @@ describe("Explicit material relationship maintenance", () => {
     const onSaved = vi.fn();
     render(<MaterialReplacementEditor brand="JAECOO" bomTemplate="OLD" onSaved={onSaved} />);
     fireEvent.click(screen.getByRole("button", { name: /Link versions/ }));
-    await screen.findByLabelText("Successor / 新base");
+    await screen.findByLabelText("Successor");
     await waitFor(() => expect(screen.getByRole("button", { name: /Preview relation/ }).hasAttribute("disabled")).toBe(false));
-    fireEvent.change(screen.getByLabelText("Successor / 新base"), { target: { value: "NEW" } });
-    fireEvent.change(screen.getByLabelText("Change note / 更替说明"), { target: { value: "New battery" } });
+    fireEvent.change(screen.getByLabelText("Successor"), { target: { value: "NEW" } });
+    fireEvent.change(screen.getByLabelText("Change note"), { target: { value: "New battery" } });
     fireEvent.click(screen.getByRole("button", { name: /Preview relation/ }));
     expect(save).not.toHaveBeenCalled();
-    expect(screen.getByRole("dialog").textContent).toContain("未关联 → NEW");
+    expect(screen.getByRole("dialog").textContent).toContain("No successor → NEW");
     fireEvent.click(screen.getByRole("button", { name: /Save relation/ }));
-    await screen.findByText(/Saved \/ 已保存/);
+    await screen.findByText(/Saved\. Close to reload links/);
     expect(save).toHaveBeenCalledWith({ brand: "JAECOO", from: "OLD", to: "NEW", note: "New battery", rowVersion: 0 });
     expect(lifecycle).not.toHaveBeenCalled();
     fireEvent.click(screen.getAllByRole("button", { name: /Close & reload/ })[0]);
@@ -38,16 +38,16 @@ describe("Explicit material relationship maintenance", () => {
     render(<MaterialReplacementEditor brand="JAECOO" bomTemplate="OLD" onSaved={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: /Link versions/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: /Preview relation/ }).hasAttribute("disabled")).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel / 取消" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Link versions/ }));
     await waitFor(() => expect(screen.getByRole("button", { name: /Preview relation/ }).hasAttribute("disabled")).toBe(false));
-    fireEvent.change(screen.getByLabelText("Successor / 新base"), { target: { value: "NEW" } });
+    fireEvent.change(screen.getByLabelText("Successor"), { target: { value: "NEW" } });
     fireEvent.click(screen.getByRole("button", { name: /Preview relation/ }));
     fireEvent.click(screen.getByRole("button", { name: /Save relation/ }));
     await screen.findByText("Cycle rejected");
     fireEvent.click(screen.getByRole("button", { name: /Back/ }));
-    expect((screen.getByLabelText("Successor / 新base") as HTMLSelectElement).value).toBe("NEW");
+    expect((screen.getByLabelText("Successor") as HTMLSelectElement).value).toBe("NEW");
   });
 
   it("marks only the current account notice and re-reads, without hiding the reminder", async () => {

@@ -30,7 +30,7 @@ export function DeckFloatingDrawer({
   title,
   eyebrow,
   ariaLabel,
-  closeLabel = "关闭",
+  closeLabel = "Close",
   className,
   triggerClassName,
   panelClassName,

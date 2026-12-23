@@ -12,7 +12,6 @@ import * as assetApi from "../../api/materialAssets";
 import type { AssetCatalog, AssetDownloadPreview, AssetMaterial } from "../../types/materialAssets";
 const auth = vi.hoisted(() => ({ role: "editor", brands: ["JAECOO"] }));
 vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user: { username: "user", role: auth.role, primaryCountry: "CH", secondaryCountries: [], brands: auth.brands }, token: "test", profileLoaded: true }) }));
-const t = (en: string): string => en;
 const base = (key: string, model = "J7", historical = false): AssetMaterial => ({ key, brand: "JAECOO", modelName: model, bomTemplate: `T7150D**${key}`, version: "Large battery FWD", powertrain: "PHEV", effectiveFrom: "2026-01-01", effectiveTo: null, historical, colours: [{ key: "code:CL", code: "CL", name: "Black", hex: "#000000" }], interiors: [{ key: "name:BLACK", code: null, name: "Black", hex: null }], notes: [], issues: [] });
 function catalog(): AssetCatalog {
   return { today: "2026-10-31", usedBytes: 8e6, activeCapacity: { usedBytes: 8e6, maxBytes: 1e10 }, trashCapacity: { usedBytes: 5e8, maxBytes: 2e9 }, materials: [base("A"), base("B"), base("C", "J8"), base("H", "J7", true)], bindings: [{ id: "link", materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", versionId: null, rowVersion: 1 }], groups: [{ id: "album", brand: "JAECOO", modelName: "J7", kind: "exterior", colourKey: "code:CL", name: "Shared black", rowVersion: 1, references: ["A"], files: [{ id: "photo", filename: "black.png", contentType: "image/png", sha256: "hash" }] }], versions: [] };
@@ -42,7 +41,7 @@ describe("Material Assets", () => {
     Object.assign(data.groups[0], { kind: "interior", colourKey: "name:BLACK", files: [], automaticSwatch: true, interiorHex: "#14325A" });
     const save = vi.spyOn(materialAssets, "saveInteriorSwatch").mockResolvedValue({ saved: true });
     const reload = vi.fn().mockResolvedValue(undefined);
-    render(<MaterialAssetInspector catalog={data} material={data.materials[0]} editor t={t} scope="test" onReload={reload} />);
+    render(<MaterialAssetInspector catalog={data} material={data.materials[0]} editor scope="test" onReload={reload} />);
     fireEvent.click(screen.getByText(/Interior swatch/));
     const first = screen.getByLabelText<HTMLInputElement>("Interior HEX 1");
     expect(first.value).toBe("#14325A");
@@ -86,7 +85,7 @@ describe("Material Assets", () => {
   });
   it("selects all materials in the current download month and can clear the explicit selection", async () => {
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     await screen.findByRole("button", { name: "Download all 2" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all materials" }));
     for (const base of ["A", "B"]) expect(screen.getByLabelText<HTMLInputElement>(`Select material T7150D**${base}`).checked).toBe(true);
@@ -98,7 +97,7 @@ describe("Material Assets", () => {
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
     const download = vi.spyOn(materialAssets, "downloadMonth").mockResolvedValue(new Blob(["zip"]));
     const save = vi.spyOn(assetApi, "saveAssetBlob").mockImplementation(() => undefined);
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Download all 2" }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(download).toHaveBeenLastCalledWith("2026-10", "a".repeat(64), [], expect.any(AbortSignal));
@@ -112,7 +111,7 @@ describe("Material Assets", () => {
   });
   it("selects an entire model independently of Compare selection", async () => {
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Select model JAECOO · J7" }));
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Select material T7150D**A" }).checked).toBe(true);
     expect(screen.getByRole("button", { name: "Download selected 2" })).toBeTruthy();
@@ -121,7 +120,7 @@ describe("Material Assets", () => {
     const data = downloadPreview();
     data.materials[0].groups[1].files = [{ id: "config", filename: "config.xlsx", path: "A/Configuration/config.xlsx", bytes: 1000, contentType: "xlsx", sha256: "config" }];
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(data);
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     await screen.findByRole("button", { name: "Download all 3" });
     fireEvent.click(screen.getByText("FWD"));
     fireEvent.click(screen.getByLabelText("Select Configuration Configuration T7150D**A"));
@@ -132,7 +131,7 @@ describe("Material Assets", () => {
   it("immediately clears month selection and ignores a late old-month response", async () => {
     let old: ((data: AssetDownloadPreview) => void) | undefined;
     vi.spyOn(materialAssets, "downloadPreview").mockImplementation(month => month === "2026-10" ? new Promise(resolve => { old = resolve; }) : Promise.resolve(downloadPreview(month)));
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2026-11" } });
     await screen.findByRole("button", { name: "Download all 2" });
     fireEvent.click(screen.getByLabelText("Select material T7150D**A"));
@@ -144,13 +143,13 @@ describe("Material Assets", () => {
   });
   it("keeps empty months empty, rather than falling back to the whole catalog", async () => {
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue({ ...downloadPreview(), materials: [], totalFiles: 0, totalBytes: 0 });
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     await screen.findByText("No effective materials this month");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Download all 0" }).disabled).toBe(true);
   });
   it("counts repeated package bytes and requires grouping rather than truncating", async () => {
     vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue({ ...downloadPreview(), maxBytes: 1500 });
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     await screen.findByRole("alert");
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Download all 2" }).disabled).toBe(true);
     fireEvent.click(screen.getByLabelText("Select material T7150D**B"));
@@ -159,7 +158,7 @@ describe("Material Assets", () => {
   it("preserves failures as errors and offers a direct reload of stale preview", async () => {
     const preview = vi.spyOn(materialAssets, "downloadPreview").mockResolvedValue(downloadPreview());
     vi.spyOn(materialAssets, "downloadMonth").mockRejectedValue(new Error("409 Assets changed; reload preview"));
-    render(<MaterialAssetDownload initialMonth="2026-10" t={t} onClose={vi.fn()} />);
+    render(<MaterialAssetDownload initialMonth="2026-10" onClose={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Download all 2" }));
     fireEvent.click(await screen.findByRole("button", { name: "Reload preview" }));
     await waitFor(() => expect(preview).toHaveBeenCalledTimes(2));
@@ -184,7 +183,7 @@ describe("Material Assets", () => {
   });
   it("reuses same-model colour references in one explicit atomic request", async () => {
     const bind = vi.spyOn(materialAssets, "bind").mockResolvedValue({ saved: true });
-    const data = catalog(); render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor t={t} scope="s" onReload={async () => undefined} />);
+    const data = catalog(); render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor scope="s" onReload={async () => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "Reuse…" }));
     const dialog = screen.getByRole("dialog"); expect(dialog.textContent).not.toContain("T7150D**C");
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all compatible materials" }));
@@ -197,7 +196,7 @@ describe("Material Assets", () => {
   it("requires explicit config column, sends the original file and selected base version", async () => {
     vi.spyOn(materialAssets, "previewUpload").mockResolvedValue({ columns: [{ column: 26, sheet: "在售可控资源表", name: "Large battery", materials: [], hidden: false, issues: [], matchesTarget: true, featureCount: 1, filledCount: 1, sample: [] }], warnings: [], materialHeaders: false, suggestedColumn: null, suggestedSheet: null });
     const upload = vi.spyOn(materialAssets, "saveUpload").mockResolvedValue({ saved: true, groupId: null, rowVersion: null }); const data = catalog();
-    render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor t={t} scope="s" onReload={async () => undefined} />);
+    render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor scope="s" onReload={async () => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     const fileInput = screen.getByRole("dialog").querySelector<HTMLInputElement>('input[type="file"]'); const file = new File(["xlsx"], "source.xlsx");
     if (fileInput) fireEvent.change(fileInput, { target: { files: [file] } });
@@ -213,7 +212,7 @@ describe("Material Assets", () => {
       { column: 4, sheet: "Configuration", name: "T7150D**B", materials: ["T7150D**B"], hidden: false, issues: [], matchesTarget: false, featureCount: 1, filledCount: 1, sample: [sample] },
     ], warnings: [], materialHeaders: true, suggestedColumn: 3, suggestedSheet: "Configuration" });
     const save = vi.spyOn(materialAssets, "saveUpload").mockResolvedValue({ saved: true, groupId: null, rowVersion: null });
-    render(<MaterialAssetUpload target={{ materialKey: "A", kind: "config", colourKey: "", groupId: null, rowVersion: 0 }} label="T7150D**A" t={t} onDone={vi.fn()} />);
+    render(<MaterialAssetUpload target={{ materialKey: "A", kind: "config", colourKey: "", groupId: null, rowVersion: 0 }} label="T7150D**A" onDone={vi.fn()} />);
     expect(screen.getByRole("link", { name: "Download format" }).getAttribute("href")).toBe("/material-configuration-template.xlsx");
     const input = screen.getByRole("dialog").querySelector('input[type="file"]');
     if (input) fireEvent.change(input, { target: { files: [new File(["xlsx"], "source.xlsx")] } });
@@ -230,7 +229,7 @@ describe("Material Assets", () => {
       { column: 3, sheet: "J8 会签中", name: "Exclusive", materials: ["T7150D**A"], hidden: true, issues: [], matchesTarget: true, featureCount: 2, filledCount: 2, sample: [] },
     ], warnings: ["J8 会签中: Hidden sheet"], suggestedColumn: null, suggestedSheet: null, materialHeaders: true });
     const save = vi.spyOn(materialAssets, "saveUpload").mockResolvedValue({ saved: true, groupId: null, rowVersion: null });
-    render(<MaterialAssetUpload target={{ materialKey: "A", kind: "config", colourKey: "", groupId: null, rowVersion: 0 }} label="T7150D**A" t={t} onDone={vi.fn()} />);
+    render(<MaterialAssetUpload target={{ materialKey: "A", kind: "config", colourKey: "", groupId: null, rowVersion: 0 }} label="T7150D**A" onDone={vi.fn()} />);
     const input = screen.getByRole("dialog").querySelector('input[type="file"]');
     if (input) fireEvent.change(input, { target: { files: [new File(["xlsx"], "signing.xlsx")] } });
     const select = await screen.findByLabelText<HTMLSelectElement>("Configuration column");
@@ -244,7 +243,7 @@ describe("Material Assets", () => {
   });
   it("failed upload retains input for retry and never claims saved", async () => {
     vi.spyOn(materialAssets, "previewUpload").mockRejectedValue(new Error("422 matrix unavailable")); const data = catalog();
-    render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor t={t} scope="s" onReload={async () => undefined} />);
+    render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor scope="s" onReload={async () => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "Upload" })); const input = screen.getByRole("dialog").querySelector<HTMLInputElement>('input[type="file"]');
     if (input) fireEvent.change(input, { target: { files: [new File(["bad"], "bad.xlsx")] } });
     await screen.findByText("422 matrix unavailable"); expect(screen.getByRole("button", { name: "Resume" })).toBeTruthy();
@@ -258,7 +257,7 @@ describe("Material Assets", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete permanently" })); expect(screen.getByText(/cannot be undone/)).toBeTruthy();
   });
   it("shows corner removal as a recoverable shared-photo action", () => {
-    const data = catalog(); render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor t={t} scope="s" onReload={async () => undefined} />);
+    const data = catalog(); render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor scope="s" onReload={async () => undefined} />);
     const button = screen.getByRole("button", { name: "Move to recycle bin black.png" }); expect(button.textContent).toBe("×");
     fireEvent.click(button); expect(screen.getByText(/1 material links are affected/)).toBeTruthy(); expect(screen.getByText(/Move this shared photo to the recycle bin/)).toBeTruthy();
   });
@@ -266,7 +265,7 @@ describe("Material Assets", () => {
     const data = catalog();
     data.versions = [{ id: "shared-config", brand: "JAECOO", modelName: "J7", bomTemplate: data.materials[0].bomTemplate, number: 1, parentId: null, createdBy: "e", createdAt: "2026-11-01", source: "source.xlsx", references: ["A"], files: [{ id: "source", filename: "source.xlsx", contentType: "xlsx", sha256: "hash" }] }];
     const bind = vi.spyOn(materialAssets, "bind").mockResolvedValue({ saved: true });
-    render(<MaterialAssetInspector material={data.materials[1]} catalog={data} editor t={t} scope="s" onReload={async () => undefined} />);
+    render(<MaterialAssetInspector material={data.materials[1]} catalog={data} editor scope="s" onReload={async () => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "Reuse configuration" })); fireEvent.change(screen.getByLabelText("Source version"), { target: { value: "shared-config" } });
     fireEvent.click(screen.getByRole("button", { name: "Use configuration" }));
     await waitFor(() => expect(bind).toHaveBeenCalledWith([{ materialKey: "B", kind: "config", colourKey: "", groupId: null, versionId: "shared-config", rowVersion: 0 }]));
@@ -275,14 +274,14 @@ describe("Material Assets", () => {
   it("does not claim cancellation when the server confirms that an ambiguous save already completed", async () => {
     vi.mocked(materialAssets.uploadPart).mockRejectedValue(new Error("connection interrupted"));
     vi.spyOn(materialAssets, "cancelUpload").mockResolvedValue({ cancelled: false, saved: true }); const done = vi.fn();
-    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} t={t} onDone={done} />);
+    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} onDone={done} />);
     await screen.findByRole("button", { name: "Resume" }); fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
     await waitFor(() => expect(done).toHaveBeenCalledWith(1, false));
   });
   it("cancels an active chunk request and never saves the upload", async () => {
     vi.mocked(materialAssets.uploadPart).mockImplementation((_id, _part, _body, _hash, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))));
     const cancel = vi.spyOn(materialAssets, "cancelUpload").mockResolvedValue({ cancelled: true }); const done = vi.fn(); const save = vi.spyOn(materialAssets, "saveUpload");
-    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} t={t} onDone={done} />);
+    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} onDone={done} />);
     await waitFor(() => expect(materialAssets.uploadPart).toHaveBeenCalledOnce()); fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
     await waitFor(() => expect(done).toHaveBeenCalledWith(0, true)); expect(cancel).toHaveBeenCalledWith("upload-test"); expect(save).not.toHaveBeenCalled();
   });
@@ -290,7 +289,7 @@ describe("Material Assets", () => {
     vi.mocked(materialAssets.uploadPart).mockRejectedValue(new Error("offline"));
     let finish: ((value: { cancelled: boolean }) => void) | undefined;
     vi.spyOn(materialAssets, "cancelUpload").mockImplementation(() => new Promise(resolve => { finish = resolve; })); const done = vi.fn();
-    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} t={t} onDone={done} />);
+    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} onDone={done} />);
     await screen.findByRole("button", { name: "Resume" }); fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
     await waitFor(() => expect(materialAssets.cancelUpload).toHaveBeenCalledOnce());
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
@@ -299,7 +298,7 @@ describe("Material Assets", () => {
   it("pauses and resumes through the existing received-chunk manifest", async () => {
     vi.mocked(materialAssets.uploadPart).mockImplementationOnce((_id, _part, _body, _hash, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))));
     vi.spyOn(materialAssets, "saveUpload").mockResolvedValue({ saved: true, groupId: "album", rowVersion: 2 }); const done = vi.fn();
-    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} t={t} onDone={done} />);
+    render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} onDone={done} />);
     await waitFor(() => expect(materialAssets.uploadPart).toHaveBeenCalledOnce()); fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     await screen.findByRole("button", { name: "Resume" }); fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     await waitFor(() => expect(done).toHaveBeenCalledWith(1, false)); expect(materialAssets.startUpload).toHaveBeenCalledTimes(2);

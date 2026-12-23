@@ -183,7 +183,7 @@ export function DeckPeriodTimeline({
             disabled={disabled || options.length === 0}
             aria-expanded={expanded}
           >
-            {expanded ? "收起时间轴" : "展开时间轴"}
+            {expanded ? "Collapse timeline" : "Expand timeline"}
           </button>
           <div className="deck-period-timeline-summary">
             <strong>
@@ -191,16 +191,16 @@ export function DeckPeriodTimeline({
                 ? rangeState.startOption.value === rangeState.endOption.value
                   ? rangeState.endOption.label
                   : `${rangeState.startOption.label} - ${rangeState.endOption.label}`
-                : "等待加载"}
+                : "Loading"}
             </strong>
             <small>
               {rangeState
                 ? rangeState.isCustomRange
-                  ? "已切换自定义区间累计"
+                  ? "Custom period total"
                   : rangeState.isDefaultLatest
-                    ? "当前默认最新月当月"
-                    : "已切换历史月份"
-                : "等待可选月份"}
+                    ? "Latest month"
+                    : "Historical month"
+                : "Waiting for available months"}
             </small>
           </div>
         </div>
@@ -223,7 +223,7 @@ export function DeckPeriodTimeline({
                 max={options.length - 1}
                 value={rangeState.startIndex}
                 className={`deck-period-timeline-input deck-period-timeline-input--start${activeThumb === "start" ? " is-active" : ""}${rangeState.startIndex === rangeState.endIndex ? " is-overlap" : ""}`}
-                aria-label="开始月份"
+                aria-label="Start month"
                 onPointerDown={() => setActiveThumb("start")}
                 onPointerUp={commitDraftRange}
                 onPointerCancel={commitDraftRange}
@@ -241,7 +241,7 @@ export function DeckPeriodTimeline({
                 max={options.length - 1}
                 value={rangeState.endIndex}
                 className={`deck-period-timeline-input deck-period-timeline-input--end${activeThumb === "end" ? " is-active" : ""}`}
-                aria-label="结束月份"
+                aria-label="End month"
                 onPointerDown={() => setActiveThumb("end")}
                 onPointerUp={commitDraftRange}
                 onPointerCancel={commitDraftRange}
@@ -256,10 +256,10 @@ export function DeckPeriodTimeline({
             </div>
             <div className="deck-period-timeline-range-meta">
               <span className="deck-period-timeline-handle-label">
-                开始 <strong>{rangeState.startOption.label}</strong>
+                Start <strong>{rangeState.startOption.label}</strong>
               </span>
               <span className="deck-period-timeline-handle-label">
-                结束 <strong>{rangeState.endOption.label}</strong>
+                End <strong>{rangeState.endOption.label}</strong>
               </span>
             </div>
             <div className="deck-period-timeline-labels">
@@ -268,11 +268,11 @@ export function DeckPeriodTimeline({
               <span>{rangeState.latestOption.label}</span>
             </div>
             <div className="time-axis-range-display">
-              当前：<strong>{rangeState.startOption.label}</strong>
+              Current: <strong>{rangeState.startOption.label}</strong>
               {" · "}
-              结束：<strong>{rangeState.endOption.label}</strong>
+              End: <strong>{rangeState.endOption.label}</strong>
               {" · "}
-              全范围 {firstOption.label} — {rangeState.latestOption.label}
+              Full range {firstOption.label} — {rangeState.latestOption.label}
             </div>
             {!rangeState.isDefaultLatest ? (
               <button
@@ -285,7 +285,7 @@ export function DeckPeriodTimeline({
                 }}
                 disabled={disabled}
               >
-                回到默认最新月
+                Back to latest month
               </button>
             ) : null}
           </div>

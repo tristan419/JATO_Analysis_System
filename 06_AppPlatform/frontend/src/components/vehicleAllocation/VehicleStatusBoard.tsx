@@ -9,7 +9,6 @@ interface VehicleStatusBoardProps {
 interface VehicleStatusCount {
   key: string;
   labelEn: string;
-  labelZh: string;
   color: string;
   count: number;
 }
@@ -22,7 +21,6 @@ function countByStatus(
   return steps.map((step) => ({
     key: step.key,
     labelEn: step.labelEn,
-    labelZh: step.labelZh,
     color: step.color,
     count: vehicles.filter((vehicle) => vehicle[field] === step.key).length,
   }));
@@ -51,12 +49,12 @@ export function VehicleStatusBoard({
 
   return (
     <section className="va-tool-card">
-      <p title={flowScopeLabel(statusFlow)}>{scopeLabel} · {vehicles.length} vehicles / 台 · {noVin} awaiting VIN / 待录 VIN</p>
+      <p title={flowScopeLabel(statusFlow)}>{scopeLabel} · {vehicles.length} vehicles · {noVin} awaiting VIN</p>
       <div className="va-status-counts">
-        {[{ label: "Logistics / 物流", name: "Logistics", items: logistics }, { label: "Allocation / 分配", name: "Allocation", items: allocation }].map((group) => (
+        {[{ label: "Logistics", name: "Logistics", items: logistics }, { label: "Allocation", name: "Allocation", items: allocation }].map((group) => (
           <section key={group.name} aria-label={group.label}><h4>{group.label}</h4>
             {group.items.map((item) => <div className={item.count === 0 ? "is-empty" : undefined} key={item.key} aria-label={`${group.name} ${item.labelEn} ${item.count} vehicles`}>
-              <span>{item.labelEn} · {item.labelZh}</span><strong>{item.count}</strong>
+              <span>{item.labelEn}</span><strong>{item.count}</strong>
               <div className="va-count-track"><span style={{ width: `${vehicles.length ? item.count / vehicles.length * 100 : 0}%`, background: item.color }} /></div>
             </div>)}
           </section>

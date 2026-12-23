@@ -179,20 +179,20 @@ describe("JATO remaining action confirmation dialogs", () => {
     );
     await renderJob(runningJob);
 
-    fireEvent.click(await screen.findByRole("button", { name: "终止任务" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop job" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认终止月更任务",
+      name: "Stop the monthly update?",
     });
     expect(api.cancelJatoMonthlyUpdateJob).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("后台任务将被中断");
-    expect(dialog.textContent).toContain("active 数据不会因终止动作改变");
+    expect(dialog.textContent).toContain("The background job will stop");
+    expect(dialog.textContent).toContain("Active data will not change");
 
-    const alert = await submitTwiceAndReadAlert(dialog, "确认终止任务");
+    const alert = await submitTwiceAndReadAlert(dialog, "Stop job");
     expect(api.cancelJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
     expect(api.cancelJatoMonthlyUpdateJob).toHaveBeenCalledWith(runningJob.jobId);
     expect(alert.textContent).toContain("任务状态已变化");
-    expect(alert.textContent).toContain("HTTP 状态409");
-    expect(screen.getByRole("dialog", { name: "确认终止月更任务" })).toBeTruthy();
+    expect(alert.textContent).toContain("HTTP status409");
+    expect(screen.getByRole("dialog", { name: "Stop the monthly update?" })).toBeTruthy();
     expectNoNativePrompt();
   });
 
@@ -205,11 +205,11 @@ describe("JATO remaining action confirmation dialogs", () => {
         startedAt: null, finishedAt: null, error: null, failureDigest: null,
       },
     }));
-    const button = screen.queryByRole("button", { name: "终止任务" });
+    const button = screen.queryByRole("button", { name: "Stop job" });
     expect(Boolean(button)).toBe(canCancel);
     if (button) {
       fireEvent.click(button);
-      expect(screen.getByRole("dialog").textContent).toContain("终止当前子操作");
+      expect(screen.getByRole("dialog").textContent).toContain("Stop the current operation");
       expect(api.cancelJatoMonthlyUpdateJob).not.toHaveBeenCalled();
     }
   });
@@ -226,20 +226,20 @@ describe("JATO remaining action confirmation dialogs", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Publish Candidate" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认发布 Candidate",
+      name: "Publish Candidate?",
     });
     expect(api.publishJatoMonthlyUpdateJob).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("确认后会改变 active 数据");
-    expect(dialog.textContent).toContain("发布前会自动备份 active");
+    expect(dialog.textContent).toContain("This will change Active data");
+    expect(dialog.textContent).toContain("are backed up before publication");
 
-    const alert = await submitTwiceAndReadAlert(dialog, "确认发布");
+    const alert = await submitTwiceAndReadAlert(dialog, "Confirm publication");
     expect(api.publishJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
     expect(api.publishJatoMonthlyUpdateJob).toHaveBeenCalledWith(publishJob.jobId, {
       expectedCandidateFingerprint: candidateFingerprint, acceptedWarningRules: [],
     });
     expect(alert.textContent).toContain("Candidate 指纹已过期");
     expect(alert.textContent).toContain("重新 Review");
-    expect(screen.getByRole("dialog", { name: "确认发布 Candidate" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Publish Candidate?" })).toBeTruthy();
     expectNoNativePrompt();
   });
 
@@ -258,11 +258,11 @@ describe("JATO remaining action confirmation dialogs", () => {
     await openApprovedReview();
     expect(screen.queryByRole("button", { name: "Approve Review" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Publish Candidate" }));
-    const dialog = await screen.findByRole("dialog", { name: "确认发布 Candidate" });
+    const dialog = await screen.findByRole("dialog", { name: "Publish Candidate?" });
     expect(dialog.textContent).toContain("Maximum power hp/PS");
     expect(dialog.textContent).toContain("疑似销量翻倍");
     expect(api.publishJatoMonthlyUpdateJob).not.toHaveBeenCalled();
-    await submitTwiceAndReadAlert(dialog, "接受警告并发布 / Accept & publish");
+    await submitTwiceAndReadAlert(dialog, "Accept warnings and publish");
     expect(api.publishJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
     expect(api.publishJatoMonthlyUpdateJob).toHaveBeenCalledWith(job.jobId, {
       expectedCandidateFingerprint: candidateFingerprint, acceptedWarningRules: ["SC014", "SC006"],
@@ -287,18 +287,18 @@ describe("JATO remaining action confirmation dialogs", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Rollback Publish" }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认回滚 active",
+      name: "Roll back Active?",
     });
     expect(api.rollbackJatoMonthlyUpdateJob).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("确认后会改变 active 数据");
-    expect(dialog.textContent).toContain("不会使用未验证的临时产物");
+    expect(dialog.textContent).toContain("This will change Active data");
+    expect(dialog.textContent).toContain("Unverified temporary files are never used");
 
-    const alert = await submitTwiceAndReadAlert(dialog, "确认回滚");
+    const alert = await submitTwiceAndReadAlert(dialog, "Confirm rollback");
     expect(api.rollbackJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
     expect(api.rollbackJatoMonthlyUpdateJob).toHaveBeenCalledWith(publishedJob.jobId);
     expect(alert.textContent).toContain("回滚目标已失效");
     expect(alert.textContent).toContain("核对备份指纹");
-    expect(screen.getByRole("dialog", { name: "确认回滚 active" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Roll back Active?" })).toBeTruthy();
     expectNoNativePrompt();
   });
 
@@ -319,31 +319,31 @@ describe("JATO remaining action confirmation dialogs", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Publish Candidate" }));
     const publishDialog = await screen.findByRole("dialog", {
-      name: "确认发布 Candidate",
+      name: "Publish Candidate?",
     });
-    fireEvent.click(within(publishDialog).getByRole("button", { name: "确认发布" }));
+    fireEvent.click(within(publishDialog).getByRole("button", { name: "Confirm publication" }));
     await within(publishDialog).findByRole("alert");
-    fireEvent.click(within(publishDialog).getByRole("button", { name: "返回检查" }));
+    fireEvent.click(within(publishDialog).getByRole("button", { name: "Back to review" }));
 
     fireEvent.click(await screen.findByRole("button", {
-      name: "创建 Smart-Merged Candidate",
+      name: "Create Smart Merge Candidate",
     }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成 Smart-Merged Candidate",
+      name: "Create a Smart Merge Candidate?",
     });
     expect(api.smartMergeJatoMonthlyUpdateCandidate).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("德国");
+    expect(dialog.textContent).toContain("Germany");
     expect(dialog.textContent).toContain("Candidate 2026-04");
-    expect(dialog.textContent).toContain("保留 active 2026-05");
-    expect(dialog.textContent).toContain("active 不会在此步骤改变");
+    expect(dialog.textContent).toContain("keep Active 2026-05");
+    expect(dialog.textContent).toContain("Active will not change in this step");
 
-    const alert = await submitTwiceAndReadAlert(dialog, "确认 Smart Merge");
+    const alert = await submitTwiceAndReadAlert(dialog, "Confirm Smart Merge");
     expect(api.smartMergeJatoMonthlyUpdateCandidate).toHaveBeenCalledTimes(1);
     expect(api.smartMergeJatoMonthlyUpdateCandidate).toHaveBeenCalledWith(smartMergeJob.jobId);
     expect(alert.textContent).toContain("Smart Merge 输入已变化");
     expect(alert.textContent).toContain("重新打开 Review");
     expect(screen.getByRole("dialog", {
-      name: "确认生成 Smart-Merged Candidate",
+      name: "Create a Smart Merge Candidate?",
     })).toBeTruthy();
     expectNoNativePrompt();
   });

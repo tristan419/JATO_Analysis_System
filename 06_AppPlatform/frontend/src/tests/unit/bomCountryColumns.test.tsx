@@ -7,8 +7,8 @@ import { BomCountryColumns } from "../../components/orderGenius/BomCountryColumn
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function deleteDialog() {
-  fireEvent.change(screen.getByLabelText("Country column to delete / 待删除国家列"), { target: { value: "DM" } });
-  fireEvent.click(screen.getByRole("button", { name: "Delete column / 删除国家列" }));
+  fireEvent.change(screen.getByLabelText("Country column to delete"), { target: { value: "DM" } });
+  fireEvent.click(screen.getByRole("button", { name: "Delete column" }));
   return within(screen.getByRole("dialog"));
 }
 
@@ -18,21 +18,21 @@ describe("BOM country columns", () => {
     vi.spyOn(api, "getCountryFobTrash").mockResolvedValue({ items: [{ countryCode: "DM", rows: 8 }] });
     const changed = vi.fn().mockResolvedValue(true);
     render(<BomCountryColumns countries={["CH", "DM"]} onChanged={changed} />);
-    fireEvent.click(deleteDialog().getByRole("button", { name: "Cancel / 取消" }));
+    fireEvent.click(deleteDialog().getByRole("button", { name: "Cancel" }));
     expect(remove).not.toHaveBeenCalled();
-    fireEvent.click(deleteDialog().getByRole("button", { name: "Delete / 删除" }));
+    fireEvent.click(deleteDialog().getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(changed).toHaveBeenCalledOnce());
     expect(remove).toHaveBeenCalledExactlyOnceWith("DM");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("deleted 8 records");
-    expect(screen.getByRole("button", { name: "Restore DM / 恢复", hidden: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Restore DM", hidden: true })).toBeTruthy();
   });
 
   it("retains a failed confirmation for retry without claiming success", async () => {
     vi.spyOn(api, "deleteCountryFobs").mockRejectedValue(new Error("403 forbidden"));
     const changed = vi.fn();
     render(<BomCountryColumns countries={["DM"]} onChanged={changed} />);
-    fireEvent.click(deleteDialog().getByRole("button", { name: "Delete / 删除" }));
+    fireEvent.click(deleteDialog().getByRole("button", { name: "Delete" }));
     await screen.findByText("403 forbidden");
     expect(screen.getByRole("dialog")).toBeTruthy();
     expect(changed).not.toHaveBeenCalled();
@@ -42,7 +42,7 @@ describe("BOM country columns", () => {
     vi.spyOn(api, "deleteCountryFobs").mockResolvedValue({ countryCode: "DM", cleared: 8 });
     vi.spyOn(api, "getCountryFobTrash").mockResolvedValue({ items: [] });
     render(<BomCountryColumns countries={["DM"]} onChanged={async () => false} />);
-    fireEvent.click(deleteDialog().getByRole("button", { name: "Delete / 删除" }));
+    fireEvent.click(deleteDialog().getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("Refresh failed"));
     expect(screen.getByRole("status").textContent).toContain("deleted 8");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -53,10 +53,10 @@ describe("BOM country columns", () => {
     const restore = vi.spyOn(api, "restoreCountryFobs").mockResolvedValue({ countryCode: "DM", rows: 8, restored: 6, skippedActiveConflict: 2 });
     const purge = vi.spyOn(api, "purgeCountryFobTrash");
     render(<BomCountryColumns countries={[]} onChanged={async () => true} />);
-    const summary = screen.getByText("Deleted columns / 已删除国家列");
+    const summary = screen.getByText("Deleted columns");
     fireEvent.click(summary);
-    fireEvent.click(await screen.findByRole("button", { name: "Restore DM / 恢复" }));
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore / 恢复" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore DM" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("skipped 2 conflicts"));
     expect(restore).toHaveBeenCalledExactlyOnceWith("DM");
     expect(purge).not.toHaveBeenCalled();

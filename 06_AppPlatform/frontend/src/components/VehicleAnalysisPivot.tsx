@@ -5,12 +5,12 @@ import { orderGeniusPowertrainColor } from "../utils/orderGeniusBomAdmin";
 import "./VehicleAnalysisPivot.css";
 
 export const PIVOT_DIMENSIONS = {
-  countryCode: "Country / 国家", piCode: "PI", orderMonth: "Order month / 订单月", brand: "Brand / 品牌",
-  modelName: "Model / 车型", version: "Trim / 配置", powertrain: "Powertrain / 动力", materialCode: "Material / 物料",
-  exteriorColorName: "Colour / 颜色", shipName: "Ship / 船名", allocationStatus: "Allocation / 分配", logisticsStatus: "Logistics / 物流",
+  countryCode: "Country", piCode: "PI", orderMonth: "Order month", brand: "Brand",
+  modelName: "Model", version: "Trim", powertrain: "Powertrain", materialCode: "Material",
+  exteriorColorName: "Colour", shipName: "Ship", allocationStatus: "Allocation", logisticsStatus: "Logistics",
 };
-export const PIVOT_MEASURES = { units: "Units / 台数", vin: "VIN assigned / 已录", missingVin: "VIN missing / 待录",
-  allocated: "Allocated / 已分配", ready: "Ready for pickup / 可提车", fob: "FOB total (EUR) / 成交价合计" };
+export const PIVOT_MEASURES = { units: "Units", vin: "VIN assigned", missingVin: "VIN missing",
+  allocated: "Allocated", ready: "Ready for pickup", fob: "FOB total (EUR)" };
 type Dimension = keyof typeof PIVOT_DIMENSIONS;
 type Measure = keyof typeof PIVOT_MEASURES;
 type Zone = "rows" | "columns" | "measures" | "filters";
@@ -64,7 +64,7 @@ export function VehicleAnalysisPivot({ vehicles, filtered, selected, busy, onDri
   const oversized = nodes.size > 1000 || colKeys.length * config.measures.length > 100;
   const missing = config.measures.includes("fob") ? source.filter((v) => v.fobEur === null).length : 0;
   const label = (key: Dimension, text: string): string => key === "allocationStatus" || key === "logisticsStatus"
-    ? statusLabels[text] ?? text.replaceAll("_", " ") : text === "—" && key === "shipName" ? "Not set / 未填写" : text;
+    ? statusLabels[text] ?? text.replaceAll("_", " ") : text === "—" && key === "shipName" ? "Not set" : text;
   const value = (items: PiVehicleUnit[], measure: Measure): string => items.reduce((sum, item) => sum + pivotValue(item, measure), 0)
     .toLocaleString(undefined, { maximumFractionDigits: measure === "fob" ? 2 : 0 });
   function fields(zone: Zone): string[] { return zone === "filters" ? Object.keys(config.filters) : config[zone]; }
@@ -91,16 +91,16 @@ export function VehicleAnalysisPivot({ vehicles, filtered, selected, busy, onDri
       return zone === "rows" || zone === "columns" ? { ...previous, [zone]: previous[zone].filter((key) => key !== field) } : previous;
     });
   }
-  const zones: Array<[Zone, string]> = [["rows", "Rows / 行"], ["columns", "Columns / 列"], ["measures", "Values / 值"], ["filters", "Filters / 筛选"]];
+  const zones: Array<[Zone, string]> = [["rows", "Rows"], ["columns", "Columns"], ["measures", "Values"], ["filters", "Filters"]];
   const orderedNodes = [...nodes].sort(([, a], [, b]) => {
     for (let i = 0; i < Math.min(a.labels.length, b.labels.length); i++) { const order = a.labels[i].localeCompare(b.labels[i]); if (order) return order; }
     return a.labels.length - b.labels.length;
   });
-  return <section className="va-analysis-pivot" aria-label="Vehicle pivot / 车辆透视">
-    <div className="va-button-row"><button type="button" className="btn-secondary" aria-expanded={settings} onClick={() => setSettings(!settings)}>Field settings / 字段设置</button>
-      <label>Scope / 范围<select aria-label="Pivot scope" value={scope} onChange={(e) => setScope(e.target.value)}><option value="filtered">Filtered / 当前筛选</option><option value="selected">Selected / 已勾选</option></select></label>
-      <button type="button" disabled={busy || !source.length || oversized} onClick={() => onExport(source, config)}>Export pivot / 导出透视</button></div>
-    {settings && <div className="va-pivot-fields"><p>Drag fields, or use Add and ↑ ↓. Filters here only affect this pivot. / 可拖动或点击编排；这里的筛选不改主表或勾选。</p>
+  return <section className="va-analysis-pivot" aria-label="Vehicle pivot">
+    <div className="va-button-row"><button type="button" className="btn-secondary" aria-expanded={settings} onClick={() => setSettings(!settings)}>Field settings</button>
+      <label>Scope<select aria-label="Pivot scope" value={scope} onChange={(e) => setScope(e.target.value)}><option value="filtered">Filtered</option><option value="selected">Selected</option></select></label>
+      <button type="button" disabled={busy || !source.length || oversized} onClick={() => onExport(source, config)}>Export pivot</button></div>
+    {settings && <div className="va-pivot-fields"><p>Drag fields, or use Add and ↑ ↓. Filters here only affect this pivot.</p>
       <div className="va-pivot-field-pool">{[...Object.entries(PIVOT_DIMENSIONS), ...Object.entries(PIVOT_MEASURES)].map(([key, text]) => <button type="button" disabled={busy} draggable={!busy} key={key}
         onDragStart={(event) => event.dataTransfer.setData("text/plain", key)} onClick={() => move(key, isMeasure(key) ? "measures" : "rows")}>{text}</button>)}</div>
       <div className="va-pivot-zones">{zones.map(([zone, title]) => <fieldset key={zone} disabled={busy} aria-label={title}
@@ -112,26 +112,26 @@ export function VehicleAnalysisPivot({ vehicles, filtered, selected, busy, onDri
           <button type="button" aria-label={`Move ${key} up`} disabled={index === 0} onClick={() => move(key, zone, index - 1)}>↑</button>
           <button type="button" aria-label={`Move ${key} down`} disabled={index === fields(zone).length - 1} onClick={() => move(key, zone, index + 1)}>↓</button>
           <button type="button" aria-label={`Remove ${key}`} disabled={zone === "measures" && config.measures.length === 1} onClick={() => remove(key, zone)}>×</button>
-          {zone === "filters" && isDimension(key) && <CommandMultiSelect selected={config.filters[key] ?? []} placeholder="All / 不限" options={[...new Set(basis.map((v) => dimensionValue(v, key)))].sort().map((text) => ({ value: text, label: label(key, text) }))}
+          {zone === "filters" && isDimension(key) && <CommandMultiSelect selected={config.filters[key] ?? []} placeholder="All" options={[...new Set(basis.map((v) => dimensionValue(v, key)))].sort().map((text) => ({ value: text, label: label(key, text) }))}
             onChange={(values) => setConfig((previous) => ({ ...previous, filters: { ...previous.filters, [key]: values } }))} />}
         </div>)}
-        <select aria-label={`Add to ${zone}`} value="" onChange={(event) => { if (event.target.value) move(event.target.value, zone); }}><option value="">Add field / 添加字段…</option>
+        <select aria-label={`Add to ${zone}`} value="" onChange={(event) => { if (event.target.value) move(event.target.value, zone); }}><option value="">Add field</option>
           {Object.entries(zone === "measures" ? PIVOT_MEASURES : PIVOT_DIMENSIONS).filter(([key]) => !fields(zone).includes(key)).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select>
       </fieldset>)}</div></div>}
-    <p role="status">{source.length} vehicles / 台 · {groups.size} row groups / 行分组 · Click a value to inspect source vehicles / 点击数字查看来源车辆{missing ? ` · ${missing} missing FOB / 缺成交价，未按零价补齐；合计仅含已知金额` : ""}</p>
-    {oversized ? <p role="alert">Too many row/column combinations. Narrow filters or dimensions / 行列组合过多，请收窄筛选或维度；未截断数据。</p> : <div className="va-pivot-scroll"><table className="data-table va-pivot-table"><thead>
+    <p role="status">{source.length} vehicles · {groups.size} row groups · Click a value to inspect source vehicles{missing ? ` · ${missing} missing FOB` : ""}</p>
+    {oversized ? <p role="alert">Too many row/column combinations. Narrow filters or dimensions</p> : <div className="va-pivot-scroll"><table className="data-table va-pivot-table"><thead>
       {config.columns.map((dimension, level) => { const headers: Array<{ text: string; span: number }> = []; let previous = "";
         for (const labels of columnLabels) { const prefix = JSON.stringify(labels.slice(0, level + 1)); if (prefix === previous) headers[headers.length - 1].span += config.measures.length; else headers.push({ text: label(dimension, labels[level]), span: config.measures.length }); previous = prefix; }
-        return <tr key={dimension}>{level === 0 && <th rowSpan={config.columns.length + 1}>{config.rows.map((key) => PIVOT_DIMENSIONS[key]).join(" → ") || "All vehicles / 全部车辆"}</th>}
-          {headers.map((header, index) => <th colSpan={header.span} key={index}>{header.text}</th>)}{level === 0 && <th rowSpan={config.columns.length} colSpan={config.measures.length}>Total / 合计</th>}</tr>; })}
-      <tr>{!config.columns.length && <th>{config.rows.map((key) => PIVOT_DIMENSIONS[key]).join(" → ") || "All vehicles / 全部车辆"}</th>}
+        return <tr key={dimension}>{level === 0 && <th rowSpan={config.columns.length + 1}>{config.rows.map((key) => PIVOT_DIMENSIONS[key]).join(" → ") || "All vehicles"}</th>}
+          {headers.map((header, index) => <th colSpan={header.span} key={index}>{header.text}</th>)}{level === 0 && <th rowSpan={config.columns.length} colSpan={config.measures.length}>Total</th>}</tr>; })}
+      <tr>{!config.columns.length && <th>{config.rows.map((key) => PIVOT_DIMENSIONS[key]).join(" → ") || "All vehicles"}</th>}
         {colKeys.flatMap((key) => config.measures.map((measure) => <th key={`${key}:${measure}`}>{PIVOT_MEASURES[measure]}</th>))}{config.measures.map((measure) => <th key={measure}>Total · {PIVOT_MEASURES[measure]}</th>)}</tr>
       </thead><tbody>{orderedNodes.filter(([, node]) => !node.labels.some((_, index) => index > 0 && closed.has(JSON.stringify(node.labels.slice(0, index))))).map(([key, node]) => {
         const colors = new Set(node.items.map((v) => orderGeniusPowertrainColor(v.powertrain))), branch = node.labels.length < config.rows.length;
         return <tr key={key} style={{ "--va-pivot-accent": colors.size === 1 ? [...colors][0] : "#94a3b8" } as CSSProperties}>
-          <th scope="row" style={{ paddingLeft: 12 + Math.max(0, node.labels.length - 1) * 18 }}>{branch && <button className="va-pivot-value" type="button" aria-label={`Toggle ${node.labels.join(" / ")}`} aria-expanded={!closed.has(key)} onClick={() => setClosed((previous) => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; })}>{closed.has(key) ? "+" : "−"}</button>}{node.labels.length ? label(config.rows[node.labels.length - 1], node.labels[node.labels.length - 1]) : "All vehicles / 全部车辆"}</th>
+          <th scope="row" style={{ paddingLeft: 12 + Math.max(0, node.labels.length - 1) * 18 }}>{branch && <button className="va-pivot-value" type="button" aria-label={`Toggle ${node.labels.join(" / ")}`} aria-expanded={!closed.has(key)} onClick={() => setClosed((previous) => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; })}>{closed.has(key) ? "+" : "−"}</button>}{node.labels.length ? label(config.rows[node.labels.length - 1], node.labels[node.labels.length - 1]) : "All vehicles"}</th>
           {colKeys.flatMap((column) => { const items = node.items.filter((v) => JSON.stringify(config.columns.map((dimension) => dimensionValue(v, dimension))) === column); return config.measures.map((measure) => <td key={`${column}:${measure}`}>{items.length ? <button className="va-pivot-value" type="button" onClick={() => onDrill(items.map((v) => v.carCode))}>{value(items, measure)}</button> : "—"}</td>); })}
           {config.measures.map((measure) => <td key={measure} className="va-pivot-total"><button className="va-pivot-value" type="button" onClick={() => onDrill(node.items.map((v) => v.carCode))}>{value(node.items, measure)}</button></td>)}</tr>;
-      })}<tr className="va-pivot-total"><th>Total / 合计</th>{colKeys.flatMap((column) => config.measures.map((measure) => <td key={`${column}:${measure}`}>{value(source.filter((v) => JSON.stringify(config.columns.map((key) => dimensionValue(v, key))) === column), measure)}</td>))}{config.measures.map((measure) => <td key={measure}>{value(source, measure)}</td>)}</tr></tbody></table></div>}
+      })}<tr className="va-pivot-total"><th>Total</th>{colKeys.flatMap((column) => config.measures.map((measure) => <td key={`${column}:${measure}`}>{value(source.filter((v) => JSON.stringify(config.columns.map((key) => dimensionValue(v, key))) === column), measure)}</td>))}{config.measures.map((measure) => <td key={measure}>{value(source, measure)}</td>)}</tr></tbody></table></div>}
   </section>;
 }

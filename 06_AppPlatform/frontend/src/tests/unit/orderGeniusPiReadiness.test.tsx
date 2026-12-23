@@ -340,17 +340,17 @@ describe("quantity save → PI readiness", () => {
   it("no saved PI guides directly to PI Batch without changing the month or creating automatically", async () => {
     const create = vi.spyOn(api, "generateVehicleAllocationFromOrderMatrix");
     const preview = vi.spyOn(api, "getMonthlyInvoiceContext").mockRejectedValue(new Error(JSON.stringify({ code: "no_saved_pi",
-      message: "No saved PI / 尚无已保存PI", suggestion: "Create a batch / 请先创建批次" })));
+      message: "No saved PI", suggestion: "Create a batch" })));
     await openOctober();
     fireEvent.click(screen.getByRole("tab", { name: /Import \/ Export/ }));
     fireEvent.click(screen.getByRole("button", { name: "Export PI" }));
-    await screen.findByText(/No saved PI.*尚无已保存PI.*Create a batch/);
+    await screen.findByText(/No saved PI.*Create a batch/);
     expect(preview).toHaveBeenCalledWith("CH", `${new Date().getFullYear()}-10`, "", "single", "", "template");
     expect(screen.queryByRole("button", { name: "Export XLSX" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Export PI data" })).toBeNull();
     expect(screen.getByLabelText("Saved PI")).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
-    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Go to PI Batch / 前往创建批次" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Go to PI Batch" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     fireEvent.click(screen.getByRole("tab", { name: /Filters/i }));
     expect((screen.getByLabelText("Order month") as HTMLSelectElement).value).toBe("10");
@@ -390,12 +390,12 @@ describe("quantity save → PI readiness", () => {
 
   it("a changed allocation never auto-retries a pending entry and retains the entered remainder", async () => {
     const save = vi.spyOn(api, "updateQuantityCell").mockRejectedValue(Object.assign(new Error(JSON.stringify({ code: "quantity_conflict",
-      country: "CH", month: "2026-10", materialCode: "T6481QNCLLX0003", message: "Allocation changed / 占用变化",
-      suggestion: "Review before saving / 请核对后重存" })), { status: 409 }));
+      country: "CH", month: "2026-10", materialCode: "T6481QNCLLX0003", message: "Allocation changed",
+      suggestion: "Review before saving" })), { status: 409 }));
     await openOctober();
     fireEvent.click(screen.getByLabelText("Enter new batch"));
     fireEvent.click(screen.getByText("Save 80"));
-    await screen.findByRole("button", { name: "Locate quantity / 定位数量格" });
+    await screen.findByRole("button", { name: "Locate quantity" });
     expect(save).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("display-quantity").textContent).toBe("80");
   });
@@ -407,7 +407,7 @@ describe("quantity save → PI readiness", () => {
       matrices: { CH: { ...response.matrices.CH, rows: [], totalRows: 0 } } });
     render(<OrderGeniusPage />);
     fireEvent.click(await screen.findByRole("tab", { name: /Import \/ Export/ }));
-    const button = await screen.findByRole("button", { name: "PI Templates / PI模板" });
+    const button = await screen.findByRole("button", { name: "PI Templates" });
     expect((button as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(button);
     expect(await screen.findByLabelText("Template country")).toBeTruthy();
@@ -420,7 +420,7 @@ describe("quantity save → PI readiness", () => {
     authState.user.role = "order_filler";
     vi.mocked(api.getOrderGeniusFobCountries).mockResolvedValue({ countries: [] });
     render(<OrderGeniusPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Request brand access / 申请品牌" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Request brand access" }));
     expect(await screen.findByRole("checkbox", { name: "OMODA" })).toBeTruthy();
     expect(screen.queryByText(/selected countries do not have BOM FOB/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Open BOM Admin" })).toBeNull();

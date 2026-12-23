@@ -88,8 +88,8 @@ export function EngineeringPage() {
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
         onToggle={() => setHeroCollapsed((c) => !c)}
-        expandedLabel="展开工程导入概览"
-        collapsedLabel="收起工程导入概览"
+        expandedLabel="Expand engineering import overview"
+        collapsedLabel="Collapse engineering import overview"
         expandedTitle="Expand engineering import overview"
         collapsedTitle="Collapse engineering import overview"
         className="header-card dashboard-hero crud-hero"
@@ -98,7 +98,6 @@ export function EngineeringPage() {
             <div className="dashboard-hero-copy crud-hero-copy">
               <span className="page-kicker">04 / Engineering</span>
               <h1>Config Import Control</h1>
-              
               <div className="dashboard-hero-inline-summary">
                 <span className="selection-ribbon-label">Active tab</span>
                 <span className="selection-ribbon-value">
@@ -120,12 +119,12 @@ export function EngineeringPage() {
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Failed</span>
                 <strong className="hero-meta-value">{failedCount}</strong>
-                <span className="hero-meta-subvalue">需要人工检查</span>
+                <span className="hero-meta-subvalue">Manual review needed</span>
               </div>
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Data state</span>
                 <strong className="hero-meta-value">{loading ? "SYNC" : "READY"}</strong>
-                <span className="hero-meta-subvalue">过滤联动</span>
+                <span className="hero-meta-subvalue">Linked filters</span>
                 {loading && <span className="hero-meta-loader">SYNCING VIEW</span>}
               </div>
             </div>
@@ -138,8 +137,8 @@ export function EngineeringPage() {
               <span className="dashboard-hero-chip">{projectFilter ? `Project ${projectFilter.slice(0, 8)}…` : "All projects"}</span>
             </div>
             <div className="dashboard-hero-rail-actions">
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setStatusFilter(""); setProjectFilter(""); setModelFilter(""); }}>重置</button>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={() => activeTab === "imports" ? refreshBatches() : refreshVariants()}>刷新</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setStatusFilter(""); setProjectFilter(""); setModelFilter(""); }}>Reset</button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => activeTab === "imports" ? refreshBatches() : refreshVariants()}>Refresh</button>
             </div>
           </div>
         )}
@@ -210,7 +209,7 @@ export function EngineeringPage() {
           <div className="detail-section-head">
             <div>
               <div className="card-title">Import Batches</div>
-              <p className="section-note">点击行查看 page-data 导入明细</p>
+              <p className="section-note">Select a row to view import details</p>
             </div>
             <div className="table-status-chip">
               <span>Count</span>
@@ -219,7 +218,7 @@ export function EngineeringPage() {
           </div>
 
           {loading && (
-            <LoadingSurface mode="overlay" label="正在加载" detail="同步导入批次列表" kicker="Engineering" />
+            <LoadingSurface mode="overlay" label="Loading" detail="Syncing import batches" kicker="Engineering" />
           )}
 
           <div className="table-wrapper">
@@ -234,7 +233,7 @@ export function EngineeringPage() {
                   <th>Skipped</th>
                   <th>Errors</th>
                   <th>Created</th>
-                  <th style={{ width: 96 }}>操作</th>
+                  <th style={{ width: 96 }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -251,16 +250,16 @@ export function EngineeringPage() {
                     <td><strong>{b.importedRows}</strong></td>
                     <td>{b.skippedRows}</td>
                     <td>{b.errorCount > 0 ? <span className="badge badge-danger">{b.errorCount}</span> : 0}</td>
-                    <td>{new Date(b.createdAt).toLocaleDateString()}</td>
+                    <td>{new Date(b.createdAt).toLocaleDateString("en-GB")}</td>
                     <td>
                       <div className="crud-row-actions">
-                        <button type="button" className="btn btn-sm btn-secondary" onClick={() => openPageData(b.id)}>详情</button>
+                        <button type="button" className="btn btn-sm btn-secondary" onClick={() => openPageData(b.id)}>Details</button>
                       </div>
                     </td>
                   </tr>
                 ))}
                 {batches.length === 0 && !loading && (
-                  <tr><td colSpan={9}><div className="crud-empty-state">暂无导入批次</div></td></tr>
+                  <tr><td colSpan={9}><div className="crud-empty-state">No import batches</div></td></tr>
                 )}
               </tbody>
             </table>
@@ -274,7 +273,7 @@ export function EngineeringPage() {
           <div className="detail-section-head">
             <div>
               <div className="card-title">Config Variants</div>
-              <p className="section-note">导入批次关联的变体配置记录</p>
+              <p className="section-note">Variants linked to this batch</p>
             </div>
             <div className="table-status-chip">
               <span>Count</span>
@@ -283,7 +282,7 @@ export function EngineeringPage() {
           </div>
 
           {loading && (
-            <LoadingSurface mode="overlay" label="正在加载" detail="同步变体记录" kicker="Variants" />
+            <LoadingSurface mode="overlay" label="Loading" detail="Syncing variants" kicker="Variants" />
           )}
 
           <div className="table-wrapper">
@@ -310,11 +309,11 @@ export function EngineeringPage() {
                       </span>
                     </td>
                     <td className="text-mono">{v.configImportBatchId.slice(0, 8)}…</td>
-                    <td>{new Date(v.createdAt).toLocaleDateString()}</td>
+                    <td>{new Date(v.createdAt).toLocaleDateString("en-GB")}</td>
                   </tr>
                 ))}
                 {variants.length === 0 && !loading && (
-                  <tr><td colSpan={6}><div className="crud-empty-state">暂无变体记录</div></td></tr>
+                  <tr><td colSpan={6}><div className="crud-empty-state">No variants found</div></td></tr>
                 )}
               </tbody>
             </table>
@@ -330,10 +329,10 @@ export function EngineeringPage() {
               <div className="card-title">Import Page Data</div>
               <p className="section-note">Batch {selectedBatchId.slice(0, 8)}…</p>
             </div>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSelectedBatchId(null); setPageData(null); }}>关闭</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSelectedBatchId(null); setPageData(null); }}>Close</button>
           </div>
           {pageDataLoading && (
-            <LoadingSurface mode="inline" label="正在加载 page-data" detail="" kicker="Detail" />
+            <LoadingSurface mode="inline" label="Loading page data" detail="" kicker="Detail" />
           )}
           {pageData && !pageDataLoading && (
             <div className="admin-json-preview">

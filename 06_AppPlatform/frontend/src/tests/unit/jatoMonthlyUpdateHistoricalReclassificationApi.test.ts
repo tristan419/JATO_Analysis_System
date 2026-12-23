@@ -225,16 +225,16 @@ describe("JATO monthly update historical reclassification API", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(api.getJatoMonthlyUpdateReview("jato-review-1")).rejects.toThrow(
-      /缺少历史重分类报告/
+      /missing historical reclassification report/
     );
     await expect(api.getJatoMonthlyUpdateReview("jato-review-1")).rejects.toThrow(
-      /历史重分类状态无效/
+      /invalid historical reclassification status/
     );
     await expect(api.getJatoMonthlyUpdateReview("jato-review-1")).rejects.toThrow(
-      /状态与逐国范围不一致/
+      /the reclassification status does not match the country scope/
     );
     await expect(api.getJatoMonthlyUpdateReview("jato-review-1")).rejects.toThrow(
-      /keep_active 最终复核结构无效/
+      /invalid keep_active final review/
     );
   });
 

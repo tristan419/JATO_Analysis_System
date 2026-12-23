@@ -150,14 +150,14 @@ describe("resolveCountrySelection", () => {
         msrp: 450000,
       },
     })).toEqual({
-      routeLabel: "精准查询",
-      outputLabel: "直接组装",
+      routeLabel: "Exact lookup",
+      outputLabel: "Direct response",
       focusTags: ["瑞典", "RAV4", "HEV"],
       steps: [
-        "锁定具体车型 / trim / 价格条件",
-        "把 RAV4 与 450000 价格线索绑定到具体版型查询。",
-        "读取 Snapshot / Dynamic",
-        "按直接组装方式生成答案",
+        "Identify the model, trim and price",
+        "Match RAV4 and 450000 to the requested trim.",
+        "Read Snapshot / Dynamic",
+        "Response: Direct response",
       ],
     });
   });
@@ -210,7 +210,7 @@ describe("resolveCountrySelection", () => {
       extractedParams: {
         segment: "C-SUV",
       },
-    }).steps).toContain("读取 国家快照与已命中证据");
+    }).steps).toContain("Read country snapshot and supporting evidence");
   });
 
   it("treats phone-sized coarse-pointer access as mobile-only mode", () => {
@@ -223,30 +223,30 @@ describe("resolveCountrySelection", () => {
 
   it("builds positioning-oriented loading steps for length questions", () => {
     expect(buildCountryChatLoadingPlan("车长4820的车属于什么segment")).toEqual({
-      label: "正在做定位分析",
+      label: "Analyzing positioning",
       steps: [
-        "解析车长/价格条件",
-        "匹配同尺寸车型与 segment",
-        "汇总该 segment 的燃料、渠道和驱动结构",
-        "整理价格与竞品结论",
+        "Reading length and price criteria",
+        "Matching similar vehicles and segments",
+        "Checking fuel, sales channel and drivetrain mix",
+        "Comparing prices and competitors",
       ],
     });
   });
 
   it("builds market-context loading steps for policy questions", () => {
     expect(buildCountryChatLoadingPlan("德国最近补贴政策有什么变化").label).toBe(
-      "正在做市场情报分析",
+      "Analyzing market intelligence",
     );
   });
 
   it("builds model-performance loading steps for why-this-model questions", () => {
     expect(buildCountryChatLoadingPlan("EX40为什么卖得好")).toEqual({
-      label: "正在做车型胜因分析",
+      label: "Analyzing sales drivers",
       steps: [
-        "锁定车型与细分页 scope",
-        "读取 Market Scan 排名与份额",
-        "补齐渠道 / 驱动 / 版本结构",
-        "关联最新市场信号并生成结论",
+        "Identifying the model and segment",
+        "Reading Market Scan rankings and shares",
+        "Checking sales channels, drivetrains and versions",
+        "Comparing results with recent market signals",
       ],
     });
   });

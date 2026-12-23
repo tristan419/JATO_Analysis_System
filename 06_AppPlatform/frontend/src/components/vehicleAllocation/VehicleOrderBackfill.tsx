@@ -3,9 +3,9 @@ import { api } from "../../api/client";
 import type { VehicleBackfillConfirmation, VehicleBackfillPreview, VehicleImportResult } from "../../types/orderGeniusVehicle";
 
 const checks: [VehicleBackfillConfirmation, string][] = [
-  ["confirmHistorical", "Restore this order only; materials stay Historical / 仅补录本单，不重新启用物料"],
-  ["confirmHistoricalSurcharge", "Review colour surcharge differences or missing history / 已核对颜色加价差异或历史缺失"],
-  ["confirmUndatedDefaultFob", "Use the displayed undated default FOB / 使用上表所示的无日期基准价"],
+  ["confirmHistorical", "Restore this order only; materials stay Historical"],
+  ["confirmHistoricalSurcharge", "Review colour surcharge differences or missing history"],
+  ["confirmUndatedDefaultFob", "Use the displayed undated default FOB"],
 ];
 
 interface Props {
@@ -62,7 +62,7 @@ export function VehicleOrderBackfill({ countries, busy, onBusy, onApplied }: Pro
   }
 
   return <details>
-    <summary>Missing order or PI? Restore from XLSX / 补录选品及订单</summary>
+    <summary>Missing order or PI? Restore from XLSX</summary>
     <section className="va-tool-card">
       <p>Choose the order market, not the transit country. Review visible rows with full material codes and VINs. Existing VINs stay unchanged.</p>
       <div className="va-button-row" onChange={resetPreview}>
@@ -81,7 +81,7 @@ export function VehicleOrderBackfill({ countries, busy, onBusy, onApplied }: Pro
           setSheet("");
         }} />
       {workbook && <>
-        {chooseVoyage && <strong>Choose one voyage / 选择航次</strong>}
+        {chooseVoyage && <strong>Choose one voyage</strong>}
         {workbook.sheets.map(name => {
           const voyage = workbook.voyages?.find(v => v.sheet === name);
           return <div key={name}>
@@ -123,8 +123,8 @@ export function VehicleOrderBackfill({ countries, busy, onBusy, onApplied }: Pro
       {error && <div role="alert" className="va-import-error">{error}</div>}
       <button type="button" disabled={busy || needsReview || !country || needsDate || !file ||
         Boolean(preview?.lines && !preview.importId)} onClick={() => void reviewOrApply()}>
-        {preview?.importId ? "Confirm order changes & fill VINs / 确认补录"
-          : !workbook && !orderDate ? "Review workbook / 识别航次" : "Preview order changes / 预览补录"}
+        {preview?.importId ? "Confirm order changes & fill VINs"
+          : !workbook && !orderDate ? "Review workbook" : "Preview order changes"}
       </button>
     </section>
   </details>;

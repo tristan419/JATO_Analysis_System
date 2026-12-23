@@ -92,7 +92,7 @@ export function SheetGroupedPreview<
                     </table>
                     {group.truncated ? (
                       <div style={previewTruncatedStyle}>
-                        {renderTruncated ? renderTruncated(group) : `仅展示前 ${group.previewLimit ?? group.rows.length} 行预览。`}
+                        {renderTruncated ? renderTruncated(group) : `Showing the first ${group.previewLimit ?? group.rows.length} rows only.`}
                       </div>
                     ) : null}
                   </div>

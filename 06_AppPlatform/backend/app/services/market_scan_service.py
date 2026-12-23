@@ -523,7 +523,7 @@ def _build_channel_mix_items(
     if group_column in working.columns:
         working["__channel_mix_group"] = working[group_column].fillna("其他").astype(str)
     else:
-        working["__channel_mix_group"] = "整体市场"
+        working["__channel_mix_group"] = "Overall market"
     working["__channel_mix_volume"] = _series_sum(working, current_columns)
     grouped_volume = (
         working.groupby("__channel_mix_group", dropna=False)["__channel_mix_volume"]
@@ -552,8 +552,8 @@ def _build_channel_mix_items(
 
 
 CHANNEL_MIX_OPTIONS = [
-    {"value": "overall", "label": "整体市场"},
-    {"value": "origin", "label": "按车系"},
+    {"value": "overall", "label": "Overall market"},
+    {"value": "origin", "label": "By origin"},
 ]
 
 
@@ -1741,15 +1741,15 @@ def _resolve_positioning_sales_window(
     custom_periods: list[str] | None = None,
 ) -> tuple[list[str], str, str]:
     if custom_periods:
-        return custom_periods, "自定义区间", "Custom Range Sales"
+        return custom_periods, "Custom period", "Custom Range Sales"
     normalized_mode = _normalize_positioning_sales_mode(sales_mode)
     if normalized_mode == "ytd":
         periods = _ytd_periods(available_periods, resolved_period)
         return periods, "YTD", "YTD Sales"
     if normalized_mode == "rolling12":
         periods = _window_periods(available_periods, resolved_period, 12)
-        return periods, "近12个月", "Rolling 12M Sales"
-    return [resolved_period], "当月", "Current Month Sales"
+        return periods, "Rolling 12M", "Rolling 12M Sales"
+    return [resolved_period], "Month", "Current Month Sales"
 
 
 def _series_sum(frame: pd.DataFrame, columns: list[str]) -> pd.Series:
@@ -2346,13 +2346,13 @@ def _build_version_comparison_page_payload(
         "title": title,
         "subtitle": subtitle,
         "summaryText": (
-            f"{subtitle} 当前共 {total_sales:,.0f} 台，覆盖 {model_count} 个 Model / {version_count} 个版型。"
-        ) if total_sales > 0 else f"{subtitle} 当前筛选下暂无可用数据。",
+            f"{subtitle} · {total_sales:,.0f} units across {model_count} models and {version_count} versions."
+        ) if total_sales > 0 else f"{subtitle} · No data for these filters.",
         "metrics": [
             {"label": sales_metric_label, "value": total_sales, "detail": sales_metric_detail},
-            {"label": "Compared Models", "value": model_count, "detail": "当前对比 Model 数"},
-            {"label": "Visible Versions", "value": version_count, "detail": "右侧版型气泡数"},
-            {"label": "Lead Version", "value": lead_version, "detail": "销量最高版型"},
+            {"label": "Compared Models", "value": model_count, "detail": "Models in comparison"},
+            {"label": "Visible Versions", "value": version_count, "detail": "Version bubbles"},
+            {"label": "Lead Version", "value": lead_version, "detail": "Best-selling version"},
         ],
         "priceBands": price_bands,
         "bubbleChart": {
@@ -2578,15 +2578,15 @@ def _build_positioning_page_payload(
         "title": title,
         "subtitle": subtitle,
         "summaryText": (
-            f"{subtitle} 当前共 {total_sales:,.0f} 台，主导动力 {top_fuel}，"
-            f"车长覆盖 {min_length:,.0f}-{max_length:,.0f} mm，"
-            f"最低 MSRP 覆盖 {min_msrp:,.0f}-{max_msrp:,.0f}。"
-        ) if total_sales > 0 else f"{subtitle} 当前筛选下暂无可用数据。",
+            f"{subtitle} · {total_sales:,.0f} units. Leading powertrain: {top_fuel}. "
+            f"Length: {min_length:,.0f}–{max_length:,.0f} mm. "
+            f"Starting MSRP: {min_msrp:,.0f}–{max_msrp:,.0f}."
+        ) if total_sales > 0 else f"{subtitle} · No data for these filters.",
         "metrics": [
             {"label": sales_metric_label, "value": total_sales, "detail": sales_metric_detail},
-            {"label": "Tracked Models", "value": model_count, "detail": "纳入定位车型数"},
-            {"label": "Lowest MSRP", "value": min_msrp, "detail": "当前页最低价格"},
-            {"label": "Lead Model", "value": lead_model, "detail": "销量最高气泡"},
+            {"label": "Tracked Models", "value": model_count, "detail": "Models shown"},
+            {"label": "Lowest MSRP", "value": min_msrp, "detail": "Lowest price in view"},
+            {"label": "Lead Model", "value": lead_model, "detail": "Best-selling model"},
         ],
         "lengthRange": length_range,
         "priceBands": price_bands,
@@ -2737,8 +2737,8 @@ def _build_overview_payload(
 
     payload = {
         "summary": {
-            "headline": f"{_short_period_label(resolved_period)} 总销量 {current_month_total:,.0f} 台，YoY { _delta_payload(current_month_total, same_month_total)['display'] }",
-            "subheadline": f"近12个月总销量 {current_rolling12_total:,.0f} 台，Rolling 12M YoY { _delta_payload(current_rolling12_total, prior_rolling12_total)['display'] }",
+            "headline": f"{_short_period_label(resolved_period)} · {current_month_total:,.0f} units, YoY { _delta_payload(current_month_total, same_month_total)['display'] }",
+            "subheadline": f"Rolling 12M: {current_rolling12_total:,.0f} units, YoY { _delta_payload(current_rolling12_total, prior_rolling12_total)['display'] }",
             "currentMonthVolume": current_month_total,
             "currentMonthYoY": _delta_payload(current_month_total, same_month_total),
             "rolling12Volume": current_rolling12_total,
@@ -2938,10 +2938,10 @@ def _build_origin_payload(
 
     matrix_rows = []
     for metric_key, label, kind in [
-        ("current_volume", "当月销量", "volume"),
+        ("current_volume", "Monthly sales", "volume"),
         ("mom", "MoM", "delta"),
         ("yoy", "YoY", "delta"),
-        ("rolling12", "近12个月", "volume"),
+        ("rolling12", "Rolling 12M", "volume"),
         ("rolling12_yoy", "Rolling 12M YoY", "delta"),
         ("ytd", "YTD", "volume"),
         ("ytd_yoy", "YTD YoY", "delta"),
@@ -2966,12 +2966,16 @@ def _build_origin_payload(
             cells.append({"key": origin, **payload})
         matrix_rows.append({"metricKey": metric_key, "label": label, "cells": cells})
 
-    top_origin = summary_frame.sort_values("current", ascending=False).index[0] if not summary_frame.empty else "市场"
+    top_origin = summary_frame.sort_values("current", ascending=False).index[0] if not summary_frame.empty else "Market"
     top_origin_share = _safe_share(float(summary_frame.loc[top_origin, "current"]) if top_origin in summary_frame.index else 0.0, current_total)
+    origin_label = {
+        "欧系": "European", "日系": "Japanese", "韩系": "Korean",
+        "美系": "American", "中系": "Chinese", "其他": "Other",
+    }.get(top_origin, top_origin)
     summary_text = (
-        f"{top_origin}当月占比 {top_origin_share * 100:.1f}% ，"
-        f"MoM { _delta_payload(current_total, prior_total)['display'] }，"
-        f"YoY { _delta_payload(current_total, same_month_total)['display'] }。"
+        f"{origin_label} share: {top_origin_share * 100:.1f}%, "
+        f"MoM { _delta_payload(current_total, prior_total)['display'] }, "
+        f"YoY { _delta_payload(current_total, same_month_total)['display'] }."
     )
 
     return {
@@ -2981,7 +2985,7 @@ def _build_origin_payload(
         "matrix": {"columns": ordered_origins, "rows": matrix_rows},
         "customRangeMatrixRow": {
             "metricKey": "custom_range",
-            "label": "自定义区间",
+            "label": "Custom period",
             "cells": [
                 {"key": origin, **_metric_cell(float(summary_frame.loc[origin, "custom_range"]), "volume")}
                 for origin in ordered_origins
@@ -2989,7 +2993,7 @@ def _build_origin_payload(
         } if custom_range_periods else None,
         "customRangeYoYMatrixRow": {
             "metricKey": "custom_range_yoy",
-            "label": "自定义区间 YoY",
+            "label": "Custom period YoY",
             "cells": [
                 {"key": origin, **_delta_payload(float(summary_frame.loc[origin, "custom_range"]), float(summary_frame.loc[origin, "prior_custom_range"]))}
                 for origin in ordered_origins
@@ -3012,7 +3016,7 @@ def _build_segment_payload(
     working = working[working["__segment_bucket"].notna()].copy()
     if working.empty:
         return {
-            "summaryText": "当前筛选下没有可用的细分市场数据。",
+            "summaryText": "No segment data for these filters.",
             "matrix": {"columns": list(SEGMENT_MATRIX_ORDER), "rows": []},
             "bodyShareTrend": {"items": []},
             "suvSegmentShareTrend": {"items": []},
@@ -3067,10 +3071,10 @@ def _build_segment_payload(
 
     matrix_rows = []
     for metric_key, label in [
-        ("current_volume", "当月销量"),
+        ("current_volume", "Monthly sales"),
         ("mom", "MoM"),
         ("yoy", "YoY"),
-        ("rolling12", "近12个月"),
+        ("rolling12", "Rolling 12M"),
         ("rolling12_yoy", "Rolling 12M YoY"),
         ("ytd", "YTD"),
         ("ytd_yoy", "YTD YoY"),
@@ -3107,7 +3111,7 @@ def _build_segment_payload(
         matrix_rows.extend([
             {
                 "metricKey": "custom_range",
-                "label": "自定义区间",
+                "label": "Custom period",
                 "cells": [
                     {
                         "key": bucket,
@@ -3121,7 +3125,7 @@ def _build_segment_payload(
             },
             {
                 "metricKey": "custom_range_yoy",
-                "label": "自定义区间 YoY",
+                "label": "Custom period YoY",
                 "cells": [
                     {
                         "key": bucket,
@@ -3192,7 +3196,7 @@ def _build_segment_payload(
             fastest_delta = ranked[0]
 
     return {
-        "summaryText": f"{leading_body}市占率达 {leading_share * 100:.1f}% ，市场容量 {latest['totalVolume']:,.0f} 台，{fastest_segment} 同比 {fastest_delta['display']}。",
+        "summaryText": f"{leading_body} share: {leading_share * 100:.1f}% of {latest['totalVolume']:,.0f} units. {fastest_segment} YoY: {fastest_delta['display']}.",
         "matrix": {"columns": list(SEGMENT_MATRIX_ORDER), "rows": matrix_rows},
         "bodyShareTrend": {"items": trend_items},
         "suvSegmentShareTrend": {"items": suv_segment_trend_items},
@@ -3829,8 +3833,8 @@ def _empty_drilldown_payload(segment_value: str) -> dict[str, Any]:
     return {
         "segment": segment_value,
         "segmentLabel": _segment_display_label(segment_value),
-        "title": f"{_segment_display_label(segment_value)} 车型",
-        "summaryText": "当前筛选下没有该细分市场的可用数据。",
+        "title": f"{_segment_display_label(segment_value)} models",
+        "summaryText": "No data for this segment and selection.",
         "monthTotalRanking": {"title": "Monthly Total Model Ranking", "items": []},
         "rolling12TotalRanking": {"title": "Rolling 12M Total Model Ranking", "items": []},
         "totalRanking": {"title": "YTD Total Model Ranking", "items": []},
@@ -4020,8 +4024,8 @@ def _build_fuel_panel_items(
     for fuel_type in fuel_panels:
         item = {
             "fuelType": fuel_type,
-            "ytdTitle": f"{fuel_type} 1-{month_number}月累计",
-            "rolling12Title": f"{fuel_type} 近12个月 · 截至 {_short_period_label(resolved_period)}",
+            "ytdTitle": f"{fuel_type} YTD through month {month_number}",
+            "rolling12Title": f"{fuel_type} Rolling 12M to {_short_period_label(resolved_period)}",
             "monthTitle": f"{fuel_type} {_short_period_label(resolved_period)}",
             "ytdRanking": precomputed.get((seg, fuel_type, "ytd"), []),
             "rolling12Ranking": precomputed.get((seg, fuel_type, "rolling12"), []),
@@ -4029,7 +4033,7 @@ def _build_fuel_panel_items(
         }
         if custom_range_periods:
             item["customRangeTitle"] = (
-                f"{fuel_type} 自定义区间 · {_short_period_label(custom_range_periods[0])}"
+                f"{fuel_type} Custom period · {_short_period_label(custom_range_periods[0])}"
                 f"–{_short_period_label(custom_range_periods[-1])}"
             )
             item["customRangeRanking"] = precomputed.get((seg, fuel_type, "customRange"), [])
@@ -4122,14 +4126,14 @@ def _build_all_drilldowns(
         )
 
         rolling12_total = model_stats_to_ranking(all_stats, seg, "rollingVolume", "rollingPrior", seg_fuels, ranking_limit)
-        headline_model = rolling12_total[0]["model"] if rolling12_total else "市场"
+        headline_model = rolling12_total[0]["model"] if rolling12_total else "Market"
         headline_yoy = rolling12_total[0]["yoy"]["display"] if rolling12_total else "-"
 
         result[seg] = {
             "segment": seg,
             "segmentLabel": _segment_display_label(seg),
-            "title": f"{_segment_display_label(seg)} 车型 {year_text}年1-{month_number}月",
-            "summaryText": f"{headline_model} 目前领跑 {_segment_display_label(seg)}，近12个月同比 {headline_yoy}。",
+            "title": f"{_segment_display_label(seg)} models · YTD to {year_text}-{month_number:02d}",
+            "summaryText": f"{headline_model} leads {_segment_display_label(seg)}. Rolling 12M YoY: {headline_yoy}.",
             "monthTotalRanking": {
                 "title": "Monthly Total Model Ranking",
                 "items": model_stats_to_ranking(all_stats, seg, "monthVolume", "monthPrior", seg_fuels, ranking_limit),
@@ -4678,20 +4682,18 @@ def _query_positioning_pricing_deck_impl(
     selected_fuels = [fuel for fuel in POSITIONING_FUEL_ORDER if fuel in selected_fuels]
     filtered_frame = frame[frame["__powertrain"].isin(selected_fuels)].copy()
 
-    year_text, month_text = resolved_period.split("-", 1)
-    month_number = int(month_text)
     if selected_sales_mode == "rolling12":
-        page_title = f"{selected_country['label']} 截至{int(year_text)}年{month_number}月近12个月定位定价"
-        sales_metric_detail = "近12个月销量"
+        page_title = f"{selected_country['label']} · Price positioning · Rolling 12M to {resolved_period}"
+        sales_metric_detail = "Rolling 12M sales"
     elif selected_sales_mode == "ytd":
-        page_title = f"{selected_country['label']} {int(year_text)}年1-{month_number}月YTD定位定价"
-        sales_metric_detail = "YTD销量"
+        page_title = f"{selected_country['label']} · Price positioning · YTD to {resolved_period}"
+        sales_metric_detail = "YTD sales"
     else:
-        page_title = f"{selected_country['label']} {int(year_text)}年{month_number}月定位定价"
-        sales_metric_detail = "当月销量"
+        page_title = f"{selected_country['label']} · Price positioning · {resolved_period}"
+        sales_metric_detail = "Monthly sales"
     if custom_periods:
-        page_title = f"{selected_country['label']} {custom_periods[0]} ~ {custom_periods[-1]} 自定义区间定位定价"
-        sales_metric_detail = "自定义区间累计销量"
+        page_title = f"{selected_country['label']} {custom_periods[0]} ~ {custom_periods[-1]} · Price positioning"
+        sales_metric_detail = "Custom period sales"
     metadata = {
         "protocolVersion": "positioning-pricing/v1",
         "requestedPeriod": target_period,
@@ -4708,9 +4710,9 @@ def _query_positioning_pricing_deck_impl(
             "customRangeActive": bool(custom_periods),
             "selectedTopN": int(top_n),
         "availableSalesModes": [
-            {"value": "month", "label": "当月"},
+            {"value": "month", "label": "Month"},
             {"value": "ytd", "label": "YTD"},
-            {"value": "rolling12", "label": "近12个月"},
+            {"value": "rolling12", "label": "Rolling 12M"},
         ],
         "availableCountries": country_options,
         "availablePeriods": [{"value": period, "label": _short_period_label(period)} for period in available_periods],
@@ -4729,8 +4731,8 @@ def _query_positioning_pricing_deck_impl(
             "overview": _build_positioning_page_payload(
                 filtered_frame,
                 page_key="overview",
-                title="市场总览",
-                subtitle="全市场价格带与动力定位",
+                title="Market overview",
+                subtitle="Price bands and powertrains across all segments",
                 sales_column=sales_column,
                 sales_metric_label=sales_metric_label,
                 sales_metric_detail=sales_metric_detail,
@@ -4745,8 +4747,8 @@ def _query_positioning_pricing_deck_impl(
             "suvAll": _build_positioning_page_payload(
                 filtered_frame,
                 page_key="suvAll",
-                title="全 SUV",
-                subtitle="全 SUV 价格带与动力定位",
+                title="All SUVs",
+                subtitle="SUV price bands and powertrains",
                 sales_column=sales_column,
                 sales_metric_label=sales_metric_label,
                 sales_metric_detail=sales_metric_detail,
@@ -4762,7 +4764,7 @@ def _query_positioning_pricing_deck_impl(
                 filtered_frame,
                 page_key="suvA0",
                 title="SUV-A0",
-                subtitle="SUV A0 价格带与动力定位",
+                subtitle="SUV A0 price bands and powertrains",
                 sales_column=sales_column,
                 sales_metric_label=sales_metric_label,
                 sales_metric_detail=sales_metric_detail,
@@ -4778,7 +4780,7 @@ def _query_positioning_pricing_deck_impl(
                 filtered_frame,
                 page_key="suvA",
                 title="SUV-A",
-                subtitle="SUV A 价格带与动力定位",
+                subtitle="SUV A price bands and powertrains",
                 sales_column=sales_column,
                 sales_metric_label=sales_metric_label,
                 sales_metric_detail=sales_metric_detail,
@@ -4794,7 +4796,7 @@ def _query_positioning_pricing_deck_impl(
                 filtered_frame,
                 page_key="suvBPlus",
                 title="SUV-B+",
-                subtitle="SUV B+ 价格带与动力定位",
+                subtitle="SUV B+ price bands and powertrains",
                 sales_column=sales_column,
                 sales_metric_label=sales_metric_label,
                 sales_metric_detail=sales_metric_detail,
@@ -5212,24 +5214,22 @@ def _query_version_comparison_deck_impl(
     if suggested_length_max is not None:
         suggested_length_max = round(suggested_length_max / 50) * 50
 
-    year_text, month_text = resolved_period.split("-", 1)
-    month_number = int(month_text)
+    segment_label = _segment_display_label(selected_segment) if selected_segment else ""
     if comparison_mode == "free_comparison":
-        page_title = f"{selected_country['label']} 自由对比 {int(year_text)}年{month_number}月版型对比"
-        sales_metric_detail = "当月销量"
+        page_title = f"{selected_country['label']} · Free comparison · {resolved_period}"
+        sales_metric_detail = "Monthly sales"
     elif selected_sales_mode == "rolling12":
-        page_title = f"{selected_country['label']} {selected_segment or 'Segment'} 截至{int(year_text)}年{month_number}月近12个月版型对比"
-        sales_metric_detail = "近12个月销量"
+        page_title = f"{selected_country['label']} {segment_label or 'Segment'} · Versions · Rolling 12M to {resolved_period}"
+        sales_metric_detail = "Rolling 12M sales"
     elif selected_sales_mode == "ytd":
-        page_title = f"{selected_country['label']} {selected_segment or 'Segment'} {int(year_text)}年1-{month_number}月YTD版型对比"
-        sales_metric_detail = "YTD销量"
+        page_title = f"{selected_country['label']} {segment_label or 'Segment'} · Versions · YTD to {resolved_period}"
+        sales_metric_detail = "YTD sales"
     else:
-        page_title = f"{selected_country['label']} {selected_segment or 'Segment'} {int(year_text)}年{month_number}月版型对比"
-        sales_metric_detail = "当月销量"
+        page_title = f"{selected_country['label']} {segment_label or 'Segment'} · Versions · {resolved_period}"
+        sales_metric_detail = "Monthly sales"
     if custom_periods:
-        segment_label = selected_segment or "多Segment"
-        page_title = f"{selected_country['label']} {segment_label} {custom_periods[0]} ~ {custom_periods[-1]} 自定义区间版型对比"
-        sales_metric_detail = "自定义区间累计销量"
+        page_title = f"{selected_country['label']} {segment_label or 'Multiple segments'} {custom_periods[0]} ~ {custom_periods[-1]} · Version comparison"
+        sales_metric_detail = "Custom period sales"
 
     return {
         "metadata": {
@@ -5251,9 +5251,9 @@ def _query_version_comparison_deck_impl(
             "selectedModels": selected_models,
             "isMixedSegment": is_mixed_segment,
             "availableSalesModes": [
-                {"value": "month", "label": "当月"},
+                {"value": "month", "label": "Month"},
                 {"value": "ytd", "label": "YTD"},
-                {"value": "rolling12", "label": "近12个月"},
+                {"value": "rolling12", "label": "Rolling 12M"},
             ],
             "availableCountries": country_options,
             "availablePeriods": [{"value": period, "label": _short_period_label(period)} for period in available_periods],
@@ -5273,8 +5273,8 @@ def _query_version_comparison_deck_impl(
         },
         "page": _build_version_comparison_page_payload(
             comparison_frame,
-            title=selected_segment or "版型对比",
-            subtitle="Model 版型对比与价格带",
+            title=segment_label or "Version comparison",
+            subtitle="Model versions and price bands",
             sales_column=sales_column,
             sales_metric_label=sales_metric_label,
             sales_metric_detail=sales_metric_detail,
@@ -5514,12 +5514,12 @@ def _query_market_scan_deck_impl(
         "availableSegments": [{"value": segment, "label": _segment_display_label(segment)} for segment in available_segments],
         "availableBodyTypes": [{"value": bt, "label": bt} for bt in available_body_types],
         "labels": {
-            "pageTitle": f"{selected_country['label']} {int(year_text)}年{month_number}月市场扫描",
+            "pageTitle": f"{selected_country['label']} · Market Scan · {resolved_period}",
             "currentMonthShort": _short_period_label(resolved_period),
             "previousMonthShort": _short_period_label(prior_period) if prior_period else "-",
             "sameMonthLastYearShort": _short_period_label(same_month_last_year_period) if same_month_last_year_period else "-",
             "currentYtd": f"{year_text[2:4]}YTD", "priorYtd": f"{previous_year_text[2:4]}YTD",
-            "ytdWindow": f"1-{month_number}月",
+            "ytdWindow": f"YTD to month {month_number}",
         },
     }
 
@@ -5565,7 +5565,7 @@ def _query_market_scan_deck_impl(
         result = dd_map.get(combined_key)
         if result:
             result["segmentLabel"] = combined_key
-            result["title"] = f"{combined_key} {year_text}年{month_text}月"
+            result["title"] = f"{combined_key} {year_text}-{month_text}"
             result["summaryText"] = result.get("summaryText", "").replace(combined_key, combined_key)
         return result or _empty_drilldown_payload(combined_key)
 
@@ -5584,7 +5584,7 @@ def _query_market_scan_deck_impl(
         result = dd_map.get(bt)
         if result:
             result["segmentLabel"] = bt
-            result["title"] = f"{bt} {year_text}年{month_text}月"
+            result["title"] = f"{bt} {year_text}-{month_text}"
         return result or _empty_drilldown_payload(bt)
 
     def _build_multi_body_drilldown(bts: list[str]) -> dict[str, Any]:
@@ -5608,7 +5608,7 @@ def _query_market_scan_deck_impl(
         result = dd_map.get(combined_key)
         if result:
             result["segmentLabel"] = combined_key
-            result["title"] = f"{combined_key} {year_text}年{month_text}月"
+            result["title"] = f"{combined_key} {year_text}-{month_text}"
         return result or _empty_drilldown_payload(combined_key)
 
     def _build_suv_all() -> dict[str, Any]:
@@ -5625,9 +5625,9 @@ def _query_market_scan_deck_impl(
         )
         r = suv_map.get(ALL_SUV_DRILLDOWN_KEY)
         if r:
-            r["segmentLabel"] = "全SUV"
-            r["title"] = f"全SUV 车型 {year_text}年1-{month_number}月"
-            r["summaryText"] = r.get("summaryText", "").replace(ALL_SUV_DRILLDOWN_KEY, "全SUV")
+            r["segmentLabel"] = "All SUVs"
+            r["title"] = f"All SUVs models · YTD to {year_text}-{month_number:02d}"
+            r["summaryText"] = r.get("summaryText", "").replace(ALL_SUV_DRILLDOWN_KEY, "All SUVs")
         return r or _empty_drilldown_payload(ALL_SUV_DRILLDOWN_KEY)
 
     if view is None:

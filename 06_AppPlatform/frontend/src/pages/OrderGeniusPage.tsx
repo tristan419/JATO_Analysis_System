@@ -180,17 +180,17 @@ const BOM_LIFECYCLE_OPTIONS = [
   {
     value: "active",
     label: "Active",
-    description: "Active：没有结束日期且已经生效；有正价 FOB 就可以填数量、导出 PI。",
+    description: "Active: in effect with no end date. A positive FOB price allows order entry and PI export.",
   },
   {
     value: "phase_out",
     label: "Phase out",
-    description: "Phase out：已设置结束日期但尚未超过最后有效日；当天仍可下单。",
+    description: "Phase out: orders are accepted through the final order date.",
   },
   {
     value: "historical",
     label: "History",
-    description: "History：已经超过最后有效日；普通选品不显示，历史补录需显式包含。",
+    description: "Historical: the final order date has passed. Include historical materials explicitly to backfill an order.",
   },
 ] as const;
 type BomLifecycleStatus = (typeof BOM_LIFECYCLE_OPTIONS)[number]["value"];
@@ -1508,7 +1508,7 @@ export function OrderGeniusPage() {
         if (!inScope() || (selMonthRef.current != null && selMonthRef.current !== month)) throw err;
         setQuantityIssue(orderGeniusIssue(err) ?? { code: "quantity_save", country: countryCode, materialCode: data.materialCode,
           month: `${year}-${String(month).padStart(2, "0")}`, message: msg,
-          suggestion: "Review this cell and its country price/date; input is retained. / 请定位核对该数量格及国家价格/日期，输入已保留。" });
+          suggestion: "Review this cell and its country price/date; input is retained." });
         const authStatus = getErrorStatus(err);
         if (authStatus === 401 || authStatus === 403) throw err;
         // Re-read is safe; only the user's explicit Retry may submit the retained draft.
@@ -2212,19 +2212,19 @@ export function OrderGeniusPage() {
     }
     if (selectedHistoricalPiRows.length > 0) {
       if (!includeHistorical || !confirmHistoricalPi) {
-        setPiBatchError("Confirm that this Historical PI backfill will not reactivate the material / 请确认历史补录不会重新启用物料");
+        setPiBatchError("Confirm that this Historical PI backfill will not reactivate the material");
         return;
       }
       if (!piBatchForm.orderDate) {
-        setPiBatchError("Historical PI backfill requires an order date inside the selected month / 历史补录必须选择订单月份内的具体日期");
+        setPiBatchError("Historical PI backfill requires an order date inside the selected month");
         return;
       }
       if (selectedHistoricalNeedsUndatedConfirmation && !confirmUndatedHistoricalFob) {
-        setPiBatchError("Confirm the undated default FOB or create a dated price period / 请确认无日期基准价或先建立日期价格区间");
+        setPiBatchError("Confirm the undated default FOB or create a dated price period");
         return;
       }
       if (selectedHistoricalNeedsSurchargeConfirmation && !confirmHistoricalSurcharge) {
-        setPiBatchError("Review and confirm the Historical colour surcharge / 请核对并确认历史颜色加价");
+        setPiBatchError("Review and confirm the Historical colour surcharge");
         return;
       }
     }
@@ -2380,10 +2380,10 @@ export function OrderGeniusPage() {
       setPiBatchCreatedCodes(createdCodes);
       setPiBatchRefreshKey((key) => key + 1);
     } catch (err: unknown) {
-      setPiBatchError(`PI creation failed / PI 创建失败: ${getErrorMessage(err)}`);
+      setPiBatchError(`PI creation failed: ${getErrorMessage(err)}`);
       setPiBatchIssue(orderGeniusIssue(err) ?? { code: "pi_validation", materialCode: selectedPiRows[0]?.materialCode,
         country: selectedPiRows[0]?._countryCode, month: `${selectedYear}-${String(selectedMonth).padStart(2, "0")}`,
-        message: getErrorMessage(err), suggestion: "Review the affected material, order date and remaining quantity; the form is retained. / 请定位核对物料、下单日及待入批数量，表单已保留。" });
+        message: getErrorMessage(err), suggestion: "Review the affected material, order date and remaining quantity; the form is retained." });
       setPiBatchRefreshKey((key) => key + 1);
     } finally {
       setCreatingPiBatch(false);
@@ -2495,15 +2495,15 @@ export function OrderGeniusPage() {
       <header className="crud-hero og-order-heading">
         <h1>Order Genius</h1>
         {canFillOrders ? <label className="og-new-batch"><input type="checkbox" aria-label="Enter new batch" checked={newBatchEntry} disabled={selectedMonth == null || quantitySaving}
-          onChange={(event) => setNewBatchEntry(event.target.checked)} />填写新批次 / Enter new batch</label> : null}
+          onChange={(event) => setNewBatchEntry(event.target.checked)} />Enter new batch</label> : null}
         {canFillOrders ? <label className="og-new-batch"><input type="checkbox" aria-label="Compare mode" checked={compareMode}
           onChange={(event) => {
             setCompareMode(event.target.checked);
             if (!event.target.checked) { setComparisonSelection({ scope: authorizationKey, materials: [] }); setComparisonRequest(null); }
-          }} />Compare mode / 对比模式</label> : null}
-        <label className="og-new-batch" title="Grid only. PI and exported prices are unchanged. / 仅隐藏选品表价格，PI 和导出不变。">
+          }} />Compare mode</label> : null}
+        <label className="og-new-batch" title="Grid only. PI and exported prices are unchanged.">
           <input type="checkbox" aria-label="Hide prices" checked={hidePrices}
-            onChange={event => setHidePrices(event.target.checked)} />Hide prices / 隐藏价格
+            onChange={event => setHidePrices(event.target.checked)} />Hide prices
         </label>
         {selectedMonth != null ? (
           <div className={`og-pi-readiness ${quantityError || piPlanError || error ? "is-error" : piReady ? "is-ready" : "is-pending"}`} role="status" aria-live="polite">
@@ -2512,11 +2512,11 @@ export function OrderGeniusPage() {
           </div>
         ) : null}
       </header>
-      {newBatchEntry && selectedMonth != null ? <p role="note">Pending quantity only / 仅填待入批余量 · Already in PI / 已入批 {piPlanLoading ? "—" : piPlanTotals.generatedQuantity}
-        {" · "}Month total / 月总量 {piPlanLoading ? "—" : piPlanTotals.selectedQuantity} · Zero pending is blank; saved PIs remain / 余量0显示空白，历史PI保留。</p> : null}
+      {newBatchEntry && selectedMonth != null ? <p role="note">Pending quantity only · Already in PI {piPlanLoading ? "—" : piPlanTotals.generatedQuantity}
+        {" · "}Month total {piPlanLoading ? "—" : piPlanTotals.selectedQuantity} · Zero pending is blank; saved PIs remain</p> : null}
       {quantityIssue ? <div role="alert" className="alert alert-error">{quantityIssue.message} {quantityIssue.suggestion}
-        <button type="button" onClick={() => locateOrderIssue(quantityIssue)}>Locate quantity / 定位数量格</button>
-        {canMaintainBom && quantityIssue.code === "material_unavailable" ? <button type="button" onClick={() => void openBomAdminPanel(quantityIssue.materialCode ?? "")}>Review BOM / 定位BOM</button> : null}
+        <button type="button" onClick={() => locateOrderIssue(quantityIssue)}>Locate quantity</button>
+        {canMaintainBom && quantityIssue.code === "material_unavailable" ? <button type="button" onClick={() => void openBomAdminPanel(quantityIssue.materialCode ?? "")}>Review BOM</button> : null}
       </div> : null}
       {authFailureNotice ? (
         <div
@@ -2581,7 +2581,7 @@ export function OrderGeniusPage() {
           role="status"
           style={{ marginBottom: 16, color: "#92400e", background: "#fffbeb", borderColor: "#fbbf24" }}
         >
-          {matrixConflictNotice.length} 个物料／国家存在待确认 FOB 基准；正常行仍可查看。请在 BOM Admin 确认模板＋国家 Single 基准后再重算。
+          {matrixConflictNotice.length} material/market pairs need a confirmed FOB base. Other rows remain visible. Confirm the Single base for each template and country in BOM Admin before recalculating.
         </div>
       ) : null}
 
@@ -2671,7 +2671,7 @@ export function OrderGeniusPage() {
               </div>
             ) : null}
             {countryPickerOpen && searchedCountryOptions.length === 0 && countrySearchQuery.trim() ? (
-              <div className="version-comparison-model-dropdown"><div className="version-comparison-model-empty">无匹配国家</div></div>
+              <div className="version-comparison-model-dropdown"><div className="version-comparison-model-empty">No matching countries</div></div>
             ) : null}
           </div>
         </div>
@@ -2812,7 +2812,7 @@ export function OrderGeniusPage() {
           Export PI
         </button>
         {canFillOrders ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowPiTemplates(true)}>
-          PI Templates / PI模板
+          PI Templates
         </button> : null}
         {canFillOrders && (
           <button type="button" className="btn btn-sm btn-ghost"
@@ -2873,9 +2873,8 @@ export function OrderGeniusPage() {
           ) : null}
           {includeHistorical ? (
             <div className="og-historical-backfill-warning" role="note">
-              <strong>历史物料补录 / Historical material backfill</strong>
+              <strong>Historical material backfill</strong>
               <span>
-                你正在为历史物料创建 PI；这不会重新启用该物料。<br />
                 You are creating a PI for a historical material. This will not reactivate the material.
               </span>
               {canMaintainBom ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => void openBomAdminPanel()}>
@@ -2885,9 +2884,8 @@ export function OrderGeniusPage() {
           ) : null}
           {selectedOrderMonthIsFuture ? (
             <div className="og-historical-backfill-warning" role="alert">
-              <strong>Future Historical use is blocked / 未来月份不能使用 Historical</strong>
+              <strong>Future Historical use is blocked</strong>
               <span>
-                请先在 BOM Admin 延长模板最终截止日期。<br />
                 Extend the BOM template final order date before creating this future PI.
               </span>
               {canMaintainBom ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => void openBomAdminPanel()}>
@@ -3064,7 +3062,7 @@ export function OrderGeniusPage() {
                   checked={confirmHistoricalPi}
                   onChange={(event) => setConfirmHistoricalPi(event.currentTarget.checked)}
                 />
-                Confirm Historical PI backfill; material stays Historical / 确认历史补录，物料保持 Historical
+                Confirm Historical PI backfill; material stays Historical
               </label>
               {selectedHistoricalNeedsUndatedConfirmation ? (
                 <label>
@@ -3073,7 +3071,7 @@ export function OrderGeniusPage() {
                     checked={confirmUndatedHistoricalFob}
                     onChange={(event) => setConfirmUndatedHistoricalFob(event.currentTarget.checked)}
                   />
-                  Use the displayed undated default FOB / 使用当前展示的无日期基准价
+                  Use the displayed undated default FOB
                 </label>
               ) : null}
               {selectedHistoricalNeedsSurchargeConfirmation ? (
@@ -3083,7 +3081,7 @@ export function OrderGeniusPage() {
                     checked={confirmHistoricalSurcharge}
                     onChange={(event) => setConfirmHistoricalSurcharge(event.currentTarget.checked)}
                   />
-                  Confirm saved versus current colour surcharge / 确认历史与当前颜色加价差异
+                  Confirm saved versus current colour surcharge
                 </label>
               ) : null}
             </div>
@@ -3109,9 +3107,9 @@ export function OrderGeniusPage() {
           </div>
           {piBatchError ? (
             <div role="alert" className="alert alert-error">{piBatchError}
-              {piBatchIssue ? <><p>{piBatchIssue.suggestion}</p><button type="button" onClick={() => locateOrderIssue(piBatchIssue)}>Locate material / 定位问题物料</button>
-                {canMaintainBom && piBatchIssue.code === "material_unavailable" ? <button type="button" onClick={() => void openBomAdminPanel(piBatchIssue.materialCode ?? "")}>Review BOM / 定位BOM</button> : null}
-                <button type="button" onClick={() => document.querySelector<HTMLElement>('.og-pi-batch-panel input[type="date"]')?.focus()}>Review order date / 定位下单日</button></> : null}
+              {piBatchIssue ? <><p>{piBatchIssue.suggestion}</p><button type="button" onClick={() => locateOrderIssue(piBatchIssue)}>Locate material</button>
+                {canMaintainBom && piBatchIssue.code === "material_unavailable" ? <button type="button" onClick={() => void openBomAdminPanel(piBatchIssue.materialCode ?? "")}>Review BOM</button> : null}
+                <button type="button" onClick={() => document.querySelector<HTMLElement>('.og-pi-batch-panel input[type="date"]')?.focus()}>Review order date</button></> : null}
             </div>
           ) : null}
           {piBatchNotice ? (
@@ -3155,8 +3153,8 @@ export function OrderGeniusPage() {
                 onDragLeave={handleQtyImportDragState}
                 onDrop={handleQtyImportDrop}
               >
-                <strong>{qtyImportFile ? qtyImportFile.name : "拖拽 Order Quantity Excel 到这里，或点击选择文件"}</strong>
-                <span>{qtyImportFile ? `${(qtyImportFile.size / 1024).toFixed(1)} KB · 上传后会解析并显示差异预览。` : "支持 .xlsx；导出的 Order Genius 文件可直接回传。"}</span>
+                <strong>{qtyImportFile ? qtyImportFile.name : "Drop an order quantity workbook here or click to select a file"}</strong>
+                <span>{qtyImportFile ? `${(qtyImportFile.size / 1024).toFixed(1)} KB · Review differences after upload.` : "Upload an .xlsx file, including an exported Order Genius workbook."}</span>
               </div>
               {qtyImportLoading ? <div style={{ fontSize: 13, color: "#64748b", marginTop: 8 }}>Parsing file...</div> : null}
             </div>
@@ -3250,12 +3248,12 @@ export function OrderGeniusPage() {
             onDrop={handleUploadDrop}
           >
             <strong>
-              {uploadFile ? uploadFile.name : "拖拽 Material Master Excel 到这里，或点击选择文件"}
+              {uploadFile ? uploadFile.name : "Drop a Material Master workbook here or click to select a file"}
             </strong>
             <span>
               {uploadFile
-                ? `${formatOrderGeniusFileSize(uploadFile.size)} · 上传后会分片解析并生成发布预览。`
-                : "支持 .xlsx / .xlsm / .xls；适用于 OMODA&JAECOO Order Material Codes 文件。"}
+                ? `${formatOrderGeniusFileSize(uploadFile.size)} · The file will be processed in batches for a publication preview.`
+                : "Use an OMODA & JAECOO Order Material Codes workbook (.xlsx, .xlsm or .xls)."}
             </span>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}>
@@ -3388,7 +3386,7 @@ export function OrderGeniusPage() {
           <div className="order-genius-missing-fob-actions">
             {canMaintainBom ? <button type="button" className="btn btn-sm btn-primary" onClick={openBomAdminForMissingFob}>
               Open BOM Admin
-            </button> : <span>Contact admin to configure FOB / 请联系管理员配置 FOB</span>}
+            </button> : <span>Contact admin to configure FOB</span>}
             <button type="button" className="btn btn-sm btn-ghost" onClick={removeMissingFobCountries}>
               Remove from view
             </button>
@@ -3457,16 +3455,16 @@ export function OrderGeniusPage() {
               <div className="order-genius-missing-fob-actions">
                 {canMaintainBom ? <button type="button" className="btn btn-sm btn-primary" onClick={openBomAdminForMissingFob}>
                   Open BOM Admin
-                </button> : <span>Contact admin to configure FOB / 请联系管理员配置 FOB</span>}
+                </button> : <span>Contact admin to configure FOB</span>}
                 <button type="button" className="btn btn-sm btn-ghost" onClick={removeMissingFobCountries}>
                   Remove from view
                 </button>
               </div>
             </div>
           ) : selectedCountries.length > 0 ? (
-            !canFillOrders ? "Brand access required / 请先申请品牌权限。"
+            !canFillOrders ? "Brand access required"
               : isAdmin ? "No data. Upload a Material Master file to get started."
-                : "No authorized material data in this view / 当前视图没有授权物料。"
+                : "No authorized material data in this view"
           ) : (
             "Select a country to view the order matrix."
           )}
@@ -3722,8 +3720,8 @@ const COLOUR_RULE_STATUS_META: ReadonlyArray<{
   colour: string;
 }> = [
   { status: "fillable", label: "Can fill", colour: "#0f766e" },
-  { status: "missing", label: "Missing standard / 缺标准", colour: "#64748b" },
-  { status: "missing_hex", label: "Missing HEX / 缺色卡", colour: "#64748b" },
+  { status: "missing", label: "Missing standard", colour: "#64748b" },
+  { status: "missing_hex", label: "Missing HEX", colour: "#64748b" },
   { status: "name_conflict", label: "Name conflict", colour: "#b45309" },
   { status: "swatch_conflict", label: "Swatch conflict", colour: "#dc2626" },
   { status: "complete", label: "Complete", colour: "#15803d" },
@@ -3791,7 +3789,7 @@ function formatColourRuleLookupNote(lookup: ColourHexRuleLookup, manuallyChanged
     return `Brand + Code rule: ${lookup.colourName ?? "no name"} · ${lookup.colourHex ?? "no swatch"}${manuallyChanged ? " · Manual values will create a rule difference." : " · Auto-filled."}`;
   }
   if (lookup.source === "name_candidates") {
-    return "Existing same-name swatches: choose Use this swatch to adopt; codes remain separate. / 同名已有色卡仅供明确采用，色码不合并。";
+    return "Existing same-name swatches: choose Use this swatch to adopt; codes remain separate.";
   }
   return "No reusable Brand + Code rule. Enter a colour name; swatch is optional.";
 }
@@ -4391,7 +4389,7 @@ export function BomAdminPanel({
         const conflictCount = Array.isArray(res.fobConflicts) ? res.fobConflicts.length : 0;
         if (conflictCount > 0) {
           setBomAdminNotice(
-            `${conflictCount} 个物料／国家的 FOB 基准待确认；正常行仍可编辑，请先在 BOM Admin 保存唯一模板＋国家 Single 基准。`,
+            `${conflictCount} material/market pairs need a confirmed FOB base. Other rows remain editable. Save one Single base per template and country in BOM Admin.`,
           );
         }
         const nextActiveFobCountries = res.activeFobCountries || nextCountries;
@@ -4952,7 +4950,7 @@ export function BomAdminPanel({
     if (!editFob || fobPeriodDraft?.scope !== "default") return;
     const parsedFob = fobPeriodDraft.baseFobEur.trim() === "" ? null : Number(fobPeriodDraft.baseFobEur);
     if (parsedFob !== null && (!Number.isFinite(parsedFob) || parsedFob < 0)) {
-      setFobPeriodError("Default FOB must be blank or non-negative / 默认价须为空或非负数"); return;
+      setFobPeriodError("Default FOB must be blank or non-negative"); return;
     }
     const remark = fobPeriodDraft.remark.trim();
     const nextFob = parsedFob !== null && parsedFob > 0 ? parsedFob : null;
@@ -5495,7 +5493,7 @@ export function BomAdminPanel({
   ) => {
     if (!String(ref.powertrain || "").trim()) {
       setProductSaveMessages((current) => ({ ...current, [draftKey]: {
-        kind: "error", text: "Choose and save the source template powertrain before copying / 请先确认并保存源模板动力类型",
+        kind: "error", text: "Choose and save the source template powertrain before copying",
       } }));
       return;
     }
@@ -5574,7 +5572,7 @@ export function BomAdminPanel({
     const draft = copyDrafts[draftKey];
     if (!draft) return;
     if (!draft.powertrain.trim()) {
-      setCopyDraftErrors((prev) => ({ ...prev, [draftKey]: "Choose a powertrain before saving / 请先选择动力类型" }));
+      setCopyDraftErrors((prev) => ({ ...prev, [draftKey]: "Choose a powertrain before saving" }));
       return;
     }
     const normalizedTemplate = draft.bomTemplate.trim().toUpperCase();
@@ -5880,9 +5878,9 @@ export function BomAdminPanel({
       );
       setColourRuleApplyResult(result);
       setColourHexRuleStatus(
-        `Filled missing fields on ${result.updated} materials / 已补缺 ${result.updated} 条物料；${result.rulesCreated} new shared standards.`,
+        `Filled missing fields on ${result.updated} materials; ${result.rulesCreated} new shared standards.`,
       );
-      await refreshSavedColour(`Filled missing fields on ${result.updated} materials / 已补缺 ${result.updated} 条物料。`);
+      await refreshSavedColour(`Filled missing fields on ${result.updated} materials.`);
     } catch (error) {
       setColourRuleActionError(
         getErrorStatus(error) === 409
@@ -5930,14 +5928,14 @@ export function BomAdminPanel({
 
   const refreshSavedColour = async (notice: string) => {
     setSavedColourRefresh(notice);
-    setBomAdminNotice("Saved; refreshing tables… / 已保存，正在刷新表格…");
+    setBomAdminNotice("Saved; refreshing tables…");
     const reads = await Promise.allSettled([loadColourHexRules(), load(), onFobChanged?.()]);
     if (reads.some(read => read.status === "rejected" || read.value === false)) {
-      setBomAdminNotice("Saved, but refresh failed. Re-read to verify; do not save again. / 已保存，但刷新失败，请重读核验，无须再次保存。");
+      setBomAdminNotice("Saved, but refresh failed. Re-read to verify; do not save again.");
       return;
     }
     setSavedColourRefresh(null);
-    setBomAdminNotice(`${notice} Tables refreshed / 相关表格已刷新。`);
+    setBomAdminNotice(`${notice} Tables refreshed`);
   };
 
   const draftColourHex = colourCodeEditor?.nextColourHex.trim()
@@ -5982,13 +5980,13 @@ export function BomAdminPanel({
       return;
     }
     if (!confirmCodeOnly && !isSharedSwatchDraftValid(colourCodeEditor)) {
-      setColourCodeEditorError("Enter a colour name and complete valid HEX values, or leave HEX empty to keep existing swatches. / 填写名称及完整有效色值，或留空保留原色卡。");
+      setColourCodeEditorError("Enter a colour name and complete valid HEX values, or leave HEX empty to keep existing swatches.");
       return;
     }
     const hexChanged = Boolean(submittedColourHex);
     if (!codeChanged && !nameChanged && !hexChanged && !colourCodeEditor.needsSynchronization && !needsCodeConfirmation) {
       setColourCodeEditor(null);
-      setBomAdminNotice("No actual changes; nothing modified. / 无实际变化，未修改数据。");
+      setBomAdminNotice("No actual changes; nothing modified.");
       return;
     }
     setColourCodeEditorError("");
@@ -6006,7 +6004,7 @@ export function BomAdminPanel({
     try {
       if (confirmCodeOnly && colourCodeEditor.materialCode) {
         await api.confirmColourCode(colourCodeEditor.materialCode);
-        notice = `Confirmed ${colourCodeEditor.materialCode}; no shared fields changed / 仅确认当前物料色码，未修改共享字段。`;
+        notice = `Confirmed ${colourCodeEditor.materialCode}; no shared fields changed`;
       } else if (!colourCodeChanged) {
         const result = await api.setOrderGeniusColourHexRuleStandard({
           brand: colourCodeEditor.brand,
@@ -6015,7 +6013,7 @@ export function BomAdminPanel({
           colourHex: submittedColourHex,
           ...(needsCodeConfirmation && colourCodeEditor.materialCode ? { confirmMaterialCode: colourCodeEditor.materialCode } : {}),
         });
-        notice = `Saved shared ${result.colourCode}; updated ${result.updated} materials / 已保存共享颜色，更新 ${result.updated} 条物料。`;
+        notice = `Saved shared ${result.colourCode}; updated ${result.updated} materials`;
       } else {
         if (!colourCodeEditor.materialCode) return;
         const result = await api.updateColourCode(colourCodeEditor.materialCode, {
@@ -6023,14 +6021,14 @@ export function BomAdminPanel({
           colourName: colourCodeEditor.nextColourName.trim(),
           colourHex: submittedColourHex,
         });
-        notice = `Saved ${result.oldMaterialCode || colourCodeEditor.materialCode} → ${result.materialCode} / 已保存色码纠错。`;
+        notice = `Saved ${result.oldMaterialCode || colourCodeEditor.materialCode} → ${result.materialCode}`;
       }
       setBomAdminError("");
       setConfirmingColourEdit(false);
       setColourCodeEditor(null);
       await refreshSavedColour(notice);
     } catch (err) {
-      setColourCodeEditorError(`Save failed; draft kept. / 保存失败，输入已保留。 ${getErrorMessage(err)}`);
+      setColourCodeEditorError(`Save failed; draft kept. ${getErrorMessage(err)}`);
     } finally {
       colourSaveInFlightRef.current = false;
       setSavingColourCodeEditor(false);
@@ -6047,7 +6045,7 @@ export function BomAdminPanel({
     if (!String(ref?.powertrain || "").trim()) {
       const saveKey = buildBomEditScopeKey(getBomAdminModelGroupKey(ref.brand, ref.modelName, ref.powertrain), ref.version || "Default", bomTemplate);
       setProductSaveMessages((current) => ({ ...current, [saveKey]: {
-        kind: "error", text: "Choose and save the source template powertrain before adding a colour / 请先确认并保存源模板动力类型",
+        kind: "error", text: "Choose and save the source template powertrain before adding a colour",
       } }));
       return;
     }
@@ -6808,21 +6806,21 @@ export function BomAdminPanel({
     };
     const phase = `P${fobPeriods.findIndex((period) => period.periodId === draft.periodId) + 1}`;
     const isDefault = draft.scope === "default";
-    const title = isDefault ? "Global default / 全局默认" : draft.periodId ? `Editing ${phase} / 正在编辑${phase}` : "New phase / 新增阶段";
+    const title = isDefault ? "Global default" : draft.periodId ? `Editing ${phase}` : "New phase";
     return (
       <div id="bom-fob-period-draft" className="bom-fob-period-draft" role="group" aria-label={title}>
         <strong className="bom-fob-period-draft-title">{title}</strong>
         {!isDefault ? <>
-          <p className="bom-fob-default-scope">Global reference / 全局参考价：{editFob?.fob?.toLocaleString() ?? "—"} EUR · This phase has its own price and colours / 本阶段独立，不受全局颜色限制</p>
+          <p className="bom-fob-default-scope">Global reference: {editFob?.fob?.toLocaleString() ?? "—"} EUR · This phase has its own price and colours</p>
           <label><span>From</span><input type="date" disabled={fobPeriodSaving} value={draft.validFrom} onChange={(event) => change({ validFrom: event.target.value })} /></label>
           <label><span>To</span><input type="date" disabled={fobPeriodSaving} value={draft.validTo} onChange={(event) => change({ validTo: event.target.value })} /></label>
         </> : null}
         <label><span>{isDefault ? "Base FOB EUR" : "Single base EUR"}</span><input type="number" min="0" disabled={fobPeriodSaving} value={draft.baseFobEur} onChange={(event) => change({ baseFobEur: event.target.value })} /></label>
         <label><span>Remark</span><input type="text" disabled={fobPeriodSaving} value={draft.remark} onChange={(event) => change({ remark: event.target.value })} /></label>
         {editFob?.bomTemplate?.includes("**") ? <fieldset className="bom-fob-period-colours" style={{ gridColumn: "1 / -1" }} disabled={fobPeriodSaving || fobPeriodsLoading}>
-          <legend>{isDefault ? "Global default" : draft.periodId ? phase : "New phase"} · Released colours / 释放颜色</legend>
-          <label><input type="checkbox" checked={draft.allowedColourCodes === null} onChange={(event) => change({ allowedColourCodes: event.target.checked ? null : periodColours.map((colour) => colour.colourCode) })} />All colours, including future additions / 全部颜色（含以后新增）</label>
-          <p>{draft.allowedColourCodes === null ? "Unrestricted / 不限颜色" : `Selected / 指定 ${draft.allowedColourCodes.length}/${periodColours.length}; new colours are not added automatically / 新颜色不自动加入`}</p>
+          <legend>{isDefault ? "Global default" : draft.periodId ? phase : "New phase"} · Released colours</legend>
+          <label><input type="checkbox" checked={draft.allowedColourCodes === null} onChange={(event) => change({ allowedColourCodes: event.target.checked ? null : periodColours.map((colour) => colour.colourCode) })} />All colours, including future additions</label>
+          <p>{draft.allowedColourCodes === null ? "Unrestricted" : `Selected ${draft.allowedColourCodes.length}/${periodColours.length}; new colours are not added automatically`}</p>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             {periodColours.map((colour) => (
               <label key={colour.colourCode} title={colour.colourName} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
@@ -6837,14 +6835,14 @@ export function BomAdminPanel({
               </label>
             ))}
           </div>
-          {draft.allowedColourCodes?.length === 0 ? <p role="status">0 colours released: ordering is unavailable in this scope. / 此范围不释放任何颜色，不能下单。</p> : null}
+          {draft.allowedColourCodes?.length === 0 ? <p role="status">0 colours released: ordering is unavailable in this scope.</p> : null}
         </fieldset> : null}
         {fobPeriodError ? <div className="form-error" role="alert">{fobPeriodError}</div> : null}
         <div className="bom-fob-period-actions">
           <button type="button" className="btn btn-sm btn-primary" disabled={fobPeriodSaving || (!isDefault && (!draft.validFrom || draft.baseFobEur === ""))} onClick={() => void (isDefault ? handleFobSave() : handleFobPeriodSave())}>
-            {fobPeriodSaving ? "Saving… / 保存中" : isDefault ? "Save global default / 保存全局默认" : draft.periodId ? `Save ${phase} / 保存${phase}` : "Add phase / 添加阶段"}
+            {fobPeriodSaving ? "Saving…" : isDefault ? "Save global default" : draft.periodId ? `Save ${phase}` : "Add phase"}
           </button>
-          <button type="button" className="btn btn-sm btn-ghost" disabled={fobPeriodSaving} onClick={resetFobDraft}>Cancel changes / 取消修改</button>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={fobPeriodSaving} onClick={resetFobDraft}>Cancel changes</button>
         </div>
       </div>
     );
@@ -7056,10 +7054,10 @@ export function BomAdminPanel({
                     <button className="btn btn-sm btn-primary" type="button" disabled={exportingBomAdmin || !bomExportDate} onClick={() => void handleBomAdminExport()}>
                       {exportingBomAdmin ? "Exporting..." : "Export material workbook"}
                     </button>
-                    <label>Export month / 导出年月<input type="month" value={bomExportDate} onChange={(event) => setBomExportDate(event.target.value)} required /></label>
+                    <label>Export month<input type="month" value={bomExportDate} onChange={(event) => setBomExportDate(event.target.value)} required /></label>
                   </div>
                   <div style={{ marginTop: 7, fontSize: 9, lineHeight: 1.35, color: "#64748b" }}>
-                    Whole-month availability with exact dates; month-end lifecycle is labelled. / 按整月可售区间导出并列适用日期；月末历史状态参考价划线，无价/全月未释放不导出。
+                    Includes materials released during the month, with exact dates and month-end lifecycle. Unpriced or unreleased entries are excluded.
                   </div>
                   {bomExportStatus ? (
                     <div style={{ marginTop: 7, fontSize: 11, color: bomExportStatus.startsWith("Exported") ? "#0f766e" : "#dc2626", fontWeight: 600 }}>
@@ -7171,7 +7169,7 @@ export function BomAdminPanel({
                     </button>
                   </div>
                   <div style={{ fontSize: 10, color: "#64748b", marginBottom: 7 }}>
-                    {colourHexRuleSummary.totalRules} brand + code groups · categories may overlap / 分类可重叠 · missing HEX is not a colour-code conflict / 缺色卡不等于色码错误
+                    {colourHexRuleSummary.totalRules} brand + code groups · categories may overlap · missing HEX is not a colour-code conflict
                   </div>
                   {colourHexRuleSummary.invalidIdentitySkuCount > 0 ? (
                     <div style={{ marginBottom: 7, padding: "6px 8px", border: "1px solid #fbbf24", background: "#fffbeb", color: "#92400e", fontSize: 10, lineHeight: 1.35 }}>
@@ -7215,7 +7213,7 @@ export function BomAdminPanel({
       {bomAdminNotice ? (
         <div role="status" style={{ marginBottom: 8, padding: "8px 10px", border: "1px solid #bfdbfe", background: "#eff6ff", color: "#1d4ed8", fontSize: 12 }}>
           {bomAdminNotice}
-          {savedColourRefresh ? <button className="btn btn-sm btn-ghost" type="button" disabled={savingColourCodeEditor} onClick={() => void refreshSavedColour(savedColourRefresh)}>Re-read saved colour / 重读已保存颜色</button> : null}
+          {savedColourRefresh ? <button className="btn btn-sm btn-ghost" type="button" disabled={savingColourCodeEditor} onClick={() => void refreshSavedColour(savedColourRefresh)}>Re-read saved colour</button> : null}
         </div>
       ) : null}
       {colourRuleDetailsStatus ? (
@@ -7233,7 +7231,7 @@ export function BomAdminPanel({
                       <div style={{ display: "flex", gap: 5, flexWrap: "wrap", marginTop: 6 }}>
                         {getColourRuleStandardChoices(rule).map((choice) => {
                           const key = `${rule.brand}|${rule.colourCode}|${choice.colourName}|${choice.colourHex}`;
-                          return <button key={key} type="button" className="btn btn-sm btn-ghost" onClick={() => openColourRuleStandardEditor(rule, choice.colourName, choice.colourHex, true)}>{choice.colourName} · {choice.colourHex || "Enter HEX / 填写色卡"}</button>;
+                          return <button key={key} type="button" className="btn btn-sm btn-ghost" onClick={() => openColourRuleStandardEditor(rule, choice.colourName, choice.colourHex, true)}>{choice.colourName} · {choice.colourHex || "Enter HEX"}</button>;
                         })}
                       </div>
                     ) : <button type="button" className="btn btn-sm btn-ghost" onClick={() => openColourRuleStandardEditor(rule, rule.standardColourName ?? rule.colourName ?? "", rule.standardColourHex ?? "")}>Edit colour</button>}
@@ -7250,19 +7248,19 @@ export function BomAdminPanel({
         <div className="bom-finance-modal-backdrop" onClick={() => { if (!applyingColourRulePreview) setShowColourRulePreview(false); }}>
           <div className="bom-colour-code-edit-modal-shell" onClick={(event) => event.stopPropagation()}>
             <section className="bom-colour-code-edit-card" role="dialog" aria-modal="true" aria-label="Colour rule fill preview">
-              <div className="bom-colour-code-edit-head"><div><span className="bom-finance-eyebrow">COLOUR SWATCH RULES · PREVIEW</span><h4>{colourRuleApplyResult ? "Missing fields filled / 已补缺" : "Confirm Brand + Code standards"}</h4><p>{colourRulePreview ? `${colourRulePreview.ruleCount} groups · ${colourRulePreview.total} material updates / 待更新物料` : "Checking current rules..."}</p></div></div>
-              <p>Fill missing names / HEX only. Keep existing values; never guess colours. / 仅补缺名称及色卡，保留已有值，不猜色。</p>
-              {colourRulePreview ? <p>{colourRulePreview.items.filter(item => item.oldColourName !== item.newColourName).length} names / 名称 · {colourRulePreview.items.filter(item => item.oldColourHex !== item.newColourHex).length} swatches / 色卡</p> : null}
+              <div className="bom-colour-code-edit-head"><div><span className="bom-finance-eyebrow">COLOUR SWATCH RULES · PREVIEW</span><h4>{colourRuleApplyResult ? "Missing fields filled" : "Confirm Brand + Code standards"}</h4><p>{colourRulePreview ? `${colourRulePreview.ruleCount} groups · ${colourRulePreview.total} material updates` : "Checking current rules..."}</p></div></div>
+              <p>Fill missing names / HEX only. Keep existing values; never guess colours.</p>
+              {colourRulePreview ? <p>{colourRulePreview.items.filter(item => item.oldColourName !== item.newColourName).length} names · {colourRulePreview.items.filter(item => item.oldColourHex !== item.newColourHex).length} swatches</p> : null}
               {loadingColourRulePreview ? <p>Building preview...</p> : null}
               {colourRulePreview && colourRulePreview.unresolvedConflictCount > 0 ? (
                 <div style={{ color: "#b45309", fontSize: 12 }}>
-                  {colourRulePreview.unresolvedConflictCount} conflict groups excluded from batch / 冲突组已排除，需逐组确认。
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setShowColourRulePreview(false); setColourRuleDetailsStatus("name_conflict"); }}>Review name conflicts / 查看名称冲突</button>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setShowColourRulePreview(false); setColourRuleDetailsStatus("swatch_conflict"); }}>Review HEX conflicts / 查看色卡冲突</button>
+                  {colourRulePreview.unresolvedConflictCount} conflict groups excluded from batch
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setShowColourRulePreview(false); setColourRuleDetailsStatus("name_conflict"); }}>Review name conflicts</button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setShowColourRulePreview(false); setColourRuleDetailsStatus("swatch_conflict"); }}>Review HEX conflicts</button>
                 </div>
               ) : null}
               {colourRuleActionError ? <div className="bom-colour-code-edit-error">{colourRuleActionError}</div> : null}
-              {colourRuleApplyResult ? <div style={{ color: "#0f766e", fontWeight: 700 }}>{colourRuleApplyResult.updated} materials filled / 已补缺 · {colourRuleApplyResult.missingRules} unresolved / 待确认</div> : null}
+              {colourRuleApplyResult ? <div style={{ color: "#0f766e", fontWeight: 700 }}>{colourRuleApplyResult.updated} materials filled · {colourRuleApplyResult.missingRules} unresolved</div> : null}
               {colourRulePreview ? (
                 <div style={{ maxHeight: "48vh", overflowY: "auto", border: "1px solid #e2e8f0" }}>
                   {colourRulePreview.rules.map((rule) => (
@@ -7279,17 +7277,17 @@ export function BomAdminPanel({
                           background: parseOrderGeniusColourSwatch(rule.colourHex).background,
                         }}
                       />
-                      <strong>{rule.brand} · {rule.colourCode}</strong> · {rule.colourName} · {rule.colourHex || "Missing HEX / 缺色卡"}
+                      <strong>{rule.brand} · {rule.colourCode}</strong> · {rule.colourName} · {rule.colourHex || "Missing HEX"}
                       <br />
                       <span style={{ color: "#64748b" }}>
-                        {rule.source === "persistent_rule" ? "Confirmed same-code standard / 已确认同码标准" : "Unique same-code values / 唯一同码值"} · {rule.skuCount} SKUs
+                        {rule.source === "persistent_rule" ? "Confirmed same-code standard" : "Unique same-code values"} · {rule.skuCount} SKUs
                       </span>
                       {colourRulePreview.items.filter(item => item.brand === rule.brand && item.colourCode === rule.colourCode).map(item => <div key={item.materialCode}>
-                        <code>{item.materialCode}</code> · {item.oldColourName || "Missing name / 缺名称"} → {item.newColourName} · {item.oldColourHex || "Missing HEX / 缺色卡"} → {item.newColourHex || "Keep missing / 仍缺色卡"}
+                        <code>{item.materialCode}</code> · {item.oldColourName || "Missing name"} → {item.newColourName} · {item.oldColourHex || "Missing HEX"} → {item.newColourHex || "Keep missing"}
                       </div>)}
                     </div>
                   ))}
-                  {colourRulePreview.rules.length === 0 ? <div style={{ padding: 10, color: "#64748b", fontSize: 11 }}>No conflict-free standards to confirm / 当前没有可批量确认的无冲突标准。</div> : null}
+                  {colourRulePreview.rules.length === 0 ? <div style={{ padding: 10, color: "#64748b", fontSize: 11 }}>No conflict-free standards to confirm</div> : null}
                 </div>
               ) : null}
               <div className="bom-finance-action-bar">
@@ -7394,16 +7392,16 @@ export function BomAdminPanel({
       {colourCodeEditor ? (
         <ConfirmDialog
           className="bom-colour-confirmation"
-          title={confirmingColourEdit ? (colourCodeChanged ? "Confirm code correction / 确认色码纠错" : confirmCodeOnly ? "Confirm code / 确认色码" : "Confirm shared colour / 确认共享颜色") : `Edit colour · ${colourCodeEditor.brand} · ${colourCodeEditor.currentColourCode}`}
-          description={confirmCodeOnly ? `Confirm this material only / 仅确认当前物料：${colourCodeEditor.materialCode}` : colourCodeChanged
-            ? `Correct one material / 纠正一条物料：${colourCodeEditor.materialCode}`
-            : `Affects ${colourScopeCount ?? "?"} materials / 影响该品牌＋色码的有效物料`}
-          cancelLabel={confirmingColourEdit ? "Back / 返回编辑" : "Cancel"}
-          confirmLabel={confirmCodeOnly ? "Confirm code" : needsCodeConfirmation ? "Save & confirm code" : confirmingColourEdit ? "Confirm save / 确认保存" : "Save"}
-          loadingLabel="Saving… / 保存中…"
+          title={confirmingColourEdit ? (colourCodeChanged ? "Confirm code correction" : confirmCodeOnly ? "Confirm code" : "Confirm shared colour") : `Edit colour · ${colourCodeEditor.brand} · ${colourCodeEditor.currentColourCode}`}
+          description={confirmCodeOnly ? `Confirm this material only: ${colourCodeEditor.materialCode}` : colourCodeChanged
+            ? `Correct one material: ${colourCodeEditor.materialCode}`
+            : `Affects ${colourScopeCount ?? "?"} materials`}
+          cancelLabel={confirmingColourEdit ? "Back to edit" : "Cancel"}
+          confirmLabel={confirmCodeOnly ? "Confirm code" : needsCodeConfirmation ? "Save & confirm code" : confirmingColourEdit ? "Confirm save" : "Save"}
+          loadingLabel="Saving…"
           submitting={savingColourCodeEditor}
           confirmDisabled={(!confirmCodeOnly && !isSharedSwatchDraftValid(colourCodeEditor)) || (!confirmCodeOnly && !colourCodeChanged && colourScopeCount == null) || (colourCodeChanged && loadingColourCodeRuleLookup)}
-          error={colourCodeEditorError ? { title: "Colour update / 颜色更新", message: colourCodeEditorError } : null}
+          error={colourCodeEditorError ? { title: "Colour update", message: colourCodeEditorError } : null}
           onCancel={() => { setColourCodeEditorError(""); if (confirmingColourEdit) setConfirmingColourEdit(false); else setColourCodeEditor(null); }}
           onConfirm={() => { if (confirmingColourEdit) void saveConfirmedColour(); else handleColourCodeEditorSubmit(); }}
         >
@@ -7412,27 +7410,27 @@ export function BomAdminPanel({
               {colourCodeChanged ? <>
                 <p><strong>{colourCodeEditor.currentColourCode} → {colourCodeEditor.nextColourCode}</strong></p>
                 <p>{colourCodeEditor.materialCode} → {correctedMaterialCode}</p>
-                <p>Only an unreferenced material can be corrected in place. With PI references, add/copy a new version and archive the original. / 无 PI 引用才可原地纠错；已有订单请新增或复制新版并归档旧版。</p>
-                {submittedColourHex ? <p>The target {colourCodeEditor.brand} · {colourCodeEditor.nextColourCode} standard also updates {(colourHexRules.find(rule => rule.brand === colourCodeEditor.brand && rule.colourCode === colourCodeEditor.nextColourCode)?.skuCount ?? 0) + Number(skus.some(sku => sku.materialCode === colourCodeEditor.materialCode && sku.isActive !== false))} effective materials. / 同时同步目标色码组名称及色卡。</p> : null}
-              </> : confirmCodeOnly ? <p>Confirm this material only; no name, HEX or order fields change. / 仅确认当前物料色码，不修改名称、色卡或订单字段。</p>
-                : <p>Shared name / HEX only. All PIs display the latest library HEX; saved material codes, BOM, descriptions and prices stay unchanged. / 仅同步共享颜色；所有 PI 展示最新库色卡，订单物料号、BOM、描述及价格不变。</p>}
+                <p>Only an unreferenced material can be corrected in place. With PI references, add/copy a new version and archive the original.</p>
+                {submittedColourHex ? <p>The target {colourCodeEditor.brand} · {colourCodeEditor.nextColourCode} standard also updates {(colourHexRules.find(rule => rule.brand === colourCodeEditor.brand && rule.colourCode === colourCodeEditor.nextColourCode)?.skuCount ?? 0) + Number(skus.some(sku => sku.materialCode === colourCodeEditor.materialCode && sku.isActive !== false))} effective materials.</p> : null}
+              </> : confirmCodeOnly ? <p>Confirm this material only; no name, HEX or order fields change.</p>
+                : <p>Shared name / HEX only. All PIs display the latest library HEX; saved material codes, BOM, descriptions and prices stay unchanged.</p>}
               <div className="bom-colour-edit-comparison">
-                {[{ label: "Before / 修改前", name: colourCodeEditor.currentColourName, hex: colourCodeEditor.currentColourHex },
-                  { label: "After / 修改后", name: colourCodeEditor.nextColourName, hex: submittedColourHex ?? keptColourHex }].map(value => (
+                {[{ label: "Before", name: colourCodeEditor.currentColourName, hex: colourCodeEditor.currentColourHex },
+                  { label: "After", name: colourCodeEditor.nextColourName, hex: submittedColourHex ?? keptColourHex }].map(value => (
                   <div key={value.label}>
-                    <strong>{value.label}</strong><span>{value.name || "No standard / 未定标准"}</span>
+                    <strong>{value.label}</strong><span>{value.name || "No standard"}</span>
                     <span className="bom-colour-edit-swatch" style={{ background: parseOrderGeniusColourSwatch(value.hex).background }} />
-                    <code>{value.hex || "Missing HEX / 缺色卡"}</code>
+                    <code>{value.hex || "Missing HEX"}</code>
                   </div>
                 ))}
               </div>
-              {!submittedColourHex ? <p>Keep each material's existing swatch / 保留每条物料原有色卡。</p> : null}
-              {colourCodeChanged && !submittedColourHex && colourCodeEditor.storedColourHex !== colourCodeEditor.currentColourHex ? <p>Current shared display differs; correction keeps this material's stored swatch shown above. / 当前共享显示与物料保存值不同，本次纠错保留上方实际保存色卡。</p> : null}
+              {!submittedColourHex ? <p>Keep each material's existing swatch</p> : null}
+              {colourCodeChanged && !submittedColourHex && colourCodeEditor.storedColourHex !== colourCodeEditor.currentColourHex ? <p>Current shared display differs; correction keeps this material's stored swatch shown above.</p> : null}
               {colourCodeEditor.suggestionSource ? <p>{colourCodeEditor.suggestionSource}</p> : null}
             </div>
           ) : (
             <div className="bom-colour-edit-fields">
-              {colourScopeCount == null ? <button type="button" className="btn btn-sm btn-ghost" disabled={loadingColourHexRules} onClick={() => void loadColourHexRules()}>Reload colour scope / 重读颜色范围</button> : null}
+              {colourScopeCount == null ? <button type="button" className="btn btn-sm btn-ghost" disabled={loadingColourHexRules} onClick={() => void loadColourHexRules()}>Reload colour scope</button> : null}
               {colourCodeEditor.materialCode ? <div className="bom-colour-edit-code">
                 <span>{colourCodeEditor.brand} · {colourCodeEditor.currentColourCode}</span>
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setColourCodeEditor(prev => {
@@ -7444,7 +7442,7 @@ export function BomAdminPanel({
                 </button>
               </div> : null}
               {colourCodeEditor.correctingCode ? <label>
-                Code / 色码
+                Code
                 <input ref={colourCodeEditorInputRef} aria-label="Colour code" value={colourCodeEditor.nextColourCode} maxLength={4} onChange={event => {
                   const nextCode = event.target.value.replace(/[^a-zA-Z0-9]/g, "").slice(0, 4).toUpperCase();
                   colourCodeLookupRequestRef.current += 1;
@@ -7459,10 +7457,10 @@ export function BomAdminPanel({
                 }} />
                 <small>{colourCodeEditor.materialCode} → {correctedMaterialCode}</small>
               </label> : null}
-              <label>Colour name / 颜色名称
+              <label>Colour name
                 <input aria-label="Shared colour name" value={colourCodeEditor.nextColourName} onChange={event => setColourCodeEditor(prev => prev ? { ...prev, nextColourName: event.target.value, colourNameTouched: true } : prev)} />
               </label>
-              <label className="bom-colour-edit-dual"><input type="checkbox" checked={colourCodeEditor.isDualSwatch} onChange={event => setColourCodeEditor(prev => prev ? { ...prev, isDualSwatch: event.target.checked, colourHexTouched: true } : prev)} /> Dual swatch / 双色色卡（不改变加价档位）</label>
+              <label className="bom-colour-edit-dual"><input type="checkbox" checked={colourCodeEditor.isDualSwatch} onChange={event => setColourCodeEditor(prev => prev ? { ...prev, isDualSwatch: event.target.checked, colourHexTouched: true } : prev)} /> Dual swatch (surcharge tier unchanged)</label>
               {[{ label: "Primary HEX", key: "nextColourHex" as const }, ...(colourCodeEditor.isDualSwatch ? [{ label: "Second HEX", key: "nextColourHex2" as const }] : [])].map(field => (
                 <div key={field.key}><span>{field.label}</span>
                   <div className="bom-colour-edit-hex">
@@ -7474,11 +7472,11 @@ export function BomAdminPanel({
                   </div>
                 </div>
               ))}
-              <small>HEX is optional. Empty keeps existing swatches. / HEX 可留空，保留原有色卡。</small>
-              {loadingColourCodeRuleLookup ? <small>Checking Brand + Code rule… / 正在查询共享标准…</small> : null}
-              {colourCodeRuleLookup?.hasNameConflict || colourCodeRuleLookup?.hasSwatchConflict ? <small>Brand + Code conflict: not auto-filled. Enter values manually. / 共享标准冲突，请确认后填写。</small> : null}
+              <small>HEX is optional. Empty keeps existing swatches.</small>
+              {loadingColourCodeRuleLookup ? <small>Checking Brand + Code rule…</small> : null}
+              {colourCodeRuleLookup?.hasNameConflict || colourCodeRuleLookup?.hasSwatchConflict ? <small>Brand + Code conflict: not auto-filled. Enter values manually.</small> : null}
               {colourSuggestions.map(candidate => {
-                const source = candidate.colourCode ? `Suggested from ${candidate.brand} · ${candidate.colourCode}` : "Approximate swatch from name / 名称近似色卡";
+                const source = candidate.colourCode ? `Suggested from ${candidate.brand} · ${candidate.colourCode}` : "Approximate swatch from name";
                 return <div className="bom-colour-edit-suggestion" key={`${source}|${candidate.colourHex}`}>
                   <span className="bom-colour-edit-swatch" style={{ background: parseOrderGeniusColourSwatch(candidate.colourHex).background }} />
                   <span>{source}<br /><code>{candidate.colourHex}</code></span>
@@ -8077,10 +8075,10 @@ export function BomAdminPanel({
                                   : [];
                                 const hasFinance = financeCountries.includes(c);
                                 return (
-                                  <td key={c} className="bom-fob-price-cell" title={periodTooltip || (hasConflict ? "FOB 基准待确认：付款条件记录存在不同价格，先在 BOM Admin 保存模板＋国家 Single 基准" : formatBomFobTooltip(c, baseFob, fob?.colourSurchargeEur, fob?.fobSourceMode, fob?.fobSourceCountryCode, countryRemark))} style={{ width: BOM_ADMIN_COUNTRY_COLUMN_WIDTH, minWidth: BOM_ADMIN_COUNTRY_COLUMN_WIDTH, textAlign: "right", cursor: "pointer", padding: "2px 4px" }}
+                                  <td key={c} className="bom-fob-price-cell" title={periodTooltip || (hasConflict ? "FOB varies by payment term. Save a Single base per template and country in BOM Admin first." : formatBomFobTooltip(c, baseFob, fob?.colourSurchargeEur, fob?.fobSourceMode, fob?.fobSourceCountryCode, countryRemark))} style={{ width: BOM_ADMIN_COUNTRY_COLUMN_WIDTH, minWidth: BOM_ADMIN_COUNTRY_COLUMN_WIDTH, textAlign: "right", cursor: "pointer", padding: "2px 4px" }}
                                     onClick={() => {
                                       if (hasConflict && !latestPeriod) {
-                                        setBomAdminError(`${bomTemplate} / ${c} 的 FOB 基准待确认；请先保存唯一 Single 基准。`);
+                                        setBomAdminError(`${bomTemplate} / ${c}: FOB base unconfirmed. Save a unique Single base first.`);
                                         return;
                                       }
                                       if (c === "NL") {
@@ -8654,15 +8652,15 @@ export function BomAdminPanel({
                 <section className="bom-fob-period-editor" aria-label="Date-specific base FOB periods">
                   <div className="bom-fob-period-head">
                     <div>
-                      <strong>{editFob.countryCode} · Price & released colours / 价格与释放颜色</strong>
-                      <span>No phases: use global default. With phases: each phase is independent; gaps have no quote. / 无阶段用全局；有阶段按阶段，空档无报价。</span>
+                      <strong>{editFob.countryCode} · Price & released colours</strong>
+                      <span>No phases: use global default. With phases: each phase is independent; gaps have no quote.</span>
                     </div>
                     {fobPeriodsLoading ? <LoadingSurface mode="inline" label="Loading…" /> : null}
                   </div>
                   <div className="bom-fob-focus" aria-label="Editing scope">
                     <button type="button" className="btn btn-sm btn-ghost" aria-pressed={fobPeriodDraft?.scope === "default"}
                       disabled={fobPeriodSaving || fobPeriodsLoading || (fobDraftDirty && fobPeriodDraft?.scope !== "default")}
-                      onClick={() => { if (fobPeriodDraft?.scope !== "default") { setFobPeriodDraft(defaultFobDraft(editFob, defaultColourCodes)); setFobPeriodError(""); } }}>Global default / 全局默认</button>
+                      onClick={() => { if (fobPeriodDraft?.scope !== "default") { setFobPeriodDraft(defaultFobDraft(editFob, defaultColourCodes)); setFobPeriodError(""); } }}>Global default</button>
                   {fobPeriods.length > 0 ? (
                     <>
                       {fobPeriods.map((period, index) => (
@@ -8673,19 +8671,19 @@ export function BomAdminPanel({
                               aria-pressed={fobPeriodDraft?.periodId === period.periodId}
                               aria-controls="bom-fob-period-draft"
                               onClick={() => { if (fobPeriodDraft?.periodId !== period.periodId) handleFobPeriodEdit(period); }}
-                            >P{index + 1}<small>{period.validFrom} → {period.validTo || "Open"} · {period.baseFobEur.toLocaleString()} EUR · 释放 {period.allowedColourCodes?.length ?? periodColours.length}/{periodColours.length}{period.allowedColourCodes === null ? "（不限）" : ""}</small></button>
+                            >P{index + 1}<small>{period.validFrom} → {period.validTo || "Open"} · {period.baseFobEur.toLocaleString()} EUR · Released {period.allowedColourCodes?.length ?? periodColours.length}/{periodColours.length}{period.allowedColourCodes === null ? " (all)" : ""}</small></button>
                       ))}
                     </>
                   ) : null}
                     <button type="button" className="btn btn-sm btn-ghost" disabled={fobPeriodSaving || fobPeriodsLoading || fobDraftDirty}
-                      onClick={() => { setFobPeriodError(""); setFobPeriodDraft(EMPTY_BOM_FOB_PERIOD_DRAFT); }}>New phase / 新增阶段</button>
+                      onClick={() => { setFobPeriodError(""); setFobPeriodDraft(EMPTY_BOM_FOB_PERIOD_DRAFT); }}>New phase</button>
                   </div>
-                  {fobDraftDirty ? <p role="status">Save or cancel changes before switching scope. / 请先保存或取消修改，再切换范围。</p> : null}
+                  {fobDraftDirty ? <p role="status">Save or cancel changes before switching scope.</p> : null}
                   {renderFobPeriodDraft()}
                   {fobPeriodDraft?.periodId ? <button type="button" className="btn btn-sm btn-ghost" disabled={fobPeriodSaving || fobDraftDirty}
-                    onClick={() => { const period = fobPeriods.find((row) => row.periodId === fobPeriodDraft.periodId); if (period) void handleFobPeriodDelete(period); }}>Delete selected phase / 删除当前阶段</button> : null}
+                    onClick={() => { const period = fobPeriods.find((row) => row.periodId === fobPeriodDraft.periodId); if (period) void handleFobPeriodDelete(period); }}>Delete selected phase</button> : null}
                   {periodDeletePreview ? <div role="status">
-                    {periodDeletePreview.lastPeriod ? <p>Restore saved global colours / 恢复已保存的全局颜色：{periodDeletePreview.defaultAllowedColourCodes == null ? "不限（含新色）" : periodDeletePreview.defaultAllowedColourCodes.join(", ") || "0 色"}</p> : null}
+                    {periodDeletePreview.lastPeriod ? <p>Restore saved global colours: {periodDeletePreview.defaultAllowedColourCodes == null ? "All colours, including future additions" : periodDeletePreview.defaultAllowedColourCodes.join(", ") || "0 colours"}</p> : null}
                     <p>Remove {periodDeletePreview.validFrom} → {periodDeletePreview.validTo || "Open"}? {periodDeletePreview.lastPeriod ? periodDeletePreview.defaultBaseFobEur != null ? `The undated Single base ${periodDeletePreview.defaultBaseFobEur.toLocaleString()} EUR will apply within template dates${periodDeletePreview.defaultBaseFobEur === 0 ? "; ordering stays paused" : ""}.` : "No undated default exists: no price after deletion." : "These dates will become a no-price gap; the default will not apply."}</p>
                     <button type="button" className="btn btn-sm btn-primary" disabled={fobPeriodSaving} onClick={() => void handleFobPeriodDelete(periodDeletePreview, periodDeletePreview.fingerprint)}>Confirm remove period</button>
                     <button type="button" className="btn btn-sm btn-ghost" disabled={fobPeriodSaving} onClick={() => setPeriodDeletePreview(null)}>Cancel removal</button>
@@ -8693,7 +8691,7 @@ export function BomAdminPanel({
                   {fobPeriodError && !fobPeriodDraft ? <div className="form-error" role="alert">{fobPeriodError}</div> : null}
                 </section>
               ) : renderFobPeriodDraft()}
-              <button type="button" className="btn btn-sm btn-ghost" disabled={fobPeriodSaving} onClick={() => setEditFob(null)}>Close / 关闭</button>
+              <button type="button" className="btn btn-sm btn-ghost" disabled={fobPeriodSaving} onClick={() => setEditFob(null)}>Close</button>
             </div>
           </div>
         </div>
@@ -8857,7 +8855,7 @@ function PaymentTermAdminPanel() {
                   <td>
                     {isEditing ? (
                       <input type="text" value={editForm.validTo} onChange={(e) => setEditForm({ ...editForm, validTo: e.target.value })} style={{ width: 80 }} placeholder="YYYY-MM or blank" />
-                    ) : (row.validTo || "至今")}
+                    ) : (row.validTo || "Open")}
                   </td>
                   <td>
                     {isEditing ? (

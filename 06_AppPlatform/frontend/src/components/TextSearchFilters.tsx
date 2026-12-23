@@ -98,7 +98,7 @@ export function TextSearchFilters({
           type="search"
           value={value.country}
           onChange={(event: ChangeEvent<HTMLInputElement>) => onChange("country", event.target.value)}
-          placeholder="e.g. Sweden / se / 瑞典"
+          placeholder="e.g. Sweden or SE"
         />
       </div>
       <div className="filter-group">

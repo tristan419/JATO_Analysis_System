@@ -20,17 +20,17 @@ export function DashboardRouteSkeleton({
         <div className="filter-sidebar-rail">
           <div className="filter-sidebar-rail-copy">
             <span className="page-kicker">01 / Filter Stack</span>
-            <strong className="filter-sidebar-rail-title">全维度筛选</strong>
-            <span className="dashboard-sidebar-caption">同步筛选元数据与默认市场范围</span>
+            <strong className="filter-sidebar-rail-title">Filters</strong>
+            <span className="dashboard-sidebar-caption">Loading filters and markets</span>
           </div>
         </div>
         <div className="filter-card filter-summary-card dashboard-route-skeleton-summary">
           <div className="kpi-card">
-            <span className="kpi-label">筛选后记录数</span>
+            <span className="kpi-label">Filtered records</span>
             <span className="dashboard-skeleton-line dashboard-skeleton-line--value" />
           </div>
           <div className="kpi-card">
-            <span className="kpi-label">品牌数</span>
+            <span className="kpi-label">Brands</span>
             <span className="dashboard-skeleton-line dashboard-skeleton-line--value" />
           </div>
         </div>

@@ -50,14 +50,14 @@ type CustomerInsightsPageProps = {
 
 const DEFAULT_BENCHMARK_COPY: BenchmarkSectionCopy = {
   chipLabel: "Curated benchmark sample",
-  loadingLabel: "正在整理北欧用户调研",
-  loadingDetail: "从 VOC Nordic 用户深访中聚合家庭画像、购车用途与典型 persona。",
-  occupationSubtitle: "职业主要集中在专业白领、教育、医疗与公共服务。",
-  powertrainSubtitle: "不是排斥转电，而是按冬季补能、家庭长途和 TCO 做现实权衡。",
-  philosophySubtitle: "用户在品牌、低碳、TCO 和科技体验之间做现实取舍。",
-  useCasesSubtitle: "家庭长途、滑雪、拖挂与通勤并存，强调全季节适应性。",
-  decisionFactorsSubtitle: "价格体系、补能便利、冬季能力和智能化都在前排。",
-  personaSubtitle: "把北欧家庭转电用户翻译成可直接用于产品和营销讨论的画像。",
+  loadingLabel: "Loading Nordic customer research",
+  loadingDetail: "Summarising households, vehicle use and personas from Nordic interviews.",
+  occupationSubtitle: "Most respondents work in professional services, education, healthcare or the public sector.",
+  powertrainSubtitle: "Winter charging, family trips and ownership costs shape interest in electric cars.",
+  philosophySubtitle: "Buyers balance brand, emissions, ownership costs and technology.",
+  useCasesSubtitle: "Families need year-round capability for long trips, skiing, towing and commuting.",
+  decisionFactorsSubtitle: "Price, convenient charging, winter performance and smart features rank highly.",
+  personaSubtitle: "Nordic families considering an electric car, grouped for product and marketing planning.",
 };
 
 function formatMetricValue(value: number | string): string {
@@ -96,26 +96,26 @@ function sanitizeFileNameSegment(value: string): string {
 }
 
 function buildSourceMetaLabel(items: CustomerInsightShareItem[] | undefined): string {
-  return items && items.length > 0 ? "来源 瑞典 / 北欧常看汽车论坛" : "来源 瑞典 / 北欧车主讨论网站";
+  return items && items.length > 0 ? "Source: Popular Swedish and Nordic car forums" : "Source: Swedish and Nordic owner communities";
 }
 
 function buildDeckSourceMetaLabel(deck: CustomerInsightDeckResponse | null): string {
   if (deck?.metadata.mode === "forum_live") {
-    return "来源 北欧公开论坛 / 评论页";
+    return "Source: Public Nordic forums and reviews";
   }
   return buildSourceMetaLabel(deck?.page.profile.sampleSources);
 }
 
 function buildDeckSourceDetail(deck: CustomerInsightDeckResponse | null): string {
   if (deck?.metadata.mode === "forum_live") {
-    return `覆盖 ${deck.metadata.coverageLabel}；只展示 observed forum VOC sections。`;
+    return `Coverage: ${deck.metadata.coverageLabel}. Only directly observed forum feedback is shown.`;
   }
   const sampleSources = deck?.page.profile.sampleSources;
   const attentionChannels = deck?.page.profile.attentionChannels;
   if ((sampleSources?.length ?? 0) === 0 && (attentionChannels?.length ?? 0) === 0) {
-    return "样本来源与购车信息渠道拆分展示。";
+    return "Sample sources are separate from buying research channels.";
   }
-  return "样本来源与购车信息渠道拆分展示。";
+  return "Sample sources are separate from buying research channels.";
 }
 
 function Panel({
@@ -181,7 +181,7 @@ function ProfileBlock({ title, items, wide = false }: { title: string; items: Cu
       {items.length > 0 ? (
         <ShareList items={items} variant="profile" />
       ) : (
-        <p className="version-comparison-empty">暂无可展示项</p>
+        <p className="version-comparison-empty">No data available</p>
       )}
     </section>
   );
@@ -189,7 +189,7 @@ function ProfileBlock({ title, items, wide = false }: { title: string; items: Cu
 
 function TagCloud({ items }: { items: string[] }) {
   if (items.length === 0) {
-    return <p className="version-comparison-empty">暂无可展示项</p>;
+    return <p className="version-comparison-empty">No data available</p>;
   }
   return (
     <div className="customer-insight-tag-cloud">
@@ -208,7 +208,7 @@ function EvidenceCardList({ cards }: { cards: CustomerInsightEvidenceCard[] }) {
   }, [cards]);
 
   if (cards.length === 0) {
-    return <p className="version-comparison-empty">暂无可回放的证据卡片</p>;
+    return <p className="version-comparison-empty">No source excerpts available</p>;
   }
   return (
     <div className="customer-insight-evidence-grid">
@@ -253,31 +253,31 @@ function EvidenceCardList({ cards }: { cards: CustomerInsightEvidenceCard[] }) {
                   }));
                 }}
               >
-                {expandedCards[card.url] ? "收起抓取内容" : "查看抓取内容"}
+                {expandedCards[card.url] ? "Hide source text" : "Show source text"}
               </button>
               {expandedCards[card.url] ? (
                 <div className="customer-insight-evidence-detail">
                   <div className="customer-insight-evidence-detail-meta">
-                    <span>发布时间：{formatEvidenceTimestamp(card.publishedAt)}</span>
-                    <span>抓取时间：{formatEvidenceTimestamp(card.collectedAt)}</span>
-                    {card.qualityScore ? <span>质量分：{card.qualityScore}</span> : null}
+                    <span>Published: {formatEvidenceTimestamp(card.publishedAt)}</span>
+                    <span>Collected: {formatEvidenceTimestamp(card.collectedAt)}</span>
+                    {card.qualityScore ? <span>Quality score: {card.qualityScore}</span> : null}
                     {card.observationCount ? <span>Observation：{card.observationCount}</span> : null}
                   </div>
                   {card.excerpt ? (
                     <div className="customer-insight-evidence-copy">
-                      <strong>页面摘录</strong>
+                      <strong>Page excerpt</strong>
                       <p>{card.excerpt}</p>
                     </div>
                   ) : null}
                   {card.contentPreview ? (
                     <div className="customer-insight-evidence-copy">
-                      <strong>抓取正文预览{card.contentTruncated ? "（已截断）" : ""}</strong>
+                      <strong>Source text{card.contentTruncated ? " (truncated)" : ""}</strong>
                       <p>{card.contentPreview}</p>
                     </div>
                   ) : null}
                   {card.observations.length > 0 ? (
                     <div className="customer-insight-evidence-copy">
-                      <strong>命中的观察句</strong>
+                      <strong>Supporting quotes</strong>
                       <div className="customer-insight-evidence-observations">
                         {card.observations.map((observation, index) => (
                           <article
@@ -328,7 +328,7 @@ function buildHorizontalBarTrace(items: CustomerInsightShareItem[], color: strin
         color,
         opacity: 0.9,
       },
-      hovertemplate: "%{y}<br>占比: %{x:.0f}%<extra></extra>",
+      hovertemplate: "%{y}<br>Share: %{x:.0f}%<extra></extra>",
     } as Data,
   ];
 }
@@ -357,7 +357,7 @@ export function CustomerInsightsPage({
   modeOptions = DEFAULT_MODE_OPTIONS,
   slideCode = "10",
   exportFilePrefix = "customer-insights",
-  errorTitle = "北欧用户调研加载失败",
+  errorTitle = "Could not load Nordic research",
   benchmarkCopy: benchmarkCopyOverrides,
 }: CustomerInsightsPageProps = {}) {
   const availableModes = modeOptions.length > 0 ? modeOptions : DEFAULT_MODE_OPTIONS;
@@ -458,7 +458,7 @@ export function CustomerInsightsPage({
   });
   const sourceMetaLabel = useMemo(() => buildDeckSourceMetaLabel(deck), [deck]);
   const sourceDetail = useMemo(() => buildDeckSourceDetail(deck), [deck]);
-  const sampleUnitLabel = deck?.metadata.sampleUnitLabel === "docs" ? "文档" : "样本";
+  const sampleUnitLabel = deck?.metadata.sampleUnitLabel === "docs" ? "documents" : "responses";
   const forumLive = page?.forumLive;
   const forumSourceMix = forumLive?.sourceMix ?? [];
   const forumSiteTypes = forumLive?.siteTypes ?? [];
@@ -522,7 +522,7 @@ export function CustomerInsightsPage({
           <div className="market-scan-toolbar-group market-scan-toolbar-group--settings">
             {availableModes.length > 1 ? (
               <label className="market-scan-field">
-                <span>数据模式</span>
+                <span>Data mode</span>
                 <select
                   value={mode}
                   onChange={(event) => {
@@ -540,7 +540,7 @@ export function CustomerInsightsPage({
             ) : null}
             {mode === "forum_live" ? (
               <label className="market-scan-field">
-                <span>live 国家</span>
+                <span>Live market</span>
                 <select
                   value={forumCountryFilter}
                   onChange={(event) => setForumCountryFilter(event.target.value)}
@@ -560,7 +560,7 @@ export function CustomerInsightsPage({
               {mode === "benchmark" ? benchmarkCopy.chipLabel : "Observed-only live forum deck"}
             </span>
             {mode === "forum_live" && deck?.metadata.coverageLabel ? (
-              <span className="market-scan-toolbar-chip">覆盖 {deck.metadata.coverageLabel}</span>
+              <span className="market-scan-toolbar-chip">Coverage {deck.metadata.coverageLabel}</span>
             ) : null}
           </div>
         </section>
@@ -568,7 +568,7 @@ export function CustomerInsightsPage({
         <PageBannerStack
           items={[
             ...(error ? [{ id: "customer-insights-error", tone: "error" as const, title: errorTitle, message: error }] : []),
-            ...(exportError ? [{ id: "customer-insights-export-error", tone: "error" as const, title: "PNG 导出失败", message: exportError }] : []),
+            ...(exportError ? [{ id: "customer-insights-export-error", tone: "error" as const, title: "PNG export failed", message: exportError }] : []),
           ]}
         />
 
@@ -576,11 +576,11 @@ export function CustomerInsightsPage({
           <PageLoadingShell
             preview={slidePreview}
             kicker="VOC"
-            label={mode === "benchmark" ? benchmarkCopy.loadingLabel : "正在整理 live forum VOC"}
+            label={mode === "benchmark" ? benchmarkCopy.loadingLabel : "Loading forum feedback"}
             detail={
               mode === "benchmark"
                 ? benchmarkCopy.loadingDetail
-                : "从已生成的公开论坛 / 评论页 deck 中聚合 observed evidence、痛点与决策因素。"
+                : "Summarising evidence, concerns and decisions from public forums and reviews."
             }
           />
         ) : null}
@@ -602,7 +602,7 @@ export function CustomerInsightsPage({
                 </div>
                 <div className="market-scan-slide-meta">
                   <span className="market-scan-slide-tag">{sampleUnitLabel} {deck.metadata.respondentCount}</span>
-                  <span className="market-scan-slide-tag">数据源 {deck.metadata.datasetLabel}</span>
+                  <span className="market-scan-slide-tag">Source {deck.metadata.datasetLabel}</span>
                   <span className="market-scan-slide-tag">{deck.metadata.modeLabel}</span>
                   <span className="market-scan-slide-tag">{sourceMetaLabel}</span>
                 </div>
@@ -618,7 +618,7 @@ export function CustomerInsightsPage({
                 <section className="market-scan-callout customer-insight-callout">
                   <div className="customer-insight-callout-head">
                     <span className="market-scan-panel-eyebrow">{isForumLive ? "Observed Forum VOC" : "Core Target User"}</span>
-                    <strong>{isForumLive ? "公开论坛 live VOC 结论" : "核心目标用户结论"}</strong>
+                    <strong>{isForumLive ? "Live forum insights" : "Target customer insights"}</strong>
                   </div>
                   <div className="customer-insight-conclusion-grid">
                     {page.conclusionCards.map((card) => (
@@ -637,45 +637,45 @@ export function CustomerInsightsPage({
                     <div className="market-scan-grid customer-insight-grid customer-insight-grid--upper">
                       <Panel
                         eyebrow="Coverage"
-                        title="来源与覆盖"
+                        title="Sources and coverage"
                         subtitle={sourceDetail}
                       >
                         <div className="customer-insight-profile-grid">
-                          <ProfileBlock title="来源站点" items={forumSourceMix} wide />
-                          <ProfileBlock title="站点类型" items={forumSiteTypes} wide />
-                          <ProfileBlock title="语言" items={forumLanguages} />
-                          <ProfileBlock title="发布层级" items={forumPublishTiers} />
+                          <ProfileBlock title="Source sites" items={forumSourceMix} wide />
+                          <ProfileBlock title="Site types" items={forumSiteTypes} wide />
+                          <ProfileBlock title="Languages" items={forumLanguages} />
+                          <ProfileBlock title="Publication tier" items={forumPublishTiers} />
                         </div>
                       </Panel>
 
                       <Panel
                         eyebrow="Sentiment"
-                        title="情绪分布"
-                        subtitle="当前为 document-level 主情绪，只作为粗粒度背景层。"
+                        title="Sentiment"
+                        subtitle="Dominant sentiment per document, for context only."
                       >
                         {forumSentiment.length > 0 ? (
                           <ShareList items={forumSentiment} />
                         ) : (
-                          <p className="version-comparison-empty">暂无可展示项</p>
+                          <p className="version-comparison-empty">No data available</p>
                         )}
                       </Panel>
 
                       <Panel
                         eyebrow="Ownership"
-                        title="使用阶段 / 关注位"
-                        subtitle="forum live 模式里保留 heuristic ownership / energy-stage hits。"
+                        title="Ownership stage and interests"
+                        subtitle="Ownership and energy transition stages are inferred from forum posts."
                       >
                         {forumOwnershipStages.length > 0 ? (
                           <ShareList items={forumOwnershipStages} />
                         ) : (
-                          <p className="version-comparison-empty">暂无可展示项</p>
+                          <p className="version-comparison-empty">No data available</p>
                         )}
                       </Panel>
 
                       <Panel
                         eyebrow="Boundaries"
                         title="Observed vs inferred"
-                        subtitle="live 模式只展示 public VOC 里可直接观测到的 section。"
+                        subtitle="Only topics observed in public feedback are shown."
                       >
                         <div className="customer-insight-forum-sections">
                           <div>
@@ -693,45 +693,45 @@ export function CustomerInsightsPage({
                     <div className="market-scan-grid customer-insight-grid customer-insight-grid--lower">
                       <Panel
                         eyebrow="Pain Points"
-                        title="高频痛点"
-                        subtitle="来自 publish-ready 文档的 observation / mention 聚合。"
+                        title="Common concerns"
+                        subtitle="Observations and mentions in reviewed documents."
                       >
                         {forumPainPoints.length > 0 ? (
                           <ShareList items={forumPainPoints} />
                         ) : (
-                          <p className="version-comparison-empty">暂无可展示项</p>
+                          <p className="version-comparison-empty">No data available</p>
                         )}
                       </Panel>
 
                       <Panel
                         eyebrow="Product Signals"
-                        title="产品信号"
-                        subtitle="当前 live 讨论里最稳定出现的产品维度。"
+                        title="Product signals"
+                        subtitle="Product features that recur most often in current discussions."
                       >
                         {forumProductSignals.length > 0 ? (
                           <ShareList items={forumProductSignals} />
                         ) : (
-                          <p className="version-comparison-empty">暂无可展示项</p>
+                          <p className="version-comparison-empty">No data available</p>
                         )}
                       </Panel>
 
                       <Panel
                         eyebrow="Decision Factors"
-                        title="决策因素"
-                        subtitle="从产品信号与痛点反推出的高层 reason cluster。"
+                        title="Decision factors"
+                        subtitle="Reasons inferred from product signals and concerns."
                       >
                         {forumDecisionFactors.length > 0 ? (
                           <ShareList items={forumDecisionFactors} />
                         ) : (
-                          <p className="version-comparison-empty">暂无可展示项</p>
+                          <p className="version-comparison-empty">No data available</p>
                         )}
                       </Panel>
                     </div>
 
                     <Panel
                       eyebrow="Evidence Cards"
-                      title="可回放证据"
-                      subtitle="保留来源、信号、snippet，并可直接展开查看抓取到的正文预览与命中观察句。"
+                      title="Source evidence"
+                      subtitle="Expand a source to read its text and supporting quotes."
                     >
                       <EvidenceCardList cards={forumEvidenceCards} />
                     </Panel>
@@ -741,22 +741,22 @@ export function CustomerInsightsPage({
                     <div className="market-scan-grid customer-insight-grid customer-insight-grid--upper">
                       <Panel
                         eyebrow="Profile Mix"
-                        title="基础画像"
+                        title="Customer profile"
                         subtitle={sourceDetail}
                       >
                         <div className="customer-insight-profile-grid">
-                          <ProfileBlock title="样本来源" items={compactProfile.sampleSources} wide />
-                          <ProfileBlock title="关注渠道" items={compactProfile.attentionChannels} wide />
-                          <ProfileBlock title="性别" items={compactProfile.gender} />
-                          <ProfileBlock title="年龄" items={compactProfile.age} />
-                          <ProfileBlock title="家庭" items={compactProfile.household} />
-                          <ProfileBlock title="周通勤" items={compactProfile.weeklyCommute} />
+                          <ProfileBlock title="Sample sources" items={compactProfile.sampleSources} wide />
+                          <ProfileBlock title="Research channels" items={compactProfile.attentionChannels} wide />
+                          <ProfileBlock title="Gender" items={compactProfile.gender} />
+                          <ProfileBlock title="Age" items={compactProfile.age} />
+                          <ProfileBlock title="Household" items={compactProfile.household} />
+                          <ProfileBlock title="Weekly commute" items={compactProfile.weeklyCommute} />
                         </div>
                       </Panel>
 
                       <Panel
                         eyebrow="Occupation"
-                        title="工作领域"
+                        title="Occupation"
                         subtitle={benchmarkCopy.occupationSubtitle}
                       >
                         <ShareList items={compactOccupation} />
@@ -764,7 +764,7 @@ export function CustomerInsightsPage({
 
                       <Panel
                         eyebrow="Powertrain"
-                        title="动力 / 转电取向"
+                        title="Powertrain and EV preferences"
                         subtitle={benchmarkCopy.powertrainSubtitle}
                       >
                         <ShareList items={compactPowertrain} />
@@ -772,7 +772,7 @@ export function CustomerInsightsPage({
 
                       <Panel
                         eyebrow="Philosophy"
-                        title="购车判断逻辑"
+                        title="Purchase priorities"
                         subtitle={benchmarkCopy.philosophySubtitle}
                       >
                         <ShareList items={compactPhilosophy} />
@@ -782,7 +782,7 @@ export function CustomerInsightsPage({
                     <div className="market-scan-grid customer-insight-grid customer-insight-grid--lower">
                       <Panel
                         eyebrow="Use Cases"
-                        title="购车用途"
+                        title="Vehicle use"
                         subtitle={benchmarkCopy.useCasesSubtitle}
                       >
                         <div className="customer-insight-chart">
@@ -796,7 +796,7 @@ export function CustomerInsightsPage({
 
                       <Panel
                         eyebrow="Decision Factors"
-                        title="购车关注因素"
+                        title="Buying factors"
                         subtitle={benchmarkCopy.decisionFactorsSubtitle}
                       >
                         <div className="customer-insight-chart">
@@ -841,7 +841,7 @@ export function CustomerInsightsPage({
             <section className="market-scan-toolbar market-scan-toolbar--bottom customer-insight-export-toolbar">
               <div className="market-scan-toolbar-group market-scan-toolbar-group--settings">
                 <label className="market-scan-field">
-                  <span>导出尺寸</span>
+                  <span>Export size</span>
                   <select
                     value={exportPresetKey}
                     onChange={(event) => setExportPresetKey(event.target.value as (typeof EXPORT_PRESETS)[number]["key"])}
@@ -861,7 +861,7 @@ export function CustomerInsightsPage({
                   onClick={() => { void handleExportSlide(); }}
                   disabled={exportingSlide}
                 >
-                  {exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}
+                  {exportingSlide ? "Exporting PNG…" : "Export slide as PNG"}
                 </button>
                 <span className="market-scan-toolbar-chip">{exportPreset.width} x {exportPreset.height}</span>
                 <span className="market-scan-toolbar-chip">{deck.metadata.respondentCount} {deck.metadata.sampleUnitLabel}</span>

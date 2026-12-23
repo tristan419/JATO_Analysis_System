@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { animate } from "animejs";
 
@@ -74,7 +75,7 @@ function groupCurrentPrices(prices: CurrentPrice[]) {
 }
 
 function summarizeCurrentPriceTrims(prices: CurrentPrice[]) {
-  const trims = Array.from(new Set(prices.map((price) => price.officialTrim || price.jatoTrim || "未命名 Trim")));
+  const trims = Array.from(new Set(prices.map((price) => price.officialTrim || price.jatoTrim || "Unnamed trim")));
 
   if (trims.length <= 3) {
     return trims.join(" / ");
@@ -122,8 +123,8 @@ function formatPriceHistoryWindow(entry: PriceHistoryEntry) {
   const end = entry.validToUtc
     ? formatCurrentPriceDate(entry.validToUtc)
     : entry.lastConfirmedAtUtc && entry.lastConfirmedAtUtc !== entry.validFromUtc
-      ? `当前（最近确认 ${formatCurrentPriceDate(entry.lastConfirmedAtUtc)}）`
-      : "当前";
+      ? `Current (last confirmed ${formatCurrentPriceDate(entry.lastConfirmedAtUtc)})`
+      : "Current";
   return `${start} → ${end}`;
 }
 
@@ -131,11 +132,11 @@ function getCurrentPriceSourceTypeLabel(price: CurrentPrice) {
   switch ((price.sourceType || "").trim().toLowerCase()) {
     case "manufacturer_official":
     case "official_configurator":
-      return "官网";
+      return "Official";
     case "reference_catalog":
-      return "第三方";
+      return "Third party";
     default:
-      return price.sourceType || "未知来源";
+      return price.sourceType || "Unknown source";
   }
 }
 
@@ -324,7 +325,7 @@ export function MsrpPage() {
       });
       setSelectedPrice(null);
       setDetailCollapsed(false);
-      setNotice(`${price.brand} ${price.jatoModel} / ${price.jatoTrim} 已打回 Review，并从 Current Prices 中移除。`);
+      setNotice(`${price.brand} ${price.jatoModel} / ${price.jatoTrim} returned to review and removed from Current Prices.`);
       await refreshPrices(appliedTextFilters);
     } catch (err) {
       setError((err as Error).message);
@@ -538,8 +539,8 @@ export function MsrpPage() {
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
         onToggle={() => setHeroCollapsed((c) => !c)}
-        expandedLabel="展开 MSRP 概览"
-        collapsedLabel="收起 MSRP 概览"
+        expandedLabel="Expand MSRP overview"
+        collapsedLabel="Collapse MSRP overview"
         expandedTitle="Expand MSRP overview"
         collapsedTitle="Collapse MSRP overview"
         className="header-card dashboard-hero crud-hero"
@@ -548,7 +549,7 @@ export function MsrpPage() {
             <div className="dashboard-hero-copy crud-hero-copy">
               <span className="page-kicker">06 / MSRP</span>
               <h1>Current Prices Deck</h1>
-              <p>查看已物化的 MSRP 当前价格，触发 materialize 重新计算最新价格快照。</p>
+              <p>View saved MSRP prices or run Materialize to refresh the latest price snapshot.</p>
               <div className="dashboard-hero-inline-summary">
                 <span className="selection-ribbon-label">Scope</span>
                 <span className="selection-ribbon-value">
@@ -560,22 +561,22 @@ export function MsrpPage() {
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Prices</span>
                 <strong className="hero-meta-value">{prices.length}</strong>
-                <span className="hero-meta-subvalue">物化记录数</span>
+                <span className="hero-meta-subvalue">Saved records</span>
               </div>
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Countries</span>
                 <strong className="hero-meta-value">{uniqueCountries}</strong>
-                <span className="hero-meta-subvalue">覆盖市场</span>
+                <span className="hero-meta-subvalue">Markets</span>
               </div>
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Brands</span>
                 <strong className="hero-meta-value">{uniqueBrands}</strong>
-                <span className="hero-meta-subvalue">覆盖品牌</span>
+                <span className="hero-meta-subvalue">Brands</span>
               </div>
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Price Alerts</span>
                 <strong className="hero-meta-value">{priceAlertCount}</strong>
-                <span className="hero-meta-subvalue">发生过价格波动</span>
+                <span className="hero-meta-subvalue">Price changes</span>
               </div>
               <div className={`hero-meta-block hero-meta-block-immersive${financeLoading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Monthly Offers</span>
@@ -593,7 +594,7 @@ export function MsrpPage() {
               <span className="dashboard-hero-chip">{modelFilter || "All models"}</span>
             </div>
             <div className="dashboard-hero-rail-actions">
-              <button type="button" className="btn btn-sm btn-ghost" onClick={resetTextFilters}>重置</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={resetTextFilters}>Reset</button>
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
@@ -606,7 +607,7 @@ export function MsrpPage() {
                   void refreshFinanceObservations(appliedTextFilters);
                 }}
               >
-                刷新
+                Refresh
               </button>
               <button
                 type="button"
@@ -623,8 +624,8 @@ export function MsrpPage() {
 
       <PageBannerStack
         items={[
-          ...(error ? [{ id: "msrp-error", tone: "error" as const, title: "MSRP 加载失败", message: error }] : []),
-          ...(financeError ? [{ id: "msrp-finance-error", tone: "error" as const, title: "Finance 加载失败", message: financeError }] : []),
+          ...(error ? [{ id: "msrp-error", tone: "error" as const, title: "Could not load MSRP", message: error }] : []),
+          ...(financeError ? [{ id: "msrp-finance-error", tone: "error" as const, title: "Could not load financing data", message: financeError }] : []),
           ...(notice ? [{ id: "msrp-notice", tone: "info" as const, message: notice }] : []),
         ]}
       />
@@ -635,7 +636,7 @@ export function MsrpPage() {
             <div>
               <div className="card-title">Materialize Result</div>
             </div>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMaterializeResult(null)}>关闭</button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setMaterializeResult(null)}>Close</button>
           </div>
           <div className="admin-json-preview">
             <pre>{JSON.stringify(materializeResult, null, 2)}</pre>
@@ -646,7 +647,7 @@ export function MsrpPage() {
       {/* ── Filters ─────────────────────────────── */}
       <div className="card crud-card">
         <div className="detail-section-head">
-          <div><div className="card-title">过滤</div></div>
+          <div><div className="card-title">Filter</div></div>
         </div>
         <div className="crud-toolbar-grid">
           <TextSearchFilters
@@ -656,7 +657,7 @@ export function MsrpPage() {
             modelPlaceholder="e.g. XC60 / Model 3"
           />
         </div>
-        <p className="section-note">Country 支持别名检索，例如 Sweden、se、SE、瑞典 会命中同一市场。Brand 和 Model 支持模糊搜索，停止输入约 0.3 秒后会自动应用。</p>
+        <p className="section-note">Country aliases such as Sweden, se and SE match the same market. Partial brand and model names are accepted. Filters apply 0.3 seconds after typing stops.</p>
       </div>
 
       {/* ── Prices Table ────────────────────────── */}
@@ -664,7 +665,7 @@ export function MsrpPage() {
         <div className="detail-section-head">
           <div>
             <div className="card-title">Current Prices</div>
-            <p className="section-note">按 country / brand / model 收纳，由 materialize 端点生成最新价格快照。{loading && prices.length > 0 ? " 正在后台同步最新筛选…" : ""}</p>
+            <p className="section-note">Latest price snapshot by country, brand and model.{loading && prices.length > 0 ? " Updating results…" : ""}</p>
           </div>
           <div className="crud-table-toolbar">
             <div className="btn-group">
@@ -674,7 +675,7 @@ export function MsrpPage() {
                 disabled={priceGroups.length === 0}
                 onClick={() => setAllGroupsExpanded(true)}
               >
-                全部展开
+                Expand all
               </button>
               <button
                 type="button"
@@ -682,7 +683,7 @@ export function MsrpPage() {
                 disabled={priceGroups.length === 0}
                 onClick={() => setAllGroupsExpanded(false)}
               >
-                全部收起
+                Collapse all
               </button>
             </div>
             <div className="table-status-chip table-status-chip--compact">
@@ -694,7 +695,7 @@ export function MsrpPage() {
         </div>
 
         {showLoadingOverlay && (
-          <LoadingSurface mode="overlay" label="正在加载" detail="同步当前价格" kicker="MSRP" />
+          <LoadingSurface mode="overlay" label="Loading" detail="Syncing current prices" kicker="MSRP" />
         )}
 
         <div className="table-wrapper">
@@ -747,7 +748,7 @@ export function MsrpPage() {
                           >
                             <span className="data-table-group-toggle-mark">{expanded ? "-" : "+"}</span>
                             <span className="data-table-group-copy">
-                              <span className="data-table-group-title">{group.country} / {group.brand} / {group.model}</span>
+                              <span className="data-table-group-title">{englishLabel(group.country)} / {group.brand} / {group.model}</span>
                               <span className="data-table-group-subtitle">
                                 {group.items.length} trims · {summarizeCurrentPriceTrims(group.items)}
                               </span>
@@ -773,7 +774,7 @@ export function MsrpPage() {
                           data-current-price-id={p.id}
                           className={selectedPrice?.id === p.id ? "is-selected" : ""}
                         >
-                          <td>{p.country}</td>
+                          <td>{englishLabel(p.country)}</td>
                           <td><strong>{p.brand}</strong></td>
                           <td>{p.jatoModel}</td>
                           <td>{p.jatoTrim}</td>
@@ -814,7 +815,7 @@ export function MsrpPage() {
                           </td>
                           <td>{formatCurrentPriceDate(lastPriceChangeAtUtc)}</td>
                           <td>{formatCurrentPriceDate(updatedAtUtc)}</td>
-                          <td><button type="button" className="btn btn-xs btn-ghost" onClick={() => openPriceDetail(p)}>详情</button></td>
+                          <td><button type="button" className="btn btn-xs btn-ghost" onClick={() => openPriceDetail(p)}>Details</button></td>
                         </tr>
                       );
                     })}
@@ -822,7 +823,7 @@ export function MsrpPage() {
                 );
               })}
               {prices.length === 0 && !loading && (
-                <tr><td colSpan={14}><div className="crud-empty-state">暂无价格记录，请先执行 Materialize</div></td></tr>
+                <tr><td colSpan={14}><div className="crud-empty-state">No prices yet. Run Materialize first.</div></td></tr>
               )}
             </tbody>
           </table>
@@ -835,7 +836,7 @@ export function MsrpPage() {
           <div className="detail-section-head review-detail-dock-head">
             <div>
               <div className="card-title">Price Detail</div>
-              <p className="section-note">{selectedPrice.brand} {selectedPrice.jatoModel} — {selectedPrice.country}</p>
+              <p className="section-note">{selectedPrice.brand} {selectedPrice.jatoModel} — {englishLabel(selectedPrice.country)}</p>
             </div>
             <div className="review-detail-dock-actions">
               {selectedPrice.sourceUrl && (
@@ -851,16 +852,16 @@ export function MsrpPage() {
                   void handleReturnToReview();
                 }}
               >
-                {remapping ? "打回中…" : "打回 Review"}
+                {remapping ? "Returning to review…" : "Return to review"}
               </button>
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
                 onClick={() => setDetailCollapsed((current) => !current)}
               >
-                {detailCollapsed ? "展开" : "收起"}
+                {detailCollapsed ? "Expand" : "Collapse"}
               </button>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSelectedPrice(null); setDetailCollapsed(false); }}>关闭</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSelectedPrice(null); setDetailCollapsed(false); }}>Close</button>
             </div>
           </div>
 
@@ -869,7 +870,7 @@ export function MsrpPage() {
               <div className="admin-detail-grid">
             <div className="admin-detail-item">
               <span className="admin-detail-label">Country</span>
-              <span className="admin-detail-value">{selectedPrice.country}</span>
+              <span className="admin-detail-value">{englishLabel(selectedPrice.country)}</span>
             </div>
             <div className="admin-detail-item">
               <span className="admin-detail-label">Brand</span>
@@ -950,7 +951,7 @@ export function MsrpPage() {
             <div className="admin-detail-item">
               <span className="admin-detail-label">Source URL</span>
               <span className="admin-detail-value">
-                {selectedPrice.sourceUrl ? <a href={selectedPrice.sourceUrl} target="_blank" rel="noreferrer">打开来源</a> : "—"}
+                {selectedPrice.sourceUrl ? <a href={selectedPrice.sourceUrl} target="_blank" rel="noreferrer">Open source</a> : "—"}
               </span>
             </div>
             <div className="admin-detail-item">
@@ -966,7 +967,7 @@ export function MsrpPage() {
               <div className="detail-section-head">
                 <div>
                   <div className="card-title">Monthly / Finance Offers</div>
-                  <p className="section-note">按 country / brand / model 匹配 finance_observations，保留官网抓取来源。</p>
+                  <p className="section-note">Finance observations matched by country, brand and model with official source links.</p>
                 </div>
               </div>
 
@@ -991,21 +992,21 @@ export function MsrpPage() {
                 </div>
               ) : (
                 <div className="crud-empty-state">
-                  {financeLoading ? "正在匹配月供观测" : "当前价格没有匹配到月供 / lease / finance observation"}
+                  {financeLoading ? "Matching monthly payments" : "No matching payment, lease or finance observations for this price"}
                 </div>
               )}
 
               <div className="detail-section-head">
                 <div>
                   <div className="card-title">Price History</div>
-                  <p className="section-note">按 valid_from / valid_to 压缩后的价格时段；同价时刷新最近确认时间，不重复开新段。</p>
+                  <p className="section-note">Price periods are grouped by validity dates. Confirming an unchanged price updates the date without creating a new period.</p>
                 </div>
               </div>
 
               {priceHistoryError && <div className="alert alert-error">{priceHistoryError}</div>}
 
               {priceHistoryLoading ? (
-                <LoadingSurface mode="inline" label="正在加载价格历史" detail="同步价格时段" kicker="MSRP" />
+                <LoadingSurface mode="inline" label="Loading price history" detail="Syncing price periods" kicker="MSRP" />
               ) : (
                 <div className="price-history-visual-stack">
                   <div className="price-history-visual-card">
@@ -1029,13 +1030,13 @@ export function MsrpPage() {
                             <td>{formatCurrentPriceNumber(entry.msrpValue)} {entry.currency}</td>
                             <td>{formatCurrentPriceNumber(entry.sourceMsrpValue)} {entry.sourceCurrency}</td>
                             <td>{entry.startedByObservationId}</td>
-                            <td>{entry.endedByObservationId || "当前"}</td>
+                            <td>{entry.endedByObservationId || "Current"}</td>
                           </tr>
                         ))}
                         {priceHistory.length === 0 && (
                           <tr>
                             <td colSpan={5}>
-                              <div className="crud-empty-state">暂无价格历史记录</div>
+                              <div className="crud-empty-state">No price history available</div>
                             </td>
                           </tr>
                         )}
@@ -1067,10 +1068,10 @@ export function MsrpPage() {
               <section className="msrp-finance-flip-face msrp-finance-flip-front">
                 <div className="detail-section-head">
                   <div>
-                    <span className="page-kicker">{selectedFinanceObservation.country} / {getFinanceObservationLabel(selectedFinanceObservation)}</span>
+                    <span className="page-kicker">{englishLabel(selectedFinanceObservation.country)} / {getFinanceObservationLabel(selectedFinanceObservation)}</span>
                     <h3>{getFinanceObservationModelLabel(selectedFinanceObservation)}</h3>
                   </div>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedFinanceObservation(null)}>关闭</button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedFinanceObservation(null)}>Close</button>
                 </div>
                 <div className="msrp-finance-flip-hero-value">
                   {formatFinanceMonthlyPayment(selectedFinanceObservation)}
@@ -1108,7 +1109,7 @@ export function MsrpPage() {
                     <span className="page-kicker">Offer terms</span>
                     <h3>{selectedFinanceObservation.officialModel} {selectedFinanceObservation.officialTrim}</h3>
                   </div>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedFinanceObservation(null)}>关闭</button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectedFinanceObservation(null)}>Close</button>
                 </div>
                 <div className="admin-detail-grid">
                   <div className="admin-detail-item">

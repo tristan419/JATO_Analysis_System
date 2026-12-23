@@ -432,7 +432,7 @@ async function main() {
 
   const powertrainCheckbox = () => page
     .locator('.filter-card')
-    .filter({ has: page.locator('.filter-card-title', { hasText: '动总规整' }) })
+    .filter({ has: page.locator('.filter-card-title', { hasText: 'Powertrain' }) })
     .first()
     .locator('label')
     .filter({ hasText: 'BEV' })
@@ -492,7 +492,7 @@ async function main() {
     await page.getByRole('heading', { name: 'Dashboard Control View' }).waitFor();
     assert.equal(await powertrainCheckbox().isChecked(), true, 'Dashboard should hydrate query-selected powertrain');
 
-    const specHref = await page.getByRole('link', { name: '打开 Specification Page' }).getAttribute('href');
+    const specHref = await page.getByRole('link', { name: 'Open Specifications' }).getAttribute('href');
     assert.equal(specHref, '/specification?powertrain=BEV&make=BMW&model=iX1', 'Dashboard share link should keep active query');
 
     const bootSnapshot = snapshot();
@@ -508,7 +508,7 @@ async function main() {
       await route.continue();
     }, { times: 1 });
     try {
-      await page.getByRole('link', { name: '打开 Specification Page' }).click();
+      await page.getByRole('link', { name: 'Open Specifications' }).click();
       await page.waitForURL('**/specification?powertrain=BEV&make=BMW&model=iX1');
       await page.locator('.dashboard-route-skeleton').getByText('Specification detail loading').waitFor();
       assert.equal(await page.getByRole('heading', { name: 'Dashboard Control View' }).count(), 0);
@@ -519,7 +519,7 @@ async function main() {
     await page.getByRole('heading', { name: 'Specification / Detail Explorer' }).waitFor();
     assert.equal(await powertrainCheckbox().isChecked(), true, 'Specification should reuse selected powertrain');
     await waitForCondition(() => counters.detail >= 1, 'specification detail request');
-    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
+    await page.locator('table.data-table tbody').filter({ hasText: 'Germany' }).waitFor();
 
     const afterSpecification = snapshot();
     assertSharedBootStable(bootSnapshot, afterSpecification, 'Dashboard -> Specification');
@@ -528,7 +528,7 @@ async function main() {
     await page.reload({ waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Specification / Detail Explorer' }).waitFor();
     assert.equal(await powertrainCheckbox().isChecked(), true, 'Specification refresh should preserve selected powertrain');
-    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
+    await page.locator('table.data-table tbody').filter({ hasText: 'Germany' }).waitFor();
     assert.equal(new URL(page.url()).search, '?powertrain=BEV&make=BMW&model=iX1', 'Specification refresh should preserve query');
 
     const afterSpecificationRefresh = snapshot();
@@ -541,7 +541,7 @@ async function main() {
     await pageSize.selectOption('50');
     assert.equal((await changedDetail).status(), 200);
     await page.locator('.specification-toolbar button:enabled').first().waitFor();
-    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
+    await page.locator('table.data-table tbody').filter({ hasText: 'Germany' }).waitFor();
     assert.equal(counters.detail, afterSpecificationRefresh.detail + 1,
       'Changing the page size should request the new projection once');
     const next = page.locator('.pagination button').last();
@@ -555,10 +555,10 @@ async function main() {
     await page.getByText(/Page temporarily unavailable/).first().waitFor({ timeout: 5000 });
     assert.equal(await previous.isDisabled(), true, 'Failed page 2 must leave pagination on page 1');
     await next.click();
-    await page.locator('.pagination-status').filter({ hasText: '第 2 页' }).waitFor({ timeout: 5000 });
+    await page.locator('.pagination-status').filter({ hasText: 'Page 2' }).waitFor({ timeout: 5000 });
     assert.equal(await next.isDisabled(), true, 'A full final page must not lead to an empty page');
     await previous.click();
-    await page.locator('.pagination-status').filter({ hasText: '第 1 页' }).waitFor({ timeout: 5000 });
+    await page.locator('.pagination-status').filter({ hasText: 'Page 1' }).waitFor({ timeout: 5000 });
     assert.equal(counters.detail, afterSpecificationRefresh.detail + 3, 'Retry and previous each fetch exactly once');
     await page.route('**/v1/analysis/detail', route => route.fulfill({
       status: 503, json: { detail: 'Interrupted detail response' },
@@ -567,7 +567,7 @@ async function main() {
     await page.getByText(/Interrupted detail response/).first().waitFor({ timeout: 5000 });
     await page.reload({ waitUntil: 'networkidle' });
     assert.equal(await pageSize.inputValue(), '50', 'Failed refresh must not replace the last complete result');
-    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
+    await page.locator('table.data-table tbody').filter({ hasText: 'Germany' }).waitFor();
 
     await page.goBack({ waitUntil: 'networkidle' });
     await page.waitForURL('**/?powertrain=BEV&make=BMW&model=iX1');
@@ -583,7 +583,7 @@ async function main() {
     });
     await page.waitForFunction(() => ['/crud', '/data-management'].includes(window.location.pathname));
     await page.waitForURL((url) => url.pathname === '/data-management');
-    await page.getByRole('heading', { name: '数据总览' }).waitFor();
+    await page.getByRole('heading', { name: 'Data overview' }).waitFor();
     await page.getByRole('button', { name: 'MSRP Sources' }).waitFor();
     await page.locator('table.crud-table tbody').filter({ hasText: 'DE-BMW-OFFICIAL' }).waitFor();
 
@@ -595,14 +595,14 @@ async function main() {
     await page.goto(`${baseUrl}/specification?powertrain=BEV&make=BMW&model=iX1`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Specification / Detail Explorer' }).waitFor();
     assert.equal(await powertrainCheckbox().isChecked(), true, 'Direct specification share link should hydrate query');
-    await page.locator('table.data-table tbody').filter({ hasText: '德国' }).waitFor();
+    await page.locator('table.data-table tbody').filter({ hasText: 'Germany' }).waitFor();
 
     const directSpecificationSnapshot = snapshot();
 
-    const dashboardBackHref = await page.getByRole('link', { name: '返回 Dashboard' }).first().getAttribute('href');
+    const dashboardBackHref = await page.getByRole('link', { name: 'Back to Dashboard' }).first().getAttribute('href');
     assert.equal(dashboardBackHref, '/?powertrain=BEV&make=BMW&model=iX1', 'Specification back link should preserve query');
 
-    await page.getByRole('link', { name: '返回 Dashboard' }).first().click();
+    await page.getByRole('link', { name: 'Back to Dashboard' }).first().click();
     await page.waitForURL('**/?powertrain=BEV&make=BMW&model=iX1');
     await page.getByRole('heading', { name: 'Dashboard Control View' }).waitFor();
     const afterDirectSpecBack = snapshot();
@@ -610,7 +610,7 @@ async function main() {
 
     await page.goto(`${baseUrl}/route-that-does-not-exist`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Page Not Found' }).waitFor();
-    await page.getByRole('link', { name: '返回 Dashboard' }).click();
+    await page.getByRole('link', { name: 'Back to Dashboard' }).click();
     await page.waitForURL((url) => url.pathname === '/');
     await page.getByRole('heading', { name: 'Dashboard Control View' }).waitFor();
 
@@ -654,7 +654,7 @@ async function main() {
     await hero.getByText('Spain', { exact: true }).waitFor();
     await page.waitForLoadState('networkidle');
     assert.deepEqual(trackingRequests, [undefined], 'Default country must not refetch the deck');
-    await page.getByRole('button', { name: /Hero Product 控制/ }).click();
+    await page.getByRole('button', { name: /Hero Product controls/ }).click();
     await page.locator('label.market-scan-field').filter({ hasText: 'Track Country' }).locator('select').selectOption('瑞士');
     await hero.getByText('Switzerland', { exact: true }).waitFor();
     await page.waitForLoadState('networkidle');

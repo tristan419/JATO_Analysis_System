@@ -66,7 +66,7 @@ function MiniTrendChart({
           />
           <Tooltip
             {...tooltipStyle}
-            formatter={(v) => [Number(v).toLocaleString(), "销量"]}
+            formatter={(v) => [Number(v).toLocaleString(), "Sales"]}
           />
           <Line
             type="monotone"
@@ -111,7 +111,7 @@ function MiniBrandBar({
           />
           <Tooltip
             {...tooltipStyle}
-            formatter={(v) => [Number(v).toLocaleString(), "销量"]}
+            formatter={(v) => [Number(v).toLocaleString(), "Sales"]}
           />
           <Bar dataKey="value" radius={[0, 3, 3, 0]} barSize={14}>
             {top.map((_, i) => (
@@ -155,7 +155,7 @@ function MiniPieChart({
             </Pie>
             <Tooltip
               {...tooltipStyle}
-              formatter={(v) => [Number(v).toLocaleString(), "销量"]}
+              formatter={(v) => [Number(v).toLocaleString(), "Sales"]}
             />
           </PieChart>
         </ResponsiveContainer>
@@ -200,7 +200,7 @@ function MiniPositioningCard({ snapshot, title }: { snapshot: CountryChatSnapsho
     const length = Number(target.Length ?? 0);
     const msrp = Number(target.MSRP ?? 0);
     if (length > 0 || msrp > 0) {
-      lines.push(`目标 ${length > 0 ? `${Math.round(length)}mm` : "-"} / ${msrp > 0 ? msrp.toLocaleString("en-US") : "-"}`);
+      lines.push(`Target ${length > 0 ? `${Math.round(length)}mm` : "-"} / ${msrp > 0 ? msrp.toLocaleString("en-US") : "-"}`);
     }
   }
   if (peerCorridor) {
@@ -209,10 +209,10 @@ function MiniPositioningCard({ snapshot, title }: { snapshot: CountryChatSnapsho
     const p75 = Number(peerCorridor.msrpP75 ?? 0);
     const stanceLabel = String(peerCorridor.stanceLabel ?? "").trim();
     if (stanceLabel) {
-      lines.push(`姿态 ${stanceLabel}`);
+      lines.push(`Position ${stanceLabel}`);
     }
     if (p25 > 0 || p75 > 0) {
-      lines.push(`Peer ${p25 > 0 ? p25.toLocaleString("en-US") : "-"} - ${p75 > 0 ? p75.toLocaleString("en-US") : "-"} · 中位 ${median > 0 ? median.toLocaleString("en-US") : "-"}`);
+      lines.push(`Peer ${p25 > 0 ? p25.toLocaleString("en-US") : "-"} - ${p75 > 0 ? p75.toLocaleString("en-US") : "-"} · Median ${median > 0 ? median.toLocaleString("en-US") : "-"}`);
     }
   }
   nearby.forEach((item) => {
@@ -289,15 +289,15 @@ function MiniModelPerformanceCard({ snapshot, title }: { snapshot: CountryChatSn
   if (performance.rank || performance.shareDisplay || performance.yoyDisplay) {
     lines.push(
       [
-        performance.rank ? `第${performance.rank}` : "",
-        performance.shareDisplay ? `份额 ${performance.shareDisplay}` : "",
-        performance.yoyDisplay ? `同比 ${performance.yoyDisplay}` : "",
+        performance.rank ? `#${performance.rank}` : "",
+        performance.shareDisplay ? `Share ${performance.shareDisplay}` : "",
+        performance.yoyDisplay ? `YoY ${performance.yoyDisplay}` : "",
       ].filter(Boolean).join(" · "),
     );
   }
   if (Array.isArray(performance.channelMix) && performance.channelMix.length > 0) {
     lines.push(
-      `渠道 ${performance.channelMix
+      `Channel ${performance.channelMix
         .slice(0, 2)
         .map((item) => `${item.label} ${item.sharePct.toFixed(1)}%`)
         .join(" / ")}`,
@@ -308,7 +308,7 @@ function MiniModelPerformanceCard({ snapshot, title }: { snapshot: CountryChatSn
   }
   if (Array.isArray(performance.bodyStyleDistribution) && performance.bodyStyleDistribution.length > 0) {
     lines.push(
-      `车身 ${performance.bodyStyleDistribution
+      `Body style ${performance.bodyStyleDistribution
         .slice(0, 2)
         .map((item) => `${item.label} ${item.sharePct.toFixed(1)}%`)
         .join(" / ")}`,
@@ -470,7 +470,7 @@ export function ChatInlineCharts({
     ) {
       if (snapshot.topBrands?.length > 0) {
         result.push(
-          <MiniBrandBar key="brands" data={snapshot.topBrands} title="品牌排名 TOP" />,
+          <MiniBrandBar key="brands" data={snapshot.topBrands} title="Top brands: " />,
         );
       }
     }
@@ -483,7 +483,7 @@ export function ChatInlineCharts({
     ) {
       if (snapshot.monthSeries?.length > 2) {
         result.push(
-          <MiniTrendChart key="trend" data={snapshot.monthSeries} title="月度销量趋势" />,
+          <MiniTrendChart key="trend" data={snapshot.monthSeries} title="Monthly sales trend" />,
         );
       }
     }
@@ -496,7 +496,7 @@ export function ChatInlineCharts({
     ) {
       if (snapshot.powertrainMix?.length > 0) {
         result.push(
-          <MiniPieChart key="powertrain" data={snapshot.powertrainMix} title="动力类型分布" />,
+          <MiniPieChart key="powertrain" data={snapshot.powertrainMix} title="Powertrain distribution" />,
         );
       }
     }
@@ -505,12 +505,12 @@ export function ChatInlineCharts({
     if (result.length === 0) {
       if (snapshot.monthSeries?.length > 2) {
         result.push(
-          <MiniTrendChart key="trend-fb" data={snapshot.monthSeries} title="月度销量趋势" />,
+          <MiniTrendChart key="trend-fb" data={snapshot.monthSeries} title="Monthly sales trend" />,
         );
       }
       if (snapshot.topBrands?.length > 0) {
         result.push(
-          <MiniBrandBar key="brands-fb" data={snapshot.topBrands} title="品牌排名 TOP" />,
+          <MiniBrandBar key="brands-fb" data={snapshot.topBrands} title="Top brands: " />,
         );
       }
     }

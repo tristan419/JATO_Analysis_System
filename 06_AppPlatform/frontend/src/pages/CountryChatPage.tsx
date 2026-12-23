@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import {
   useEffect,
   useMemo,
@@ -35,7 +36,7 @@ function formatDateTime(value: string | null | undefined): string {
   if (Number.isNaN(parsed.getTime())) {
     return text;
   }
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat("en-GB", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -46,9 +47,9 @@ function formatDateTime(value: string | null | undefined): string {
 function formatProviderMeta(provider: string | null | undefined, model: string | null | undefined): string {
   const normalizedProvider = String(provider ?? "").trim();
   const providerLabel = {
-    fallback: "证据兜底",
-    "external-search": "检索证据",
-    snapshot: "快照证据",
+    fallback: "Evidence summary",
+    "external-search": "Retrieved evidence",
+    snapshot: "Snapshot evidence",
     deepseek: "DeepSeek",
     gemini: "Gemini",
     nvidia: "NVIDIA",
@@ -113,7 +114,7 @@ function CopilotSideSection({
     <details className="card copilot-side-card copilot-mobile-section" open={defaultOpen}>
       <summary className="copilot-mobile-section-summary">
         <span>{title}</span>
-        <span>展开</span>
+        <span>Expanded</span>
       </summary>
       <div className="copilot-mobile-section-body">{children}</div>
     </details>
@@ -193,22 +194,22 @@ export function CountryChatPage() {
   const showMobileQuickActions = isMobileAccess && Boolean(handoffQuestion);
 
   if (loadingMetadata && !metadata) {
-    return <PageLoadingShell label="正在准备国家聊天助手" />;
+    return <PageLoadingShell label="Preparing country assistant" />;
   }
 
   async function copyDesktopHandoffLink() {
     if (!handoffQuestion || !navigator.clipboard?.writeText) {
-      setHandoffFeedback("当前浏览器不支持复制，请直接把地址栏链接发到桌面。");
+      setHandoffFeedback("This browser cannot copy links. Send the address bar link to your desktop.");
       return;
     }
     try {
       await navigator.clipboard.writeText(handoffUrl);
-      setHandoffFeedback("桌面接力链接已复制。");
+      setHandoffFeedback("Desktop link copied.");
     } catch (reason: unknown) {
       setHandoffFeedback(
         reason instanceof Error
           ? reason.message
-          : "复制失败，请直接把地址栏链接发到桌面。",
+          : "Copy failed. Send the address bar link to your desktop.",
       );
     }
   }
@@ -217,25 +218,25 @@ export function CountryChatPage() {
     <>
       <p>
         {snapshot
-          ? `${snapshot.country} 的聚合快照已经就绪。`
-          : "发送第一条消息后，这里会展示当前国家摘要。"}
+          ? `${englishLabel(snapshot.country)} snapshot ready.`
+          : "Send a message to see the country summary here."}
       </p>
       {snapshot ? (
         <div className="copilot-kpi-grid">
           <div>
-            <span>品牌数</span>
+            <span>Brands</span>
             <strong>{formatNumber(snapshot.kpis.brandCount)}</strong>
           </div>
           <div>
-            <span>车型数</span>
+            <span>Models</span>
             <strong>{formatNumber(snapshot.kpis.modelCount)}</strong>
           </div>
           <div>
-            <span>版本数</span>
+            <span>Versions</span>
             <strong>{formatNumber(snapshot.kpis.versionCount)}</strong>
           </div>
           <div>
-            <span>累计销量</span>
+            <span>Cumulative sales</span>
             <strong>{formatNumber(snapshot.kpis.cumulativeSales)}</strong>
           </div>
         </div>
@@ -246,28 +247,28 @@ export function CountryChatPage() {
   const newsPanel = (
     <>
       {loadingNewsStatus ? (
-        <p>正在读取当前国家的新闻同步状态…</p>
+        <p>Checking news sync status…</p>
       ) : newsStatus ? (
         <>
           <div className="copilot-kpi-grid copilot-ops-grid">
             <div>
-              <span>快照状态</span>
-              <strong>{newsStatus.hasSnapshot ? "已就绪" : "尚无快照"}</strong>
+              <span>Snapshot status</span>
+              <strong>{newsStatus.hasSnapshot ? "Ready" : "No snapshot yet"}</strong>
             </div>
             <div>
-              <span>同步时间</span>
+              <span>Last synced</span>
               <strong>{formatDateTime(newsStatus.syncTimestamp)}</strong>
             </div>
             <div>
-              <span>摘要 Provider</span>
+              <span>Summary provider</span>
               <strong>{newsStatus.summaryProvider ?? "rss-fallback"}</strong>
             </div>
             <div>
               <span>Stale</span>
-              <strong>{newsStatus.stale ? "是" : "否"}</strong>
+              <strong>{newsStatus.stale ? "Yes" : "No"}</strong>
             </div>
             <div>
-              <span>文章数</span>
+              <span>Articles</span>
               <strong>{formatNumber(newsStatus.articleCount)}</strong>
             </div>
             <div>
@@ -285,7 +286,7 @@ export function CountryChatPage() {
               }}
               disabled={refreshingNews || !selectedCountry}
             >
-              {refreshingNews ? "在线刷新中…" : "在线刷新新闻快照"}
+              {refreshingNews ? "Refreshing online…" : "Refresh news snapshot"}
             </button>
             <button
               type="button"
@@ -295,14 +296,14 @@ export function CountryChatPage() {
               }}
               disabled={refreshingNews || sending || !latestResponse}
             >
-              不满意时刷新后重答
+              Refresh news and answer again
             </button>
           </div>
 
           <p className="copilot-toolbar-note">
-            默认问答优先读数据库快照；如果结果不满意，可以临时在线抓取最新新闻，
-            再由当前选中的聊天模型基于更新后的上下文重答。新闻层仍然保持
-            RSS/Atom 抓取，Gemini 可用于新闻摘要增强。
+            Answers use stored snapshots. Refresh the latest news and ask the selected model to answer again. News comes from RSS and Atom feeds, with optional summaries from Gemini.
+
+
           </p>
 
           {newsStatus.providerRoles &&
@@ -322,7 +323,7 @@ export function CountryChatPage() {
           ) : null}
         </>
       ) : (
-        <p>当前国家还没有新闻同步信息。</p>
+        <p>News sync information is not available for this country.</p>
       )}
     </>
   );
@@ -337,7 +338,7 @@ export function CountryChatPage() {
             <p>{card.conclusion}</p>
             {card.relatedChartLink ? (
               <Link to={card.relatedChartLink} className="copilot-insight-link">
-                查看图表 →
+                View charts →
               </Link>
             ) : null}
           </div>
@@ -354,15 +355,15 @@ export function CountryChatPage() {
             <div className="copilot-mobile-hero-head">
               <div className="copilot-mobile-hero-copy">
                 <span className="page-kicker">Country Copilot</span>
-                <h1>国家助手</h1>
-                <p>先给结论，再补证据，需要时再接力桌面。</p>
+                <h1>Country assistant</h1>
+                <p>Read the findings first, review the evidence and continue on desktop when needed.</p>
               </div>
               <span className={`copilot-status-badge${metadata?.providerAvailable ? " is-ready" : " is-fallback"}`}>
                 {providerSummary}
               </span>
             </div>
             <div className="copilot-mobile-hero-meta">
-              <span className="copilot-ops-pill">{selectedCountry || "选择国家"}</span>
+              <span className="copilot-ops-pill">{selectedCountry || "Select country"}</span>
               <span className="copilot-ops-pill">Answer first</span>
               <span className="copilot-ops-pill">Desktop handoff</span>
             </div>
@@ -372,10 +373,10 @@ export function CountryChatPage() {
               <div className="dashboard-hero-head">
                 <div className="dashboard-hero-copy">
                   <span className="page-kicker">08 / Country Copilot</span>
-                  <h1>国家数据聊天助手</h1>
+                  <h1>Country assistant</h1>
                 <div className="dashboard-hero-inline-summary">
                   <span className="selection-ribbon-label">Current mode</span>
-                  <span className="selection-ribbon-value">按国家读取快照，理解用户问题并回答</span>
+                  <span className="selection-ribbon-value">Answers based on country snapshots</span>
                 </div>
               </div>
               <div className="dashboard-hero-actions copilot-hero-actions">
@@ -386,9 +387,9 @@ export function CountryChatPage() {
             </div>
               <div className="dashboard-hero-rail">
                 <div className="dashboard-hero-chip-row">
-                  <span className="dashboard-hero-chip">国家维度回答</span>
-                  <span className="dashboard-hero-chip">复用 overview 聚合数据</span>
-                  <span className="dashboard-hero-chip">自动轮换聊天模型</span>
+                  <span className="dashboard-hero-chip">Country-level answers</span>
+                  <span className="dashboard-hero-chip">Overview totals</span>
+                  <span className="dashboard-hero-chip">Automatic model rotation</span>
                 </div>
               </div>
             </div>
@@ -405,11 +406,11 @@ export function CountryChatPage() {
                       value={selectedCountry}
                       onChange={(event) => setSelectedCountry(event.target.value)}
                       disabled={sending}
-                      aria-label="选择国家"
+                      aria-label="Select country"
                     >
                       {countryOptions.map((item) => (
                         <option key={item.value} value={item.value}>
-                          {item.label}
+                          {englishLabel(item.label)}
                         </option>
                       ))}
                     </select>
@@ -417,10 +418,10 @@ export function CountryChatPage() {
                   </div>
                   <details className="copilot-mobile-disclosure">
                     <summary className="copilot-mobile-disclosure-summary">
-                      手机模式说明
+                      Mobile view
                     </summary>
                     <div className="copilot-mobile-disclosure-body">
-                      手机端优先看答案；需要完整图表或处理台时，再把当前问题接力到桌面。
+                      Read answers here and continue on your desktop for the full charts and workspace.
                     </div>
                   </details>
                 </>
@@ -428,7 +429,7 @@ export function CountryChatPage() {
                 <>
                   <div className="copilot-toolbar-controls">
                     <label className="copilot-field">
-                      <span>国家</span>
+                      <span>Country</span>
                       <select
                         value={selectedCountry}
                         onChange={(event) => setSelectedCountry(event.target.value)}
@@ -436,7 +437,7 @@ export function CountryChatPage() {
                       >
                         {countryOptions.map((item) => (
                           <option key={item.value} value={item.value}>
-                            {item.label}
+                            {englishLabel(item.label)}
                           </option>
                         ))}
                       </select>
@@ -445,7 +446,7 @@ export function CountryChatPage() {
                   </div>
                   <div className="copilot-toolbar-session">
                     <div className="copilot-toolbar-note">
-                      当前页面与右下角悬浮助手共享同一套会话，切换页面后会按国家和聊天模型恢复历史记录。
+                      Conversations are shared across assistant views. History is restored by country and model.
                     </div>
                     <div className="copilot-toolbar-meta">
                       <span className="copilot-ops-pill">Page + Widget Shared</span>
@@ -466,7 +467,7 @@ export function CountryChatPage() {
                   }}
                   disabled={!handoffQuestion}
                 >
-                  复制桌面接力
+                  Copy desktop link
                 </button>
                 <a
                   href={handoffUrl}
@@ -474,7 +475,7 @@ export function CountryChatPage() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  桌面工作台
+                  Desktop workspace
                 </a>
               </div>
             ) : null}
@@ -485,9 +486,9 @@ export function CountryChatPage() {
             <div className="copilot-transcript">
               {messages.length === 0 ? (
                 <div className="copilot-empty-state">
-                  <h3>还没有对话</h3>
+                  <h3>No messages yet</h3>
                   <p>
-                    先选一个国家，再问类似“这个国家最近几年销量趋势怎么样？”的问题。
+                    Select a country and ask a question, such as “How have sales changed over the past few years?”
                   </p>
                 </div>
               ) : (
@@ -497,7 +498,7 @@ export function CountryChatPage() {
                     className={`copilot-message copilot-message--${message.role}`}
                   >
                     <div className="copilot-message-meta">
-                      <span>{message.role === "user" ? "你" : "助手"}</span>
+                      <span>{message.role === "user" ? "You" : "Assistant"}</span>
                       {message.provider ? (
                         <span>{formatProviderMeta(message.provider, message.model)}</span>
                       ) : null}
@@ -527,7 +528,7 @@ export function CountryChatPage() {
               {sending ? (
                 <article className="copilot-message copilot-message--assistant is-pending">
                   <div className="copilot-message-meta">
-                    <span>助手</span>
+                    <span>Assistant</span>
                     <span>working</span>
                   </div>
                   <CountryChatPendingMessage question={pendingQuestion} streamingContent={streamingContent} compact={isMobileAccess} />
@@ -553,7 +554,7 @@ export function CountryChatPage() {
 
             <div className="copilot-composer">
               <label className="copilot-field copilot-field--stacked">
-                <span>你的问题</span>
+                <span>Your question</span>
                 <textarea
                   value={draft}
                   onChange={(event) => setDraft(event.target.value)}
@@ -570,7 +571,7 @@ export function CountryChatPage() {
                       void sendQuestion();
                     }
                   }}
-                  placeholder={isMobileAccess ? "直接输入问题…" : "例如：这个国家的动力结构有什么特点？"}
+                  placeholder={isMobileAccess ? "Type a question…" : "Example: What is the powertrain mix in this market?"}
                   rows={isMobileAccess ? 2 : 4}
                   disabled={sending || !selectedCountry}
                 />
@@ -585,7 +586,7 @@ export function CountryChatPage() {
                   }}
                   disabled={sending || !selectedCountry || !draft.trim()}
                 >
-                  {sending ? "发送中…" : "发送问题"}
+                  {sending ? "Sending…" : "Send question"}
                 </button>
               </div>
             </div>
@@ -593,28 +594,28 @@ export function CountryChatPage() {
 
           {isMobileAccess ? (
             <div className="copilot-mobile-panels">
-              <CopilotSideSection title="当前上下文" mobile defaultOpen={Boolean(snapshot) && messages.length === 0}>
+              <CopilotSideSection title="Current context" mobile defaultOpen={Boolean(snapshot) && messages.length === 0}>
                 {contextPanel}
               </CopilotSideSection>
-              <CopilotSideSection title="新闻运维状态" mobile>
+              <CopilotSideSection title="News sync status" mobile>
                 {newsPanel}
               </CopilotSideSection>
               {insightsPanel ? (
-                <CopilotSideSection title="分析洞察" mobile>
+                <CopilotSideSection title="Insights" mobile>
                   {insightsPanel}
                 </CopilotSideSection>
               ) : null}
             </div>
           ) : (
             <aside className="copilot-side-panel">
-              <CopilotSideSection title="当前上下文" mobile={false}>
+              <CopilotSideSection title="Current context" mobile={false}>
                 {contextPanel}
               </CopilotSideSection>
-              <CopilotSideSection title="新闻运维状态" mobile={false}>
+              <CopilotSideSection title="News sync status" mobile={false}>
                 {newsPanel}
               </CopilotSideSection>
               {insightsPanel ? (
-                <CopilotSideSection title="分析洞察" mobile={false}>
+                <CopilotSideSection title="Insights" mobile={false}>
                   {insightsPanel}
                 </CopilotSideSection>
               ) : null}

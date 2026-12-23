@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { renderMarkdown } from "../contexts/countryChatHelpers";
 
 const FUN_WAITING_PHRASES = [
-  "翻阅销量档案中...",
-  "比对动力×驱动×渠道交叉数据...",
-  "匹配合适的分析模型...",
-  "检查各国政策与碳税规则...",
-  "DeepSeek 正在逐字生成报告...",
-  "马上就好，数据量有点大...",
-  "正在整理证据链...",
-  "核对 MSRP 价格数据中...",
+  "Reading sales records…",
+  "Comparing powertrains, drivetrains and sales channels…",
+  "Choosing an analysis model…",
+  "Checking national policies and carbon tax rules…",
+  "DeepSeek is preparing the report…",
+  "Processing a large dataset…",
+  "Organizing evidence…",
+  "Checking MSRP data…",
 ];
 
 export function CountryChatPendingMessage({
@@ -35,7 +35,7 @@ export function CountryChatPendingMessage({
     const html = renderMarkdown(streamingContent);
     return (
       <div className={`copilot-loading${compact ? " is-compact" : ""}`}>
-        <div className="copilot-loading-kicker">DeepSeek 正在生成</div>
+        <div className="copilot-loading-kicker">DeepSeek is generating an answer</div>
         <div
           className="copilot-loading-current"
           style={{ maxHeight: 300, overflow: "hidden", fontSize: 13, lineHeight: 1.6 }}
@@ -47,7 +47,7 @@ export function CountryChatPendingMessage({
 
   return (
     <div className={`copilot-loading${compact ? " is-compact" : ""}`}>
-      <div className="copilot-loading-kicker">准备数据中</div>
+      <div className="copilot-loading-kicker">Preparing data</div>
       <div className="copilot-loading-current">{FUN_WAITING_PHRASES[phraseIndex]}</div>
       <div className="copilot-loading-steps">
         {FUN_WAITING_PHRASES.slice(0, compact ? 3 : 5).map((phrase, i) => (

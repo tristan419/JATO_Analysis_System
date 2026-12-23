@@ -182,8 +182,8 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
       >
         <strong>
           {isLoading
-            ? "Candidate 身份验证中，禁止据此验收"
-            : "Candidate 身份不可验证，禁止据此验收"}
+            ? "Candidate · Verifying identity · Do not sign off"
+            : "Candidate · Identity unverified · Do not sign off"}
         </strong>
       </aside>
     );
@@ -193,12 +193,12 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
   const { freshness, metadata } = state;
   const blocksAcceptance = freshness.status !== "current";
   const headline = freshness.status === "current"
-    ? "Candidate · 当前 main · 可测试"
+    ? "Candidate · Current main · Ready to test"
     : freshness.status === "stale"
-      ? "Candidate 落后 main · 禁止据此验收"
+      ? "Candidate · Behind main · Do not sign off"
       : freshness.status === "unknown"
-        ? "Candidate 身份已验证，但无法确认最新 main"
-        : "Candidate 身份已验证 · 正在确认最新 main";
+        ? "Candidate · Verified · Latest main unknown"
+        : "Candidate · Verified · Checking main";
 
   return (
     <aside
@@ -207,7 +207,7 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
       aria-live={blocksAcceptance ? "assertive" : "polite"}
     >
       <strong>{headline}</strong>
-      <span>不是正式 www</span>
+      <span>Not production</span>
       <span>
         Candidate commit <code title={metadata.commitSha}>{metadata.commitSha.slice(0, 12)}</code>
       </span>
@@ -219,11 +219,11 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
       <span>
         artifact <code title={metadata.archiveSha256}>{metadata.archiveSha256.slice(0, 12)}</code>
       </span>
-      <span>Active DB 快照开始于 {new Date(metadata.databaseSnapshotAt).toLocaleString()}</span>
+      <span>Active DB snapshot started {new Date(metadata.databaseSnapshotAt).toLocaleString("en-GB")}</span>
       <span>
-        数据库沙箱 <code title={metadata.databaseName}>{metadata.databaseName.slice(-8)}</code>
+        DB sandbox <code title={metadata.databaseName}>{metadata.databaseName.slice(-8)}</code>
       </span>
-      <span>物理诊断 slot {metadata.candidateSlot}（角色固定，不互换）</span>
+      <span>Diagnostic slot {metadata.candidateSlot} (fixed role)</span>
     </aside>
   );
 }

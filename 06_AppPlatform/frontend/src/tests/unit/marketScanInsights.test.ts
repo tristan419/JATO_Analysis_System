@@ -125,10 +125,10 @@ describe("buildOverviewInsight", () => {
 
     const insight = buildOverviewInsight(overview);
 
-    expect(insight.headline).toBe("市场进入上行通道");
+    expect(insight.headline).toBe("Market is growing");
     expect(insight.cards).toHaveLength(6);
-    expect(insightCardValue(insight, "结构驱动")).toContain("BEV");
-    expect(insightCardValue(insight, "竞争格局")).toContain("头部");
+    expect(insightCardValue(insight, "Mix driver")).toContain("BEV");
+    expect(insightCardValue(insight, "Competition")).toContain("top");
   });
 
   it("flags divergence when the monthly leader differs from YTD", () => {
@@ -157,8 +157,8 @@ describe("buildOverviewInsight", () => {
 
     const insight = buildOverviewInsight(overview);
 
-    expect(insightCardValue(insight, "竞争格局")).toContain("分化");
-    expect(insightCardValue(insight, "下月观察")).toMatch(/观察|关注/);
+    expect(insightCardValue(insight, "Competition")).toContain("differ");
+    expect(insightCardValue(insight, "Next month")).toMatch(/Watch/);
   });
 });
 
@@ -259,9 +259,9 @@ describe("buildOriginInsight", () => {
 
     const insight = buildOriginInsight(page);
 
-    expect(insight.headline).toContain("欧系");
-    expect(insightCardValue(insight, "增长亮点")).toContain("中系");
-    expect(insightCardValue(insight, "品牌牵引")).toContain("VOLVO");
+    expect(insight.headline).toContain("European");
+    expect(insightCardValue(insight, "Growth leader")).toContain("Chinese");
+    expect(insightCardValue(insight, "Key brand")).toContain("VOLVO");
   });
 });
 
@@ -334,8 +334,8 @@ describe("buildSegmentInsight", () => {
     const insight = buildSegmentInsight(page);
 
     expect(insight.headline).toContain("SUV");
-    expect(insightCardValue(insight, "长度级别")).toContain("SUV-A0");
-    expect(insightCardValue(insight, "SUV 内部拆分")).toContain("SUV-A0");
+    expect(insightCardValue(insight, "Length class")).toContain("SUV-A0");
+    expect(insightCardValue(insight, "SUV mix")).toContain("SUV-A0");
   });
 });
 
@@ -468,7 +468,7 @@ describe("buildDrilldownInsight", () => {
     const insight = buildDrilldownInsight(page);
 
     expect(insight.headline).toContain("EX30");
-    expect(insightCardValue(insight, "动力主线")).toContain("BEV");
-    expect(insightCardValue(insight, "集中度")).toContain("Top3");
+    expect(insightCardValue(insight, "Leading powertrain")).toContain("BEV");
+    expect(insightCardValue(insight, "Concentration")).toContain("Top 3");
   });
 });

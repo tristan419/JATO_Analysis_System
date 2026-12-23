@@ -61,8 +61,8 @@ export function buildCountryChatLoadingPlan(question: string): CountryChatLoadin
   const normalized = question.trim().toLowerCase();
   if (!normalized) {
     return {
-      label: "正在准备回答",
-      steps: ["判断问题意图", "准备证据上下文", "调用模型生成回答", "必要时用证据兜底"],
+      label: "Preparing your answer",
+      steps: ["Interpreting the question", "Gathering evidence", "Drafting an answer", "Checking evidence for a fallback answer"],
     };
   }
 
@@ -71,59 +71,59 @@ export function buildCountryChatLoadingPlan(question: string): CountryChatLoadin
     || includesAny(normalized, ["价格", "售价", "定价", "msrp", "price"])
   ) {
     return {
-      label: "正在做定位分析",
+      label: "Analyzing positioning",
       steps: [
-        "解析车长/价格条件",
-        "匹配同尺寸车型与 segment",
-        "汇总该 segment 的燃料、渠道和驱动结构",
-        "整理价格与竞品结论",
+        "Reading length and price criteria",
+        "Matching similar vehicles and segments",
+        "Checking fuel, sales channel and drivetrain mix",
+        "Comparing prices and competitors",
       ],
     };
   }
 
   if (includesAny(normalized, ["为什么卖得好", "为什么卖的好", "为什么好卖", "为何卖得好", "为何卖的好", "why sells well", "why sell well"])) {
     return {
-      label: "正在做车型胜因分析",
+      label: "Analyzing sales drivers",
       steps: [
-        "锁定车型与细分页 scope",
-        "读取 Market Scan 排名与份额",
-        "补齐渠道 / 驱动 / 版本结构",
-        "关联最新市场信号并生成结论",
+        "Identifying the model and segment",
+        "Reading Market Scan rankings and shares",
+        "Checking sales channels, drivetrains and versions",
+        "Comparing results with recent market signals",
       ],
     };
   }
 
   if (includesAny(normalized, ["政策", "补贴", "关税", "法规", "新闻", "热点", "tariff", "policy", "news"])) {
     return {
-      label: "正在做市场情报分析",
+      label: "Analyzing market intelligence",
       steps: [
-        "提取国家 / 品牌 / 车型线索",
-        "检索新闻快照与本地 profile",
-        "调用模型生成针对性回答",
-        "模型超时时用证据摘要兜底",
+        "Identifying the country, brand and model",
+        "Checking news snapshots and the local market profile",
+        "Preparing a market-specific answer",
+        "Preparing an evidence summary in case the model times out",
       ],
     };
   }
 
   if (includesAny(normalized, ["bev", "phev", "hev", "纯电", "插混", "混动", "动力", "fuel"])) {
     return {
-      label: "正在做动力结构分析",
+      label: "Analyzing powertrain mix",
       steps: [
-        "识别动力类型条件",
-        "准备国家快照上下文",
-        "补齐燃料排名与结构数据",
-        "调用模型生成回答",
+        "Identifying the powertrain",
+        "Reading the country snapshot",
+        "Checking fuel rankings and market mix",
+        "Drafting an answer",
       ],
     };
   }
 
   return {
-    label: "正在组织国家回答",
+    label: "Preparing a country briefing",
     steps: [
-      "判断问题意图",
-      "准备国家快照与图表证据",
-      "调用模型生成回答",
-      "模型超时时用证据摘要兜底",
+      "Interpreting the question",
+      "Reading country data and charts",
+      "Drafting an answer",
+      "Preparing an evidence summary in case the model times out",
     ],
   };
 }
@@ -131,47 +131,47 @@ export function buildCountryChatLoadingPlan(question: string): CountryChatLoadin
 function countryChatRouteLabel(intentRoute: string | null | undefined): string {
   switch ((intentRoute ?? "").trim()) {
     case "precise-lookup":
-      return "精准查询";
+      return "Exact lookup";
     case "positioning-focus":
-      return "定位分析";
+      return "Positioning";
     case "segment-fuel-focus":
-      return "细分动力";
+      return "Powertrain by segment";
     case "market-scan-scope":
-      return "细分页面";
+      return "Segment analysis";
     case "market-context":
-      return "市场情报";
+      return "Market intelligence";
     default:
-      return "国家回答";
+      return "Country briefing";
   }
 }
 
 function countryChatRouteStep(intentRoute: string | null | undefined): string {
   switch ((intentRoute ?? "").trim()) {
     case "precise-lookup":
-      return "锁定具体车型 / trim / 价格条件";
+      return "Identify the model, trim and price";
     case "positioning-focus":
-      return "锁定长度 / 价格 / 竞品定位范围";
+      return "Define the length, price and competitive range";
     case "segment-fuel-focus":
-      return "锁定 segment × fuel 范围";
+      return "Identify the segment and fuel type";
     case "market-scan-scope":
-      return "锁定榜单、细分页面与对比范围";
+      return "Choose rankings, segments and comparisons";
     case "market-context":
-      return "锁定政策 / 新闻 / 市场事件范围";
+      return "Identify relevant policies, news and market events";
     default:
-      return "识别问题并确定国家回答范围";
+      return "Identify the question and country scope";
   }
 }
 
 function countryChatOutputLabel(answerMode: string | null | undefined): string {
   switch (answerMode) {
     case "grounded-direct":
-      return "直接组装";
+      return "Direct response";
     case "grounded-model":
-      return "模型润色";
+      return "Model-assisted summary";
     case "grounded-fallback":
-      return "证据兜底";
+      return "Evidence summary";
     default:
-      return "综合回答";
+      return "Combined response";
   }
 }
 
@@ -297,33 +297,33 @@ function countryChatReasoningClueStep(
   switch ((intentRoute ?? "").trim()) {
     case "precise-lookup":
       if (model && msrp) {
-        return `把 ${model} 与 ${msrp} 价格线索绑定到具体版型查询。`;
+        return `Match ${model} and ${msrp} to the requested trim.`;
       }
       if (model && compareModel) {
-        return `把 ${model} 与 ${compareModel} 绑定到同一对比问题。`;
+        return `Match ${model} and ${compareModel} for comparison.`;
       }
       break;
     case "positioning-focus":
       if (length && msrp) {
-        return `把 ${length} 车长与 ${msrp} 价格线索绑定到同尺寸竞品带。`;
+        return `Match ${length} in length and ${msrp} in price to similar competitors.`;
       }
       if (length) {
-        return `把 ${length} 车长先映射到邻近 segment 与竞品带。`;
+        return `Match ${length} in length to nearby segments and competitors.`;
       }
       break;
     case "segment-fuel-focus":
       if (segment && fuelType) {
-        return `把 ${segment} 与 ${fuelType} 绑定到对应动力排名。`;
+        return `Match ${segment} and ${fuelType} to the powertrain rankings.`;
       }
       break;
     case "market-scan-scope":
       if (model) {
-        return `把 ${model} 绑定到对应榜单页与销量结构。`;
+        return `Match ${model} to the related rankings and sales mix.`;
       }
       break;
     case "market-context":
       if (segment) {
-        return `把 ${segment} 相关政策 / 新闻线索绑定到当前市场背景。`;
+        return `Match ${segment} to recent policies and news.`;
       }
       break;
     default:
@@ -383,13 +383,13 @@ export function buildCountryChatAnswerPath({
   const outputLabel = countryChatOutputLabel(answerMode);
   const layerSummary = layerLabels.length > 0
     ? layerLabels.slice(0, 3).join(" / ")
-    : "国家快照与已命中证据";
+    : "country snapshot and supporting evidence";
   const reasoningClueStep = countryChatReasoningClueStep(intentRoute, params);
   const steps = [
     countryChatRouteStep(intentRoute),
     reasoningClueStep,
-    `读取 ${layerSummary}`,
-    `按${outputLabel}方式生成答案`,
+    `Read ${layerSummary}`,
+    `Response: ${outputLabel}`,
   ].filter(Boolean);
 
   return {

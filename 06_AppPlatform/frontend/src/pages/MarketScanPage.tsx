@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import {
   memo,
   useCallback,
@@ -95,9 +96,9 @@ const DEFAULT_FUEL_TYPES = ["ICE", "MHEV", "HEV", "PHEV", "BEV"];
 const DEFAULT_MARKET_SCAN_COUNTRY = "瑞典";
 const DEFAULT_MARKET_SCAN_SALES_MODE: MarketScanSalesMode = "month";
 const MARKET_SCAN_SALES_MODE_OPTIONS: Array<{ value: MarketScanSalesMode; label: string }> = [
-  { value: "month", label: "当月" },
+  { value: "month", label: "Month" },
   { value: "ytd", label: "YTD" },
-  { value: "rolling12", label: "近12个月" },
+  { value: "rolling12", label: "Rolling 12M" },
 ];
 const TAB_ITEMS: Array<{
   key: MarketScanPageKey;
@@ -105,14 +106,14 @@ const TAB_ITEMS: Array<{
   label: string;
   sublabel: string;
 }> = [
-  { key: "overview", code: "01", label: "Overview", sublabel: "市场总量" },
-  { key: "origin", code: "02", label: "Origin", sublabel: "车系走势" },
-  { key: "segment", code: "03", label: "Segment", sublabel: "级别结构" },
-  { key: "suvAll", code: "04", label: "SUV", sublabel: "全SUV" },
-  { key: "drilldown", code: "05", label: "Drilldown", sublabel: "A0级 SUV" },
-  { key: "suvA", code: "06", label: "SUV-A", sublabel: "A级 SUV" },
-  { key: "suvB", code: "07", label: "SUV-B", sublabel: "B级 SUV" },
-  { key: "bodyType", code: "08", label: "Body", sublabel: "车身形式" },
+  { key: "overview", code: "01", label: "Overview", sublabel: "Market volume" },
+  { key: "origin", code: "02", label: "Origin", sublabel: "Brand groups" },
+  { key: "segment", code: "03", label: "Segment", sublabel: "Sales mix" },
+  { key: "suvAll", code: "04", label: "SUV", sublabel: "All SUVs" },
+  { key: "drilldown", code: "05", label: "Drilldown", sublabel: "SUV A0" },
+  { key: "suvA", code: "06", label: "SUV-A", sublabel: "Compact" },
+  { key: "suvB", code: "07", label: "SUV-B", sublabel: "Mid-size" },
+  { key: "bodyType", code: "08", label: "Body", sublabel: "Body types" },
 ];
 
 const DEFAULT_MARKET_SCAN_EXPORT: ExportSettings = {
@@ -161,7 +162,7 @@ const REGISTRATION_CHANNEL_META: Record<(typeof REGISTRATION_CHANNEL_ORDER)[numb
 };
 const DEFAULT_MARKET_SCAN_CHANNEL_VIEW = "origin";
 const DEFAULT_MARKET_SCAN_CHANNEL_OPTIONS: MarketScanChannelMixOption[] = [
-  { value: DEFAULT_MARKET_SCAN_CHANNEL_VIEW, label: "按车系" },
+  { value: DEFAULT_MARKET_SCAN_CHANNEL_VIEW, label: "By origin" },
 ];
 const MARKET_SCAN_SLIDE_LAYOUT_STORAGE_KEY = "market-scan";
 
@@ -468,17 +469,17 @@ function marketScanWindowDetail(
   customRangeActive = false,
 ): string {
   if (customRangeActive) {
-    return "区间累计销量";
+    return "Period sales";
   }
   if (salesMode === "month") {
-    return "车系总量";
+    return "Sales by origin";
   }
-  return `截至 ${currentMonthShort}`;
+  return `Through ${currentMonthShort}`;
 }
 
 function marketScanDeltaLabel(salesMode: MarketScanSalesMode, customRangeActive = false): string {
   if (customRangeActive) {
-    return "自定义区间 YoY";
+    return "Custom period YoY";
   }
   if (salesMode === "ytd") {
     return "YTD YoY";
@@ -491,15 +492,15 @@ function marketScanDeltaLabel(salesMode: MarketScanSalesMode, customRangeActive 
 
 function marketScanVolumeSuffix(salesMode: MarketScanSalesMode, customRangeActive = false): string {
   if (customRangeActive) {
-    return "台（自定义区间）";
+    return "units (custom period)";
   }
   if (salesMode === "ytd") {
-    return "台（YTD）";
+    return "units (YTD)";
   }
   if (salesMode === "rolling12") {
-    return "台（近12个月）";
+    return "units (rolling 12M)";
   }
-  return "台";
+  return "units";
 }
 
 function marketScanOverviewRankingGroups(
@@ -559,11 +560,11 @@ function marketScanActiveDrilldownWindow(
       ranking: page.customRangeTotalRanking,
       fuelTrend: page.customRangeFuelTrend,
       trendTitle: "Custom Range Monthly Fuel Trend",
-      trendSubtitle: "观察所选时间轴区间内逐月的燃料路线结构。",
-      trendYAxisTitle: "月度销量",
-      rankingSubtitle: "按当前国家与细分市场自定义区间份额排序",
+      trendSubtitle: "Monthly powertrain mix in the selected period.",
+      trendYAxisTitle: "Monthly sales",
+      rankingSubtitle: "Ranked by share in the selected period",
       heroWindowLabel: "Custom Range",
-      heroWindowValue: customRangeLabel || "自定义区间",
+      heroWindowValue: customRangeLabel || "Custom period",
     };
   }
   if (salesMode === "ytd") {
@@ -571,9 +572,9 @@ function marketScanActiveDrilldownWindow(
       ranking: page.totalRanking,
       fuelTrend: page.ytdFuelTrend,
       trendTitle: "YTD Fuel Trend",
-      trendSubtitle: "观察同一年内累计窗口下各燃料路线的堆叠变化。",
-      trendYAxisTitle: "YTD销量",
-      rankingSubtitle: "按当前国家与细分市场 YTD 份额排序",
+      trendSubtitle: "Compare year-to-date powertrain sales.",
+      trendYAxisTitle: "YTD sales",
+      rankingSubtitle: "Ranked by YTD share",
       heroWindowLabel: "YTD Window",
       heroWindowValue: "YTD",
     };
@@ -583,9 +584,9 @@ function marketScanActiveDrilldownWindow(
       ranking: page.rolling12TotalRanking,
       fuelTrend: page.rolling12FuelTrend,
       trendTitle: "Rolling 12M Fuel Trend",
-      trendSubtitle: "观察同一近12个月窗口下各燃料路线的堆叠变化。",
-      trendYAxisTitle: "近12个月销量",
-      rankingSubtitle: "按当前国家与细分市场近12个月份额排序",
+      trendSubtitle: "Compare powertrain sales over equivalent 12-month periods.",
+      trendYAxisTitle: "Rolling 12M sales",
+      rankingSubtitle: "Ranked by rolling 12M share",
       heroWindowLabel: "Rolling 12M Window",
       heroWindowValue: "",
     };
@@ -594,9 +595,9 @@ function marketScanActiveDrilldownWindow(
     ranking: page.monthTotalRanking,
     fuelTrend: page.monthFuelTrend,
     trendTitle: "Monthly Fuel Trend",
-    trendSubtitle: "观察同一月份跨年度的燃料路线结构。",
-    trendYAxisTitle: "当月销量",
-    rankingSubtitle: "按当前国家与细分市场当月份额排序",
+    trendSubtitle: "Compare powertrains in the same month across years.",
+    trendYAxisTitle: "Monthly sales",
+    rankingSubtitle: "Ranked by monthly share",
     heroWindowLabel: "Month Window",
     heroWindowValue: "",
   };
@@ -681,7 +682,7 @@ function buildHeroMetrics(
 
 function pageNarrative(deck: MarketScanDeckResponse, pageKey: MarketScanPageKey): string {
   if (deck.metadata.customRangeActive) {
-    return `当前页面已切换为 ${deck.results.overview?.summary?.customRangeLabel || "自定义区间"} 累计口径。`;
+    return `Sales for ${deck.results.overview?.summary?.customRangeLabel || "the selected period"}.`;
   }
   if (pageKey === "overview") {
     return deck.results.overview?.summary?.subheadline ?? "";
@@ -797,7 +798,7 @@ export function resolveMarketScanRangeLabel(
     return normalizedOverviewLabel;
   }
   if (!range) {
-    return "自定义区间";
+    return "Custom period";
   }
   const labelByValue = new Map(options.map((option) => [option.value, option.label]));
   const startLabel = labelByValue.get(range.start) ?? range.start;
@@ -855,7 +856,7 @@ function buildOverviewTrendData(
       x: labels,
       y: priorItems.map((item) => item?.fuelMix[fuel] ?? 0),
       marker: { color: fuelColor(fuel) },
-      hovertemplate: `%{x}<br>${priorYear} ${fuel}: %{y:,.0f} 台<extra></extra>`,
+      hovertemplate: `%{x}<br>${priorYear} ${fuel}: %{y:,.0f} units<extra></extra>`,
     } as Data);
     traces.push({
       type: "bar",
@@ -865,7 +866,7 @@ function buildOverviewTrendData(
       x: labels,
       y: trailingItems.map((item) => item.fuelMix[fuel] ?? 0),
       marker: { color: fuelColor(fuel) },
-      hovertemplate: `%{x}<br>${currentYear} ${fuel}: %{y:,.0f} 台<extra></extra>`,
+      hovertemplate: `%{x}<br>${currentYear} ${fuel}: %{y:,.0f} units<extra></extra>`,
     } as Data);
   });
 
@@ -882,7 +883,7 @@ function buildOverviewTrendData(
       : undefined,
     textposition: "top center",
     textfont: { size: 10, color: "#0f172a" },
-    hovertemplate: `%{x}<br>${currentYear} Total: %{y:,.0f} 台<extra></extra>`,
+    hovertemplate: `%{x}<br>${currentYear} Total: %{y:,.0f} units<extra></extra>`,
   });
   traces.push({
     type: "scatter",
@@ -897,7 +898,7 @@ function buildOverviewTrendData(
       : undefined,
     textposition: "bottom center",
     textfont: { size: 9, color: "#64748b" },
-    hovertemplate: `%{x}<br>${priorYear} Total: %{y:,.0f} 台<extra></extra>`,
+    hovertemplate: `%{x}<br>${priorYear} Total: %{y:,.0f} units<extra></extra>`,
   });
 
   return traces;
@@ -910,7 +911,7 @@ function buildOriginTrendData(
   return series.map((entry) => ({
     type: "scatter",
     mode: showDataLabels ? "text+lines+markers" : "lines+markers",
-    name: entry.origin,
+    name: englishLabel(entry.origin),
     x: entry.points.map((point) => point.label),
     y: entry.points.map((point) => point.volume),
     line: { color: originColor(entry.origin), width: 2.4 },
@@ -918,12 +919,12 @@ function buildOriginTrendData(
     text: showDataLabels
       ? buildLastPointText(
           entry.points.length,
-          (index) => `${entry.origin} ${formatVolume(entry.points[index].volume)}`,
+          (index) => `${englishLabel(entry.origin)} ${formatVolume(entry.points[index].volume)}`,
         )
       : undefined,
     textposition: "middle right",
     textfont: { size: 10 },
-    hovertemplate: `%{x}<br>${entry.origin}: %{y:,.0f} 台<extra></extra>`,
+    hovertemplate: `%{x}<br>${englishLabel(entry.origin)}: %{y:,.0f} units<extra></extra>`,
   }));
 }
 
@@ -947,7 +948,7 @@ function buildOriginBrandTrendData(
       : undefined,
     textposition: "middle right",
     textfont: { size: 9 },
-    hovertemplate: `%{x}<br>${group.origin} · ${entry.brand}: %{y:,.0f} 台<extra></extra>`,
+    hovertemplate: `%{x}<br>${englishLabel(group.origin)} · ${entry.brand}: %{y:,.0f} units<extra></extra>`,
   }));
 }
 
@@ -1042,7 +1043,7 @@ function buildRegistrationChannelChartData(
       return REGISTRATION_CHANNEL_ORDER.some((channel) => Number(channelMix[channel] ?? 0) > 0);
     })
     .slice(0, 6);
-  const labels = ranked.map((item) => item.label);
+  const labels = ranked.map((item) => englishLabel(item.label));
 
   return REGISTRATION_CHANNEL_ORDER.map((channel) => ({
     type: "bar",
@@ -1075,7 +1076,7 @@ function buildFuelTrendData(
     x: labels,
     y: items.map((item) => item.fuelMix[fuel] ?? 0),
     marker: { color: fuelColor(fuel) },
-    hovertemplate: `%{x}<br>${fuel}: %{y:,.0f} 台<extra></extra>`,
+    hovertemplate: `%{x}<br>${fuel}: %{y:,.0f} units<extra></extra>`,
   }));
 }
 
@@ -1144,7 +1145,7 @@ function channelMixText(item: MarketScanRankingItem): string {
   const total = Math.max(item.volume || 0, 0);
   const registrationMix = item.registrationMix ?? {};
   if (total <= 0 || Object.keys(registrationMix).length === 0) {
-    return "渠道占比 暂无";
+    return "No channel data";
   }
   const order = ["Business", "Private", "Other"];
   const labels: Record<string, string> = {
@@ -1161,7 +1162,7 @@ function channelMixText(item: MarketScanRankingItem): string {
       return `${labels[key]} ${formatPercent(volume / total)}`;
     })
     .filter((value): value is string => Boolean(value));
-  return parts.length > 0 ? `渠道占比 ${parts.join(" · ")}` : "渠道占比 暂无";
+  return parts.length > 0 ? `Channel share ${parts.join(" · ")}` : "No channel data";
 }
 
 function businessSharePct(item: MarketScanRankingItem): number {
@@ -1297,7 +1298,7 @@ function buildTotalRankingChartData(
       y: labels,
       marker: { color: fuelColor(fuel) },
       customdata: volumes.map((vol, i) => [vol, ordered[i]?.volume ?? 0, channelMixText(ordered[i])]),
-      hovertemplate: `%{y}<br>${fuel}: %{customdata[0]:,.0f} 台<br>总销量 %{customdata[1]:,.0f} 台<br>%{customdata[2]}<extra></extra>`,
+      hovertemplate: `%{y}<br>${fuel}: %{customdata[0]:,.0f} units<br>Total sales %{customdata[1]:,.0f} units<br>%{customdata[2]}<extra></extra>`,
     };
   });
 
@@ -1459,7 +1460,7 @@ function RankingGroup({
   onModelClick?: (model: string) => void;
 }) {
   if (group.items.length === 0) {
-    return <div className="market-scan-empty">暂无排行数据。</div>;
+    return <div className="market-scan-empty">No ranking data.</div>;
   }
 
   const barColor = fuelType ? fuelColor(fuelType) : "#0f766e";
@@ -1567,7 +1568,7 @@ function RankingGroup({
               <strong>{rankingItemLabel(item)}</strong>
               <span>
                 {group.currentLabel ? `${group.currentLabel} ` : ""}
-                {formatVolume(item.volume)} 台
+                {formatVolume(item.volume)} units
                 {item.shareDisplay ? ` · ${item.shareDisplay}` : ""}
               </span>
             </div>
@@ -1601,7 +1602,7 @@ function BrandModelRankingGroup({
   onBrandClick?: (brand: string, sourceTable: string, peers: string[]) => void;
 }) {
   if (group.items.length === 0) {
-    return <div className="market-scan-empty">暂无排行数据。</div>;
+    return <div className="market-scan-empty">No ranking data.</div>;
   }
 
   return (
@@ -1616,7 +1617,7 @@ function BrandModelRankingGroup({
         const breakdownTitle = breakdown
           .map((entry) => {
             const powertrain = normalizeBreakdownPowertrain(entry.powertrain);
-            return `${entry.model} · ${powertrain}: ${formatVolume(entry.volume)} 台 (${formatPercent(entry.sharePct)})`;
+            return `${entry.model} · ${powertrain}: ${formatVolume(entry.volume)} units (${formatPercent(entry.sharePct)})`;
           })
           .join(" | ");
 
@@ -1663,7 +1664,7 @@ function BrandModelRankingGroup({
                   <span
                     key={`${item.rank}-chip-${entry.model}`}
                     className="market-scan-model-breakdown-chip"
-                    title={`${entry.model} · ${normalizeBreakdownPowertrain(entry.powertrain)} · ${formatVolume(entry.volume)} 台 · ${formatPercent(entry.sharePct)}`}
+                    title={`${entry.model} · ${normalizeBreakdownPowertrain(entry.powertrain)} · ${formatVolume(entry.volume)} units · ${formatPercent(entry.sharePct)}`}
                   >
                     <span
                       className="market-scan-model-breakdown-swatch"
@@ -1695,7 +1696,7 @@ function BrandModelRankingGroup({
 
 function MatrixTable({ matrix }: { matrix: MarketScanMatrix }) {
   if (matrix.rows.length === 0) {
-    return <div className="market-scan-empty">暂无矩阵数据。</div>;
+    return <div className="market-scan-empty">No matrix data.</div>;
   }
 
   return (
@@ -1705,14 +1706,14 @@ function MatrixTable({ matrix }: { matrix: MarketScanMatrix }) {
           <tr>
             <th>Metric</th>
             {matrix.columns.map((column) => (
-              <th key={column}>{column}</th>
+              <th key={column}>{englishLabel(column)}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {matrix.rows.map((row) => (
             <tr key={row.metricKey}>
-              <th>{row.label}</th>
+              <th>{englishLabel(row.label)}</th>
               {row.cells.map((cell) => (
                 <td key={`${row.metricKey}-${cell.key}`} className={toneClassName(cell.tone)}>
                   {cell.display}
@@ -1747,12 +1748,12 @@ function OverviewTrendShareRows({
   const rows = [
     {
       key: "market",
-      label: "全市场",
+      label: "Market",
       values: trailingItems.map((item) => safeShareValue(item.fuelMix?.[fuel] ?? 0, item.totalVolume)),
     },
     {
       key: "suv",
-      label: "SUV内",
+      label: "Within SUVs",
       values: trailingItems.map((item) => safeShareValue(item.suvFuelMix?.[fuel] ?? Number.NaN, item.suvTotalVolume ?? 0)),
     },
   ];
@@ -1764,12 +1765,12 @@ function OverviewTrendShareRows({
   } as CSSProperties;
 
   return (
-    <div className="market-scan-trend-share-table" style={style} aria-label={`${fuel} 动力占比`}>
+    <div className="market-scan-trend-share-table" style={style} aria-label={`${fuel} powertrain share`}>
       {rows.map((row) => (
         <div key={row.key} className="market-scan-trend-share-row">
           <span
             className="market-scan-trend-share-label"
-            title={row.key === "market" ? `${fuel} 总市场占比` : `${fuel} SUV 内占比`}
+            title={row.key === "market" ? `${fuel} market share` : `${fuel} share of SUVs`}
           >
             {row.label}
           </span>
@@ -1848,7 +1849,7 @@ function OverviewSection({
       <Panel
         eyebrow="Trend"
         title="Rolling 12M Volume / Powertrain"
-        subtitle="上方保留 Rolling 12M 双柱趋势；下方直接汇总结论、结构驱动与下月观察点。"
+        subtitle="Compare rolling 12-month volumes, key drivers and what to watch next month."
         actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => { void handleExportChartPng(trendChartRef, "trend-rolling12m"); }}>Export PNG</button>}
       >
         <div className="market-scan-overview-trend-stack">
@@ -1863,7 +1864,7 @@ function OverviewSection({
                 margin: MARKET_SCAN_OVERVIEW_TREND_MARGIN,
                 barmode: "stack",
                 xaxis: { type: "category" },
-                yaxis: { title: { text: "销量" } },
+                yaxis: { title: { text: "Sales" } },
               }, exportSettings)}
               height={compact ? 330 : 420}
             />
@@ -1937,14 +1938,14 @@ function OriginSection({
     <Panel
       eyebrow="Trend"
       title="Origin Volume Trend"
-      subtitle="欧系、日系、韩系、美系、中系与其他车系的月度走势。"
+      subtitle="Monthly trends by brand origin."
     >
       <PlotlyChart
         data={applyMarketScanExportToTraces(buildOriginTrendData(trendSeries, showDataLabels), exportSettings)}
         layout={applyMarketScanExportToLayout({
           ...CHART_LAYOUT,
           xaxis: { type: "category" },
-          yaxis: { title: { text: "销量" } },
+          yaxis: { title: { text: "Sales" } },
         }, exportSettings)}
         height={compact ? 282 : 420}
       />
@@ -1971,18 +1972,18 @@ function OriginSection({
       <Panel
         eyebrow="Trend"
         title="Origin Brand Trend"
-        subtitle="默认展示当前第一名车系与中系品牌走势，各自保留最新月销量 Top 4 品牌。"
+        subtitle="Top four brands by latest monthly sales for the leading origin and China."
       >
         <div className="market-scan-grid market-scan-grid--two">
           {selectedBrandTrendGroups.map((group) => (
             <div key={group.origin} className="market-scan-subpanel">
-              <h3>{group.origin}</h3>
+              <h3>{englishLabel(group.origin)}</h3>
               <PlotlyChart
                 data={applyMarketScanExportToTraces(buildOriginBrandTrendData(group, showDataLabels), exportSettings)}
                 layout={applyMarketScanExportToLayout({
                   ...CHART_LAYOUT,
                   xaxis: { type: "category" },
-                  yaxis: { title: { text: "销量" } },
+                  yaxis: { title: { text: "Sales" } },
                   legend: {
                     orientation: "h",
                     y: -0.22,
@@ -2004,12 +2005,12 @@ function OriginSection({
       title="Origin Scorecard"
       subtitle={
         customRangeActive
-          ? "自定义区间累计与同比矩阵。"
+          ? "Period sales and YoY change."
           : salesMode === "month"
-          ? "当月、环比、同比矩阵。"
+          ? "Monthly sales, MoM and YoY."
           : salesMode === "ytd"
-            ? "YTD、YTD同比矩阵。"
-            : "近12个月、近12个月同比矩阵。"
+            ? "YTD sales and YoY change."
+            : "Rolling 12-month sales and YoY change."
       }
     >
       <MatrixTable matrix={filteredMatrix} />
@@ -2092,8 +2093,8 @@ function SegmentSection({
             <div className="market-scan-insight-channel-head">
               <div>
                 <span className="market-scan-panel-eyebrow">Channel</span>
-                <h3>{activeChannelOption.label}渠道结构</h3>
-                <p>{activeChannelView.title || "整体市场 Business / Private / Other 渠道结构。"}</p>
+                <h3>{activeChannelOption.label} channel mix</h3>
+                <p>{activeChannelView.title || "Business, private and other registrations."}</p>
               </div>
               <label className="market-scan-channel-view-control">
                 <span>View</span>
@@ -2141,14 +2142,14 @@ function SegmentSection({
             />
           </>
         ) : (
-          <div className="market-scan-empty">当前筛选下暂无渠道拆分数据。</div>
+          <div className="market-scan-empty">No channel mix for these filters.</div>
         )}
       />
       <div className="market-scan-grid market-scan-grid--two market-scan-segment-trend-grid">
         <Panel
           eyebrow="Trend"
           title="SUV vs Sedan Share"
-          subtitle="观察车身结构的月度切换。"
+          subtitle="Monthly changes in body type mix."
         >
           <PlotlyChart
             data={applyMarketScanExportToTraces(
@@ -2159,7 +2160,7 @@ function SegmentSection({
             layout={applyMarketScanExportToLayout({
               ...CHART_LAYOUT,
               xaxis: { type: "category" },
-              yaxis: { title: { text: "占比" }, tickformat: ".0%", range: [0, 1] },
+              yaxis: { title: { text: "Share" }, tickformat: ".0%", range: [0, 1] },
             }, exportSettings)}
             height={trendChartHeight}
           />
@@ -2167,7 +2168,7 @@ function SegmentSection({
         <Panel
           eyebrow="Trend"
           title="SUV Segment Share"
-          subtitle="把 SUV 市占拆成 SUV-A00 / SUV-A0 / SUV-A / ≥SUV-B。"
+          subtitle="SUV share by length: SUV A00, A0, A and B or larger."
         >
           <PlotlyChart
             data={applyMarketScanExportToTraces(
@@ -2178,7 +2179,7 @@ function SegmentSection({
             layout={applyMarketScanExportToLayout({
               ...CHART_LAYOUT,
               xaxis: { type: "category" },
-              yaxis: { title: { text: "占比" }, tickformat: ".0%", range: [0, 1] },
+              yaxis: { title: { text: "Share" }, tickformat: ".0%", range: [0, 1] },
             }, exportSettings)}
             height={trendChartHeight}
           />
@@ -2190,12 +2191,12 @@ function SegmentSection({
         className="market-scan-panel--matrix-compact"
         subtitle={
           customRangeActive
-            ? "不同长度级别的自定义区间累计与同比表现。"
+            ? "Period sales and YoY by length class."
             : salesMode === "month"
-            ? "不同长度级别的当月、环比、同比表现。"
+            ? "Monthly sales, MoM and YoY by length class."
             : salesMode === "ytd"
-              ? "不同长度级别的 YTD 与 YTD 同比表现。"
-              : "不同长度级别的近12个月与近12个月同比表现。"
+              ? "YTD sales and YoY by length class."
+              : "Rolling 12-month sales and YoY by length class."
         }
       >
         <MatrixTable matrix={filteredMatrix} />
@@ -2267,7 +2268,7 @@ export function DrilldownSection({
   const activeWindow = marketScanActiveDrilldownWindow(page, salesMode, customRangeActive, customRangeLabel);
   const activeTotalRanking = activeWindow.ranking;
   if (!activeTotalRanking.items.length) {
-    return <div className="market-scan-empty">当前销量口径及筛选下暂无排行数据。</div>;
+    return <div className="market-scan-empty">No ranking data for this period and selection.</div>;
   }
   const insight = buildDrilldownInsight(page);
   const activeFuelTrend = activeWindow.fuelTrend;
@@ -2329,7 +2330,7 @@ export function DrilldownSection({
               />
             </div>
           ) : (
-            <div className="market-scan-empty">暂无车型排行。</div>
+            <div className="market-scan-empty">No model ranking.</div>
           )}
         </Panel>
         <Panel
@@ -2835,7 +2836,7 @@ export function MarketScanPage({
   const showDataLabels = exportSettings.dataLabelMode !== "off";
   const heroMetrics = deck ? buildHeroMetrics(deck, activePage, salesMode, customRangeActive) : [];
   usePageTransition(activePage, ".market-scan-slide-content", 140);
-  const narrative = deck ? pageNarrative(deck, activePage) : "按国家、月份与动力组合切换市场扫描页。";
+  const narrative = deck ? pageNarrative(deck, activePage) : "Choose a country, month and powertrain mix.";
   const activeTab = TAB_ITEMS.find((item) => item.key === activePage) ?? TAB_ITEMS[0];
   const refreshingActiveView = deck !== null
     && (deckCache.current?.active.key !== activeRequestKey || !deckCache.current.active.views[activePage])
@@ -2970,19 +2971,19 @@ export function MarketScanPage({
               <p className="market-scan-narrative" title={narrative}>{narrative}</p>
               <div className="market-scan-hero-ribbon">
                 <span className="market-scan-hero-chip">
-                  国家 {deck?.metadata.selectedCountryLabel ?? "Sweden"}
+                  Country {deck?.metadata.selectedCountryLabel ?? englishLabel(currentCountry)}
                 </span>
                 <span className="market-scan-hero-chip">
-                  月份 {customRangeActive ? customRangeLabel : (deck?.metadata.labels.currentMonthShort ?? "Latest")}
+                  Month {customRangeActive ? customRangeLabel : (deck?.metadata.labels.currentMonthShort ?? "Latest")}
                 </span>
                 <span className="market-scan-hero-chip">
-                  口径 {customRangeActive ? "自定义区间累计" : (MARKET_SCAN_SALES_MODE_OPTIONS.find((option) => option.value === salesMode)?.label ?? "当月")}
+                  Period {customRangeActive ? "Custom total" : (MARKET_SCAN_SALES_MODE_OPTIONS.find((option) => option.value === salesMode)?.label ?? "Month")}
                 </span>
                 <span className="market-scan-hero-chip">
-                  动力 {activeFuelTypes.join(" / ")}
+                  Powertrain {activeFuelTypes.join(" / ")}
                 </span>
                 <span className="market-scan-hero-chip">
-                  下钻 {(deck?.metadata.selectedDrilldownSegments ?? selectedDrilldownSegments).join(", ")}
+                  Detail {(deck?.metadata.selectedDrilldownSegments ?? selectedDrilldownSegments).join(", ")}
                 </span>
               </div>
               {heroMetrics.length > 0 ? (
@@ -3005,18 +3006,18 @@ export function MarketScanPage({
         <DeckFloatingDrawer
           open={controlToolsOpen}
           onOpenChange={handleControlDrawerOpenChange}
-          triggerPrimary="市场筛选"
-          triggerSecondaryOpen="收起筛选"
-          triggerSecondaryClosed="打开筛选"
+          triggerPrimary="Market filters"
+          triggerSecondaryOpen="Hide filters"
+          triggerSecondaryClosed="Show filters"
           eyebrow="Controls"
-          title="市场扫描筛选"
+          title="Market Scan filters"
           ariaLabel="Market Scan controls"
           footer={(
             <>
-              <span className="market-scan-toolbar-chip">{deck?.metadata.selectedCountryLabel ?? currentCountry}</span>
-              <span className="market-scan-toolbar-chip">{customRangeActive ? "自定义区间" : (MARKET_SCAN_SALES_MODE_OPTIONS.find((o) => o.value === salesMode)?.label ?? "当月")}</span>
-              <span className="market-scan-toolbar-chip">动力 {activeFuelTypes.length}</span>
-              <span className="market-scan-toolbar-chip">下钻 {(deck?.metadata.selectedDrilldownSegments ?? selectedDrilldownSegments).join(", ")}</span>
+              <span className="market-scan-toolbar-chip">{deck?.metadata.selectedCountryLabel ?? englishLabel(currentCountry)}</span>
+              <span className="market-scan-toolbar-chip">{customRangeActive ? "Custom period" : (MARKET_SCAN_SALES_MODE_OPTIONS.find((o) => o.value === salesMode)?.label ?? "Month")}</span>
+              <span className="market-scan-toolbar-chip">Powertrain {activeFuelTypes.length}</span>
+              <span className="market-scan-toolbar-chip">Detail {(deck?.metadata.selectedDrilldownSegments ?? selectedDrilldownSegments).join(", ")}</span>
             </>
           )}
         >
@@ -3043,7 +3044,7 @@ export function MarketScanPage({
                   <input
                     type="text"
                     className="version-comparison-model-search"
-                    placeholder="多选 Segment..."
+                    placeholder="Search segments…"
                     value={drilldownSearchQuery}
                     onChange={(event) => {
                       setDrilldownSearchQuery(event.target.value);
@@ -3060,13 +3061,13 @@ export function MarketScanPage({
                   <div className="version-comparison-model-dropdown">
                     <div className="version-comparison-model-dropdown-actions">
                       <button type="button" className="version-comparison-batch-btn"
-                        onClick={() => setSelectedDrilldownSegments(searchedDrilldownOptions.map(s => s.value))}>全选</button>
+                        onClick={() => setSelectedDrilldownSegments(searchedDrilldownOptions.map(s => s.value))}>Select all</button>
                       <button type="button" className="version-comparison-batch-btn"
-                        onClick={() => { const v = new Set(searchedDrilldownOptions.map(s => s.value)); setSelectedDrilldownSegments(c => c.filter(s => !v.has(s))); }}>取消</button>
+                        onClick={() => { const v = new Set(searchedDrilldownOptions.map(s => s.value)); setSelectedDrilldownSegments(c => c.filter(s => !v.has(s))); }}>Deselect</button>
                       <button type="button" className="version-comparison-batch-btn"
-                        onClick={() => setSelectedDrilldownSegments([])}>清空</button>
+                        onClick={() => setSelectedDrilldownSegments([])}>Clear</button>
                       <span className="version-comparison-dropdown-count">
-                        {searchedDrilldownOptions.length} 项 · {selectedDrilldownSegments.length} 已选
+                        {searchedDrilldownOptions.length} options · {selectedDrilldownSegments.length} selected
                       </span>
                     </div>
                     {searchedDrilldownOptions.slice(0, 30).map((seg) => {
@@ -3087,7 +3088,7 @@ export function MarketScanPage({
                           <span className={`version-comparison-model-checkbox${active ? " is-checked" : ""}`}>
                             {active ? "✓" : ""}
                           </span>
-                          <span className="version-comparison-model-option-name">{seg.label}</span>
+                          <span className="version-comparison-model-option-name">{englishLabel(seg.label)}</span>
                         </button>
                       );
                     })}
@@ -3095,7 +3096,7 @@ export function MarketScanPage({
                 ) : null}
                 {drilldownPickerOpen && searchedDrilldownOptions.length === 0 && drilldownSearchQuery.trim() ? (
                   <div className="version-comparison-model-dropdown">
-                    <div className="version-comparison-model-empty">无匹配 Segment</div>
+                    <div className="version-comparison-model-empty">No matching segments</div>
                   </div>
                 ) : null}
               </div>
@@ -3108,7 +3109,7 @@ export function MarketScanPage({
                   <input
                     type="text"
                     className="version-comparison-model-search"
-                    placeholder="多选 Body Type..."
+                    placeholder="Search body types…"
                     value={bodyTypeSearchQuery}
                     onChange={(event) => {
                       setBodyTypeSearchQuery(event.target.value);
@@ -3125,13 +3126,13 @@ export function MarketScanPage({
                   <div className="version-comparison-model-dropdown">
                     <div className="version-comparison-model-dropdown-actions">
                       <button type="button" className="version-comparison-batch-btn"
-                        onClick={() => setSelectedBodyTypes(searchedBodyTypeOptions.map(s => s.value))}>全选</button>
+                        onClick={() => setSelectedBodyTypes(searchedBodyTypeOptions.map(s => s.value))}>Select all</button>
                       <button type="button" className="version-comparison-batch-btn"
-                        onClick={() => { const v = new Set(searchedBodyTypeOptions.map(s => s.value)); setSelectedBodyTypes(c => c.filter(s => !v.has(s))); }}>取消</button>
+                        onClick={() => { const v = new Set(searchedBodyTypeOptions.map(s => s.value)); setSelectedBodyTypes(c => c.filter(s => !v.has(s))); }}>Deselect</button>
                       <button type="button" className="version-comparison-batch-btn"
-                        onClick={() => setSelectedBodyTypes([])}>清空</button>
+                        onClick={() => setSelectedBodyTypes([])}>Clear</button>
                       <span className="version-comparison-dropdown-count">
-                        {searchedBodyTypeOptions.length} 项 · {selectedBodyTypes.length} 已选
+                        {searchedBodyTypeOptions.length} options · {selectedBodyTypes.length} selected
                       </span>
                     </div>
                     {searchedBodyTypeOptions.slice(0, 30).map((bt) => {
@@ -3152,7 +3153,7 @@ export function MarketScanPage({
                           <span className={`version-comparison-model-checkbox${active ? " is-checked" : ""}`}>
                             {active ? "✓" : ""}
                           </span>
-                          <span className="version-comparison-model-option-name">{bt.label}</span>
+                          <span className="version-comparison-model-option-name">{englishLabel(bt.label)}</span>
                         </button>
                       );
                     })}
@@ -3160,14 +3161,14 @@ export function MarketScanPage({
                 ) : null}
                 {bodyTypePickerOpen && searchedBodyTypeOptions.length === 0 && bodyTypeSearchQuery.trim() ? (
                   <div className="version-comparison-model-dropdown">
-                    <div className="version-comparison-model-empty">无匹配 Body Type</div>
+                    <div className="version-comparison-model-empty">No matching body types</div>
                   </div>
                 ) : null}
               </div>
             </div>
 
             <div className="market-scan-field deck-panel-grid__wide">
-              <span>销量口径</span>
+              <span>Sales period</span>
               <div className="btn-group">
                 {MARKET_SCAN_SALES_MODE_OPTIONS.map((option) => (
                   <button
@@ -3190,7 +3191,7 @@ export function MarketScanPage({
               </div>
               {customRangeActive ? (
                 <small className="market-scan-field-hint">
-                  当前时间轴就是激活中的销量口径；点击当月 / YTD / 近12个月会退出自定义区间。
+                  Choose a sales period to exit the custom date range.
                 </small>
               ) : null}
             </div>
@@ -3217,7 +3218,7 @@ export function MarketScanPage({
                       type="button"
                       className={`market-scan-fuel-chip${active ? " is-active" : ""}`}
                       onClick={(e) => { if (e.detail >= 2) { isolate(fuel); } else { toggle(fuel); } }}
-                      title="双击只看此动力"
+                      title="Double-click to isolate this powertrain"
                       style={{
                         borderColor: active ? fuelColor(fuel) : undefined,
                         background: active ? `${fuelColor(fuel)}16` : undefined,
@@ -3279,7 +3280,7 @@ export function MarketScanPage({
             ...(requestError ? [{
               id: "market-scan-error",
               tone: "error" as const,
-              title: "Market Scan 加载失败",
+              title: "Could not load Market Scan",
               message: requestError.message,
               action: (
                 <button
@@ -3287,11 +3288,11 @@ export function MarketScanPage({
                   className="btn btn-secondary btn-sm"
                   onClick={() => setReloadToken((value) => value + 1)}
                 >
-                  重试
+                  Retry
                 </button>
               ),
             }] : []),
-            ...(exportError ? [{ id: "market-scan-export-error", tone: "error" as const, title: "PNG 导出失败", message: exportError }] : []),
+            ...(exportError ? [{ id: "market-scan-export-error", tone: "error" as const, title: "PNG export failed", message: exportError }] : []),
           ]}
         />
 
@@ -3305,8 +3306,8 @@ export function MarketScanPage({
                 </span>
                 <span className="market-scan-slide-shell-note">
                   {slideEditMode
-                    ? "正在调整固定画布版式参数。"
-                    : "默认只做预览，需要时再进入一键 edit。"}
+                    ? "Editing the slide layout."
+                    : "Choose Edit to change the slide layout."}
                 </span>
               </div>
               <button
@@ -3314,7 +3315,7 @@ export function MarketScanPage({
                 className={`btn btn-sm ${slideEditMode ? "btn-secondary" : "btn-primary"}`}
                 onClick={handleToggleSlideEditMode}
               >
-                {slideEditMode ? "返回 Preview" : "一键 Edit"}
+                {slideEditMode ? "Preview" : "Edit"}
               </button>
             </div>
             {!deck ? <PageLoadingShell preview={slidePreview} label="Loading Market Scan…" /> : <>
@@ -3336,10 +3337,10 @@ export function MarketScanPage({
                     <p>{narrative}</p>
                   </div>
                   <div className="market-scan-slide-meta">
-                    <span className="market-scan-slide-tag">国家 {deck.metadata.selectedCountryLabel}</span>
-                    <span className="market-scan-slide-tag">月份 {deck.metadata.labels.currentMonthShort}</span>
-                    <span className="market-scan-slide-tag">动力 {activeFuelTypes.join(" / ")}</span>
-                    <span className="market-scan-slide-tag">下钻 {deck.metadata.selectedDrilldownSegments.join(", ")}</span>
+                    <span className="market-scan-slide-tag">Country {deck.metadata.selectedCountryLabel}</span>
+                    <span className="market-scan-slide-tag">Month {deck.metadata.labels.currentMonthShort}</span>
+                    <span className="market-scan-slide-tag">Powertrain {activeFuelTypes.join(" / ")}</span>
+                    <span className="market-scan-slide-tag">Detail {deck.metadata.selectedDrilldownSegments.join(", ")}</span>
                   </div>
                 </header>
                 <div className="market-scan-slide-body">
@@ -3383,17 +3384,17 @@ export function MarketScanPage({
             <DeckExportDrawer
               open={exportToolsOpen}
               onOpenChange={handleExportDrawerOpenChange}
-              triggerPrimary="导出当前页 / 导出图设置"
-              triggerSecondaryOpen="收起"
-              triggerSecondaryClosed="展开"
+              triggerPrimary="Export slide / Settings"
+              triggerSecondaryOpen="Collapse"
+              triggerSecondaryClosed="Expand"
               eyebrow="Export Settings"
-              title="导出与图表样式"
+              title="Export and styling"
               ariaLabel="Market Scan export settings"
               footer={(
                 <>
                   <span className="market-scan-toolbar-chip">Slide Layout</span>
                   <span className="market-scan-toolbar-chip">{exportSettings.exportWidth} x {exportSettings.exportHeight}</span>
-                  <span className="market-scan-toolbar-chip">标签 {showDataLabels ? "On" : "Off"}</span>
+                  <span className="market-scan-toolbar-chip">Labels {showDataLabels ? "On" : "Off"}</span>
                   <span className="market-scan-toolbar-chip">{activeTab.label}</span>
                   {slideFitAssessment ? (
                     <span className={`market-scan-toolbar-chip slide-fit-chip slide-fit-chip--${slideFitAssessment.status}`}>
@@ -3413,7 +3414,7 @@ export function MarketScanPage({
                 onClick={() => { void handleExportSlide(); }}
                 disabled={exportingSlide || refreshingActiveView || requestError?.requestKey === activeRequestKey}
               >
-                <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}</span>
+                <span className="btn-liquid-label">{exportingSlide ? "Exporting PNG…" : "Export slide as PNG"}</span>
                 {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}
               </button>
 
@@ -3423,7 +3424,7 @@ export function MarketScanPage({
                   className={`btn btn-sm ${slideEditMode ? "btn-secondary" : "btn-ghost"}`}
                   onClick={handleToggleSlideEditMode}
                 >
-                  {slideEditMode ? "退出 Edit" : "一键 Edit"}
+                  {slideEditMode ? "Exit edit mode" : "Edit"}
                 </button>
               </div>
 

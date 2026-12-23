@@ -4,12 +4,11 @@ import type { AssetTrash, AssetTrashEntry } from "../../types/materialAssets";
 import { useAuth } from "../../contexts/AuthContext";
 import { isAdminRole } from "../../utils/pageNavigation";
 import { ConfirmDialog } from "../ConfirmDialog";
-import type { AssetText } from "./materialAssetUi";
 import { errorMessage, formatBytes } from "./materialAssetUi";
 import { MaterialAssetCapacity } from "./MaterialAssetCapacity";
 
-interface Props { t: AssetText; onClose: () => void; onChanged: () => Promise<void> }
-export function MaterialAssetTrash({ t, onClose, onChanged }: Props) {
+interface Props { onClose: () => void; onChanged: () => Promise<void> }
+export function MaterialAssetTrash({ onClose, onChanged }: Props) {
   const canPurge = isAdminRole(useAuth().user?.role);
   const [data, setData] = useState<AssetTrash | null>(null), [folder, setFolder] = useState<"photos" | "configurations">("photos");
   const [error, setError] = useState(""), [busy, setBusy] = useState(false), [purge, setPurge] = useState<AssetTrashEntry | null>(null);
@@ -23,22 +22,22 @@ export function MaterialAssetTrash({ t, onClose, onChanged }: Props) {
     try { await (permanent ? materialAssets.purge(id) : materialAssets.restore(id)); setPurge(null); setData(await materialAssets.trash()); await onChanged(); }
     catch (cause) { setError(errorMessage(cause)); } finally { setBusy(false); }
   };
-  return <ConfirmDialog title={t("Recycle bin", "回收站")}
-    description={data ? <MaterialAssetCapacity label={t("Recycle bin", "回收站")} usedBytes={data.usedBytes} maxBytes={data.maxBytes} /> : "…"}
-    cancelLabel={t("Close", "关闭")} confirmLabel={t("Reload", "重读")} loadingLabel={t("Processing…", "处理中…")} submitting={busy}
-    error={error ? { title: t("Unable to complete", "未完成"), message: error } : null} onCancel={onClose} onConfirm={() => void materialAssets.trash().then(setData).catch(cause => setError(errorMessage(cause)))}>
-    <div className="mw-toolbar" role="tablist" aria-label={t("Folders", "目录")}>
-      {(["photos", "configurations"] as const).map(kind => <button type="button" role="tab" key={kind} aria-selected={folder === kind} onClick={() => setFolder(kind)}>{kind === "photos" ? t("Photos", "图片") : t("Configurations", "配置表")} {data?.entries.filter(entry => entry.folder === kind).length ?? 0}</button>)}
+  return <ConfirmDialog title="Recycle bin"
+    description={data ? <MaterialAssetCapacity label="Recycle bin" usedBytes={data.usedBytes} maxBytes={data.maxBytes} /> : "…"}
+    cancelLabel="Close" confirmLabel="Reload" loadingLabel="Processing…" submitting={busy}
+    error={error ? { title: "Unable to complete", message: error } : null} onCancel={onClose} onConfirm={() => void materialAssets.trash().then(setData).catch(cause => setError(errorMessage(cause)))}>
+    <div className="mw-toolbar" role="tablist" aria-label="Folders">
+      {(["photos", "configurations"] as const).map(kind => <button type="button" role="tab" key={kind} aria-selected={folder === kind} onClick={() => setFolder(kind)}>{kind === "photos" ? "Photos" : "Configurations"} {data?.entries.filter(entry => entry.folder === kind).length ?? 0}</button>)}
     </div>
-    <div className="mw-trash-list" role="tabpanel" aria-label={folder === "photos" ? t("Photos", "图片") : t("Configurations", "配置表")}>
+    <div className="mw-trash-list" role="tabpanel" aria-label={folder === "photos" ? "Photos" : "Configurations"}>
       {data?.entries.filter(entry => entry.folder === folder).map(entry => <div className="mw-trash-entry" key={entry.id}><div><strong>{entry.filename}</strong><small>{entry.modelName} · {entry.label} · {formatBytes(entry.bytes)}</small></div>
-        <button type="button" disabled={busy} onClick={() => void change(entry.id, false)}>{t("Restore", "恢复")}</button>
-        {canPurge ? <button type="button" disabled={busy} onClick={() => setPurge(entry)}>{t("Delete permanently", "永久删除")}</button> : null}
+        <button type="button" disabled={busy} onClick={() => void change(entry.id, false)}>Restore</button>
+        {canPurge ? <button type="button" disabled={busy} onClick={() => setPurge(entry)}>Delete permanently</button> : null}
       </div>)}
-      {data && !data.entries.some(entry => entry.folder === folder) ? <div className="mw-empty">{t("Empty", "空")}</div> : null}
+      {data && !data.entries.some(entry => entry.folder === folder) ? <div className="mw-empty">Empty</div> : null}
     </div>
-    {canPurge && purge ? <ConfirmDialog title={t("Delete permanently?", "永久删除？")} description={`${purge.filename} · ${t("This cannot be undone.", "此操作不可恢复。")}`} tone="danger"
-      cancelLabel={t("Cancel", "取消")} confirmLabel={t("Delete permanently", "永久删除")} loadingLabel="…" submitting={busy}
-      error={error ? { title: t("Not deleted", "未删除"), message: error } : null} onCancel={() => setPurge(null)} onConfirm={() => void change(purge.id, true)} /> : null}
+    {canPurge && purge ? <ConfirmDialog title="Delete permanently?" description={`${purge.filename} · This cannot be undone.`} tone="danger"
+      cancelLabel="Cancel" confirmLabel="Delete permanently" loadingLabel="…" submitting={busy}
+      error={error ? { title: "Not deleted", message: error } : null} onCancel={() => setPurge(null)} onConfirm={() => void change(purge.id, true)} /> : null}
   </ConfirmDialog>;
 }

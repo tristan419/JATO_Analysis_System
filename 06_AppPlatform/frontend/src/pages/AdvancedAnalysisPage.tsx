@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import type { Data, Layout as PlotlyLayout } from "plotly.js";
 
 import { request } from "../api/core";
+import { englishLabel } from "../utils/englishLabel";
 import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { PageBannerStack, PageLoadingShell } from "../components/PageFeedback";
 import { LoadingSurface } from "../components/LoadingSurface";
@@ -233,7 +234,7 @@ function selectedProfileLabel(selections: Record<AdvancedAnalysisProfileDimensio
     .map(dim => {
       const values = selections[dim.key];
       if (values.length === 0) return "";
-      return `${dim.label}: ${values.slice(0, 3).join("/")}${values.length > 3 ? "+" : ""}`;
+      return `${dim.label}: ${values.slice(0, 3).map(englishLabel).join("/")}${values.length > 3 ? "+" : ""}`;
     })
     .filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : "All market profile";
@@ -261,9 +262,9 @@ export function AdvancedAnalysisPage() {
   const [compareMode, setCompareMode] = useState(false);
   const [periodB, setPeriodB] = useState("");
   const TIME_MODES: Array<{ value: AdvancedAnalysisSalesMode; label: string }> = [
-    { value: "month", label: "当月" },
+    { value: "month", label: "This month" },
     { value: "ytd", label: "YTD" },
-    { value: "rolling12", label: "近12月" },
+    { value: "rolling12", label: "Rolling 12 months" },
   ];
   const [profileSelections, setProfileSelections] = useState<Record<AdvancedAnalysisProfileDimension, string[]>>(() => ({
     ...emptyProfileSelections(),
@@ -545,7 +546,7 @@ export function AdvancedAnalysisPage() {
                 Share Transfer
               </button>
               <button type="button" className="btn btn-ghost btn-sm aa-mode-btn" onClick={() => switchAnalysisMode("hero-product")}>
-                Hero Product 分析
+                Hero Product Analysis
               </button>
               {s ? (
                 <>
@@ -554,7 +555,7 @@ export function AdvancedAnalysisPage() {
                 </span>
                 <span className="market-scan-hero-chip">ΔM {s.dM > 0 ? "+" : ""}{fmtNum(s.dM)}</span>
                 <span className="market-scan-hero-chip">YoY {fmtPct(s.yoy_pct)}</span>
-                <span className="market-scan-hero-chip">{country}</span>
+                <span className="market-scan-hero-chip">{englishLabel(country)}</span>
                 <span className="market-scan-hero-chip">{compareMode && periodB ? `${period || "Auto base"} -> ${periodB}` : period || "Latest"}</span>
                 <span className="market-scan-hero-chip" style={{ background: "#e0f2fe" }}>Profile {selectedProfileCount(profileSelections)}</span>
                 {selectedSpecCount(profileSpecs) > 0 && <span className="market-scan-hero-chip" style={{ background: "#ecfdf5" }}>Specs {selectedSpecCount(profileSpecs)}</span>}
@@ -586,9 +587,9 @@ export function AdvancedAnalysisPage() {
       )}
 
       {/* Floating drawers */}
-      <DeckFloatingDrawer open={filterOpen} onOpenChange={hFO} triggerPrimary="分析筛选" triggerSecondaryOpen="收起" triggerSecondaryClosed="打开"
-        eyebrow="Controls" title="筛选条件" ariaLabel="Filters"
-        footer={<div className="market-scan-toolbar-meta"><span className="market-scan-toolbar-chip">{country}</span><span className="market-scan-toolbar-chip">{period || "Latest"}</span><span className="market-scan-toolbar-chip">Profile {selectedProfileCount(profileSelections)}</span><span className="market-scan-toolbar-chip">Specs {selectedSpecCount(profileSpecs)}</span></div>}
+      <DeckFloatingDrawer open={filterOpen} onOpenChange={hFO} triggerPrimary="Analysis filters" triggerSecondaryOpen="Collapse" triggerSecondaryClosed="Open"
+        eyebrow="Controls" title="Filters" ariaLabel="Filters"
+        footer={<div className="market-scan-toolbar-meta"><span className="market-scan-toolbar-chip">{englishLabel(country)}</span><span className="market-scan-toolbar-chip">{period || "Latest"}</span><span className="market-scan-toolbar-chip">Profile {selectedProfileCount(profileSelections)}</span><span className="market-scan-toolbar-chip">Specs {selectedSpecCount(profileSpecs)}</span></div>}
       >
         <div className="deck-panel-grid">
           <label className="market-scan-field"><span>Country</span>
@@ -708,8 +709,8 @@ export function AdvancedAnalysisPage() {
         </div>
       </DeckFloatingDrawer>
 
-      <DeckExportDrawer open={exportOpen} onOpenChange={hEO} triggerPrimary="导出图表 PNG" triggerSecondaryOpen="收起" triggerSecondaryClosed="展开"
-        eyebrow="Export" title="导出与图表样式" ariaLabel="Export"
+      <DeckExportDrawer open={exportOpen} onOpenChange={hEO} triggerPrimary="Export PNG" triggerSecondaryOpen="Collapse" triggerSecondaryClosed="Expand"
+        eyebrow="Export" title="Export and styling" ariaLabel="Export"
         footer={<div className="market-scan-toolbar-meta"><span className="market-scan-toolbar-chip">{exportSettings.exportWidth}×{exportSettings.exportHeight}</span></div>}
       >
         <button type="button" className="btn btn-primary btn-sm" onClick={handleExportPng} style={{ marginBottom: 12, width: "100%" }}>Export Current Chart PNG</button>
@@ -720,10 +721,10 @@ export function AdvancedAnalysisPage() {
 
       <PageBannerStack
         items={[
-          ...(error ? [{ id: "advanced-analysis-error", tone: "error" as const, title: "Advanced Analysis 加载失败", message: error }] : []),
-          ...(loading && data ? [{ id: "advanced-analysis-refreshing", tone: "info" as const, title: "Refreshing", message: "正在刷新分析结果" }] : []),
-          ...(competitorLoading && data ? [{ id: "advanced-analysis-competitor-loading", tone: "info" as const, title: "Competitor analysis", message: "主分析已可用，竞品战场正在后台补齐。" }] : []),
-          ...(competitorError ? [{ id: "advanced-analysis-competitor-error", tone: "warning" as const, title: "竞品分析加载失败", message: competitorError }] : []),
+          ...(error ? [{ id: "advanced-analysis-error", tone: "error" as const, title: "Could not load advanced analysis", message: error }] : []),
+          ...(loading && data ? [{ id: "advanced-analysis-refreshing", tone: "info" as const, title: "Refreshing", message: "Updating analysis" }] : []),
+          ...(competitorLoading && data ? [{ id: "advanced-analysis-competitor-loading", tone: "info" as const, title: "Competitor analysis", message: "The main analysis is ready. Competitor results are still loading." }] : []),
+          ...(competitorError ? [{ id: "advanced-analysis-competitor-error", tone: "warning" as const, title: "Could not load competitor analysis", message: competitorError }] : []),
         ]}
       />
       {loading && !data && <PageLoadingShell kicker="Advanced" label="Analyzing..." />}
@@ -1165,7 +1166,7 @@ function PowertrainOriginChart({ data: items }: { data: TransferMartResponse["po
   const chart = useMemo(() => {
     if (!items || items.length === 0) return null;
     const top = items.filter(i => Math.abs(i.shift) > 1).sort((a, b) => b.shift - a.shift).slice(0, 20);
-    const labels = top.map(i => `${i.origin}/${i.powertrain}`);
+    const labels = top.map(i => `${englishLabel(i.origin)}/${englishLabel(i.powertrain)}`);
     const values = top.map(i => i.shift);
 
     const traces: Data[] = [{

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 import type { PiVehicleUnit, VehicleCustomColumn } from "../types/orderGeniusVehicle";
-import { TRANSFER_LABEL, VEHICLE_COLUMNS, type VehicleColumnKey } from "./vehicleAllocationFields";
+import { TRANSFER_LABEL, VEHICLE_COLUMNS, vehicleColumnLabel, type VehicleColumnKey } from "./vehicleAllocationFields";
 
 interface Props {
   columns: VehicleCustomColumn[]; visible: ReadonlySet<VehicleColumnKey>; targets: PiVehicleUnit[]; busy: boolean;
@@ -22,7 +22,7 @@ export function VehicleColumnSettings({ columns, visible, targets, busy, error, 
   const [valueTargets, setValueTargets] = useState<PiVehicleUnit[]>([]);
   async function action(work: () => Promise<void>): Promise<void> {
     setPending(true); setMessage("");
-    try { await work(); } catch (reason: unknown) { setMessage(reason instanceof Error ? reason.message : "未保存，请重试"); }
+    try { await work(); } catch (reason: unknown) { setMessage(reason instanceof Error ? reason.message : "Not saved. Try again."); }
     finally { setPending(false); }
   }
   function toggle(key: VehicleColumnKey): void {
@@ -32,31 +32,31 @@ export function VehicleColumnSettings({ columns, visible, targets, busy, error, 
   const route = editing?.label === TRANSFER_LABEL;
   const [from = "", to = ""] = value.split(" → ");
   const invalid = route && !clearRoute && (from === to || !countries.includes(from) || !countries.includes(to));
-  return <fieldset className="va-columns" aria-label="Columns / 显示列"><legend>Columns / 显示列</legend>
-    <p>显示和拖动顺序仅影响自己；系统列不能删除。自定义内容按车辆权限共享。</p>
-    {error && <p role="alert">{error}<button type="button" disabled={waiting} onClick={onRetry}>重试</button></p>}
+  return <fieldset className="va-columns" aria-label="Columns"><legend>Columns</legend>
+    <p>Visibility and column order are personal. System columns cannot be deleted. Custom values are shared with users who have access to the vehicle.</p>
+    {error && <p role="alert">{error}<button type="button" disabled={waiting} onClick={onRetry}>Retry</button></p>}
     {message && <p role="status">{message}</p>}
     {countries.length > 1 && !columns.some(c => c.label === TRANSFER_LABEL) &&
       <button type="button" disabled={waiting || Boolean(error)} onClick={() => void action(() => onCreate(TRANSFER_LABEL))}>
-        Add transfer route / 新增调拨路径列
+        Add transfer route
       </button>}
-    <details><summary>系统列</summary><div className="va-column-options">{VEHICLE_COLUMNS.map((column) => <label key={column.key}>
+    <details><summary>System columns</summary><div className="va-column-options">{VEHICLE_COLUMNS.map((column) => <label key={column.key}>
       <input type="checkbox" checked={visible.has(column.key)} onChange={() => toggle(column.key)} />{column.label}</label>)}</div></details>
-    <div className="va-column-add"><input aria-label="New column name / 新列名" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} placeholder="新增共享文本列…" />
-      <button type="button" disabled={waiting || !name.trim() || Boolean(error)} onClick={() => void action(async () => { await onCreate(name.trim()); setName(""); setMessage("已新增并保存"); })}>新增列</button></div>
+    <div className="va-column-add"><input aria-label="New column name" maxLength={60} value={name} onChange={(event) => setName(event.target.value)} placeholder="New shared text column…" />
+      <button type="button" disabled={waiting || !name.trim() || Boolean(error)} onClick={() => void action(async () => { await onCreate(name.trim()); setName(""); setMessage("Column added and saved"); })}>Add column</button></div>
     {columns.map((column) => <div className="va-custom-column" key={column.id}>
-      <label><input type="checkbox" checked={visible.has(`custom:${column.id}`)} onChange={() => toggle(`custom:${column.id}`)} />{column.label}</label>
-      <small>创建者：{column.createdBy}</small>
+      <label><input type="checkbox" checked={visible.has(`custom:${column.id}`)} onChange={() => toggle(`custom:${column.id}`)} />{vehicleColumnLabel(column.label)}</label>
+      <small>Created by: {column.createdBy}</small>
       <button type="button" className="btn-secondary" disabled={waiting || !targets.length} onClick={() => {
         setEditing(column); setClearRoute(false); setValueTargets([...targets]); const first = targets[0].customValues?.[column.id] ?? "";
         setValue(targets.every((v) => (v.customValues?.[column.id] ?? "") === first) ? first : ""); setMessage("");
-      }}>填写已勾选 {targets.length} 台</button>
-      {column.canDelete && <button type="button" className="btn-ghost" disabled={waiting} onClick={() => { setDeleting(column); setMessage(""); }}>删除</button>}
+      }}>Edit {targets.length} selected {targets.length === 1 ? "vehicle" : "vehicles"}</button>
+      {column.canDelete && <button type="button" className="btn-ghost" disabled={waiting} onClick={() => { setDeleting(column); setMessage(""); }}>Delete</button>}
     </div>)}
-    {editing && <section aria-label="Edit shared values / 填写共享内容"><strong>{editing.label} · {valueTargets.length} 台</strong>
+    {editing && <section aria-label="Edit shared values"><strong>{vehicleColumnLabel(editing.label)} · {valueTargets.length} vehicles</strong>
       {route ? <>
-        <p>Record a transfer only. The original PI, market and actual location stay unchanged. / 仅记录调拨，不重复下单。</p>
-        {["From / 来源国", "To / 调入国"].map((label, index) => <label key={label}>{label}
+        <p>Record a transfer only. The original PI, market and actual location stay unchanged.</p>
+        {["From country", "To country"].map((label, index) => <label key={label}>{label}
           <select value={index ? to : from} onChange={e => {
             setClearRoute(false);
             setValue(index ? from + " → " + e.target.value : e.target.value + " → " + to);
@@ -64,15 +64,15 @@ export function VehicleColumnSettings({ columns, visible, targets, busy, error, 
             <option value="">Select country</option>
             {countries.map(code => <option key={code} value={code} disabled={code === (index ? from : to)}>{code}</option>)}
           </select></label>)}
-        <button type="button" disabled={waiting} onClick={() => { setValue(""); setClearRoute(true); }}>Clear route / 清空路径</button>
-      </> : <textarea aria-label="Custom value / 自定义内容" maxLength={2000} value={value} onChange={(event) => setValue(event.target.value)} />}
-      <button type="button" disabled={waiting || invalid} onClick={() => setConfirmValue(true)}>保存内容</button><button type="button" className="btn-secondary" disabled={waiting} onClick={() => setEditing(null)}>取消</button></section>}
-    {(deleting || (editing && confirmValue)) && <ConfirmDialog title={deleting ? `删除列：${deleting.label}` : `保存：${editing?.label}`}
-      description={deleting ? `将对所有账号停用此列。当前授权范围已勾选车辆中 ${targets.filter((v) => Boolean(v.customValues?.[deleting.id])).length} 台有内容；历史内容保留。系统列和其他数据不变。` : `只填写明确选定的 ${valueTargets.length} 台车辆；${value ? "覆盖该列原内容" : "清空该列内容"}${route && value ? "：" + value : ""}，不改价格、VIN或其他列。`}
-      cancelLabel="取消" confirmLabel={deleting ? "确认删除列" : "确认保存内容"} loadingLabel="保存中…" submitting={pending} error={message ? { title: "未保存", message } : null}
+        <button type="button" disabled={waiting} onClick={() => { setValue(""); setClearRoute(true); }}>Clear route</button>
+      </> : <textarea aria-label="Custom value" maxLength={2000} value={value} onChange={(event) => setValue(event.target.value)} />}
+      <button type="button" disabled={waiting || invalid} onClick={() => setConfirmValue(true)}>Save values</button><button type="button" className="btn-secondary" disabled={waiting} onClick={() => setEditing(null)}>Cancel</button></section>}
+    {(deleting || (editing && confirmValue)) && <ConfirmDialog title={deleting ? `Delete column: ${vehicleColumnLabel(deleting.label)}` : `Save: ${vehicleColumnLabel(editing?.label ?? "")}`}
+      description={deleting ? `Disable this column for all accounts? ${targets.filter((v) => Boolean(v.customValues?.[deleting.id])).length} selected vehicles have values. Historical values, system columns and other data will remain unchanged.` : `For the ${valueTargets.length} selected vehicles, ${value ? "overwrite this column" : "clear this column"}${route && value ? ": " + value : ""}. Prices, VINs and other columns will not change.`}
+      cancelLabel="Cancel" confirmLabel={deleting ? "Confirm column deletion" : "Confirm save"} loadingLabel="Saving…" submitting={pending} error={message ? { title: "Not saved", message } : null}
       onCancel={() => { setDeleting(null); setConfirmValue(false); }} onConfirm={() => void action(async () => {
         if (deleting) { await onDelete(deleting.id); setDeleting(null); }
-        else if (editing) { await onSave(editing.id, value, valueTargets); setConfirmValue(false); setEditing(null); setMessage("内容已保存"); }
+        else if (editing) { await onSave(editing.id, value, valueTargets); setConfirmValue(false); setEditing(null); setMessage("Values saved"); }
       })} />}
   </fieldset>;
 }

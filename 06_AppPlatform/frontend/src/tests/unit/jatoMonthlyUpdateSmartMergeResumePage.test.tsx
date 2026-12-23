@@ -141,28 +141,28 @@ describe("JATO Smart Merge safe resume interaction", () => {
     });
 
     const resumeButton = await screen.findByRole("button", {
-      name: "仅续跑 Smart Merge",
+      name: "Resume Smart Merge only",
     });
     expect(screen.queryByRole("button", { name: "Retry Failed Job" })).toBeNull();
     fireEvent.click(resumeButton);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "确认续跑 Smart Merge",
+      name: "Resume Smart Merge?",
     });
     expect(api.resumeJatoMonthlyUpdateSmartMerge).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("本次只续跑 Smart Merge");
-    expect(dialog.textContent).toContain("不会重新上传");
-    expect(dialog.textContent).toContain("不重跑 ETL");
-    expect(dialog.textContent).toContain("不会修改 active");
+    expect(dialog.textContent).toContain("Only Smart Merge will resume");
+    expect(dialog.textContent).toContain("No new upload");
+    expect(dialog.textContent).toContain("ETL run");
+    expect(dialog.textContent).toContain("Active changes");
     const confirmButton = screen.getByRole("button", {
-      name: "确认安全续跑",
+      name: "Resume safely",
     });
     fireEvent.click(confirmButton);
     fireEvent.click(confirmButton);
 
     await waitFor(() => {
       expect(api.resumeJatoMonthlyUpdateSmartMerge).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/页面将只读轮询状态，不会重复提交/)).toBeTruthy();
+      expect(screen.getByText(/Status will update without resubmitting/)).toBeTruthy();
     });
     expect(api.resumeJatoMonthlyUpdateSmartMerge).toHaveBeenCalledWith(
       failedJob.jobId,
@@ -176,7 +176,7 @@ describe("JATO Smart Merge safe resume interaction", () => {
     );
     expect(api.retryFailedJatoMonthlyUpdateJob).not.toHaveBeenCalled();
     expect(api.getJatoMonthlyUpdateJob).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/Smart Merge 安全续跑 · running/)).toBeTruthy();
+    expect(screen.getByText(/Safe Smart Merge resume · running/)).toBeTruthy();
   });
 
   it("does not retry when both the resume response and the status readback fail", async () => {
@@ -190,27 +190,27 @@ describe("JATO Smart Merge safe resume interaction", () => {
       render(<JatoMonthlyUpdatePage />);
     });
     fireEvent.click(await screen.findByRole("button", {
-      name: "仅续跑 Smart Merge",
+      name: "Resume Smart Merge only",
     }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认续跑 Smart Merge",
+      name: "Resume Smart Merge?",
     });
     const confirmButton = within(dialog).getByRole("button", {
-      name: "确认安全续跑",
+      name: "Resume safely",
     });
     fireEvent.click(confirmButton);
     fireEvent.click(confirmButton);
 
     const alert = await within(dialog).findByRole("alert");
     expect(alert.textContent).toContain("Bad Gateway");
-    expect(alert.textContent).toContain("HTTP 状态");
+    expect(alert.textContent).toContain("HTTP status");
     expect(alert.textContent).toContain("502");
-    expect(alert.textContent).toContain("状态回读失败");
-    expect(alert.textContent).toContain("未自动重试写请求");
-    expect(alert.textContent).toContain("请刷新任务状态后确认");
-    expect(alert.textContent).toContain("已锁定再次提交");
+    expect(alert.textContent).toContain("Could not read the status");
+    expect(alert.textContent).toContain("No automatic retry was made");
+    expect(alert.textContent).toContain("Refresh the job to verify");
+    expect(alert.textContent).toContain("Resubmission is locked");
     expect((within(dialog).getByRole("button", {
-      name: "确认安全续跑",
+      name: "Resume safely",
     }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.resumeJatoMonthlyUpdateSmartMerge).toHaveBeenCalledTimes(1);
     expect(api.getJatoMonthlyUpdateJob).toHaveBeenCalledTimes(2);
@@ -235,7 +235,7 @@ describe("JATO Smart Merge safe resume interaction", () => {
     });
 
     const resumeButton = await screen.findByRole("button", {
-      name: "仅续跑 Smart Merge",
+      name: "Resume Smart Merge only",
     }) as HTMLButtonElement;
     expect(resumeButton.disabled).toBe(true);
     expect(screen.queryByRole("button", { name: "Retry Failed Job" })).toBeNull();

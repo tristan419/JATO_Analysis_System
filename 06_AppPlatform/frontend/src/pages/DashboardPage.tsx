@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { Data, Layout, PlotMouseEvent } from "plotly.js";
@@ -410,7 +411,7 @@ function DeferredDashboardDecksPlaceholder({ onActivate }: { onActivate: () => v
       <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
         <div className="dashboard-cta-row">
           <button type="button" className="btn btn-secondary" onClick={onActivate}>
-            立即加载高级分析模块
+            Load advanced analysis
           </button>
         </div>
       </div>
@@ -423,7 +424,7 @@ function DeferredDashboardChartPlaceholder({ height, onActivate }: { height: num
     <div className="chart-loading-grid dashboard-chart-runtime-placeholder" style={{ height }}>
       <LoadingSurface mode="inline" label="Preparing chart…" />
       <button type="button" className="btn btn-secondary" onClick={onActivate}>
-        立即加载趋势图
+        Load trends
       </button>
     </div>
   );
@@ -725,9 +726,9 @@ export function DashboardPage() {
   /* control drawer tabs */
   const [deckControlTab, setDeckControlTab] = useState<"window" | "chart" | "layout">("window");
   const DECK_CONTROL_TABS: DeckControlTabItem<"window" | "chart" | "layout">[] = [
-    { key: "window", label: "窗口", caption: "时间范围" },
-    { key: "chart", label: "图表", caption: "切换与分组" },
-    { key: "layout", label: "版式", caption: "图表高度" },
+    { key: "window", label: "Window", caption: "Date range" },
+    { key: "chart", label: "Charts", caption: "Type and grouping" },
+    { key: "layout", label: "Layout", caption: "Chart height" },
   ];
 
   // Download the first chart alongside filters. Keep rendering and queries gated on real data.
@@ -981,11 +982,12 @@ export function DashboardPage() {
       ? [activeFilterSummaryText]
       : activeFilters.length === 0
       ? ["Default powertrain lens"]
-      : activeFilters.map(({ key, label }) => `${label}: ${summarizeScopeValues(selections[key] ?? [])}`);
+      : activeFilters.map(({ key, label }) => `${label}: ${summarizeScopeValues((selections[key] ?? []).map(englishLabel))}`);
     return [...filterTokens, `Time window: ${timeWindowLabel}`];
   }, [activeFilterSummaryText, activeFilters, dashboardBootstrapping, selections, timeWindowLabel]);
   const activeFilterCount = activeFilters.length;
   const isGrouped = tsMode === "\u5206\u7ec4";
+  const groupLabel = GROUP_BY_OPTIONS.find(option => option.v === tsGroupDim)?.l ?? tsGroupDim;
   const isShareGrouped = isGrouped && isTimeSeriesShareGroupDimension(tsGroupDim);
   const singleSeries = activeTab === "year" ? yearSeries : monthSeries;
 
@@ -1158,10 +1160,10 @@ export function DashboardPage() {
   const heroVersionCountText = formatDashboardSummaryMetric(kpis?.versionCount, loading && !kpis);
   const sidebarSummaryItems = useMemo(
     () => [
-      { key: "rows", label: "筛选后记录数", value: formatDashboardSummaryMetric(kpis?.totalRows, dashboardBootstrapping) },
-      { key: "brands", label: "品牌数", value: formatDashboardSummaryMetric(kpis?.brandCount, dashboardBootstrapping) },
-      { key: "models", label: "Model 数", value: formatDashboardSummaryMetric(kpis?.modelCount, dashboardBootstrapping) },
-      { key: "versions", label: "Version 数", value: formatDashboardSummaryMetric(kpis?.versionCount, dashboardBootstrapping) },
+      { key: "rows", label: "Filtered records", value: formatDashboardSummaryMetric(kpis?.totalRows, dashboardBootstrapping) },
+      { key: "brands", label: "Brands", value: formatDashboardSummaryMetric(kpis?.brandCount, dashboardBootstrapping) },
+      { key: "models", label: "Models", value: formatDashboardSummaryMetric(kpis?.modelCount, dashboardBootstrapping) },
+      { key: "versions", label: "Versions", value: formatDashboardSummaryMetric(kpis?.versionCount, dashboardBootstrapping) },
     ],
     [dashboardBootstrapping, kpis],
   );
@@ -1381,7 +1383,7 @@ export function DashboardPage() {
   const bubbleWarnings = asMetaStringArray(bubbleMetaRecord?.warnings);
   const nevMetaRecord = advChart === "nev_range_distribution" && advMeta ? advMeta : null;
   const nevMetricMode = asMetaText(nevMetaRecord?.metricMode) || "window_sales";
-  const nevMetricTitle = asMetaText(nevMetaRecord?.metricTitle) || "销量";
+  const nevMetricTitle = nevMetricMode === "net_change" ? "Net change" : "Sales";
   const nevRangeColumn = asMetaText(nevMetaRecord?.rangeColumn) || "Battery range";
   const nevStackKey = asMetaText(nevMetaRecord?.stackKey) || "Powertrain";
   const nevSplitByBrand = Boolean(nevMetaRecord?.splitByBrand);
@@ -1462,20 +1464,20 @@ export function DashboardPage() {
     });
   }, [advChart, nevKpis, nevMetricMode, nevPowertrainSummary]);
   const nevStartYearLabel = useMemo(() => {
-    if (!nevGrowthSpanLabel.includes("-")) return "首年";
+    if (!nevGrowthSpanLabel.includes("-")) return "First year";
     const tokens = nevGrowthSpanLabel.split("-");
-    return tokens[tokens.length - 1] || "首年";
+    return tokens[tokens.length - 1] || "First year";
   }, [nevGrowthSpanLabel]);
   const nevChartTitle = useMemo(() => {
     if (advChart !== "nev_range_distribution") return "";
     if (nevMetricMode === "net_change") {
       return nevGrowthSpanLabel
-        ? `NEV 续航分布变化（${nevGrowthSpanLabel}）`
-        : "NEV 续航分布变化（末年-首年）";
+        ? `Change in NEV range mix (${nevGrowthSpanLabel})`
+        : "Change in NEV range mix (last vs first year)";
     }
     return nevStackKey === "Model"
-      ? "NEV 续航分布（Model堆叠）"
-      : "NEV 续航分布（BEV/PHEV）";
+      ? "NEV range mix by model"
+      : "NEV range mix (BEV/PHEV)";
   }, [advChart, nevGrowthSpanLabel, nevMetricMode, nevStackKey]);
   const nevFacetPlot = useMemo(() => {
     if (advChart !== "nev_range_distribution" || advItems.length === 0) {
@@ -1646,13 +1648,13 @@ export function DashboardPage() {
   /* scatter axes config */
   function scatterAxes() {
     switch (advChart) {
-      case "powertrain_bubble": return { x:"Length", y:"MSRP", z:"Sales", color:"Powertrain", xLabel:"\u8f66\u957f(mm)", yLabel:"MSRP" };
-      case "nev_capacity_vs_msrp": return { x:"BatteryCapacity", y:"MSRP", z:"Sales", color:"Powertrain", xLabel:"\u7535\u6c60\u5bb9\u91cf(kWh)", yLabel:"MSRP" };
-      case "nev_length_vs_range": return { x:"Length", y:"BatteryRange", z:"Sales", color:"Powertrain", xLabel:"\u8f66\u957f(mm)", yLabel:"\u7eaf\u7535\u7eed\u822a(km)" };
-      case "length_vs_price": return { x:"Length", y:"MSRP", z:"Sales", color:"Segment", xLabel:"\u8f66\u957f(mm)", yLabel:"MSRP" };
-      case "price_per_meter": return { x:"PricePerMeter", y:"Sales", z:"Sales", color:"Brand", xLabel:"\u6bcf\u7c73\u4ef7\u683c", yLabel:"\u9500\u91cf" };
-      case "sales_vs_price": return { x:"MSRP", y:"Sales", z:"SegmentSharePct", color:"Segment", xLabel:"MSRP", yLabel:"\u9500\u91cf" };
-      case "estimated_tco": return { x:"MSRP", y:"EstimatedTCO", z:"Sales", color:"Powertrain", xLabel:"MSRP", yLabel:"\u4f30\u7b97TCO" };
+      case "powertrain_bubble": return { x:"Length", y:"MSRP", z:"Sales", color:"Powertrain", xLabel:"Length (mm)", yLabel:"MSRP" };
+      case "nev_capacity_vs_msrp": return { x:"BatteryCapacity", y:"MSRP", z:"Sales", color:"Powertrain", xLabel:"Battery capacity (kWh)", yLabel:"MSRP" };
+      case "nev_length_vs_range": return { x:"Length", y:"BatteryRange", z:"Sales", color:"Powertrain", xLabel:"Length (mm)", yLabel:"Electric range (km)" };
+      case "length_vs_price": return { x:"Length", y:"MSRP", z:"Sales", color:"Segment", xLabel:"Length (mm)", yLabel:"MSRP" };
+      case "price_per_meter": return { x:"PricePerMeter", y:"Sales", z:"Sales", color:"Brand", xLabel:"Price per metre", yLabel:"Sales" };
+      case "sales_vs_price": return { x:"MSRP", y:"Sales", z:"SegmentSharePct", color:"Segment", xLabel:"MSRP", yLabel:"Sales" };
+      case "estimated_tco": return { x:"MSRP", y:"EstimatedTCO", z:"Sales", color:"Powertrain", xLabel:"MSRP", yLabel:"Estimated TCO" };
       default: return { x:"x", y:"y", z:"z", color:"", xLabel:"X", yLabel:"Y" };
     }
   }
@@ -1662,8 +1664,8 @@ export function DashboardPage() {
   const selectedAdvChartLabel = chartOpts.find((chart) => chart.v === advChart)?.l ?? "";
   const timeAxisModeValue = activeTab === "year" ? "YEAR" : "MONTH";
   const timeAxisModeDetail = activeTab === "month"
-    ? `聚合口径：${monthGrain === "month" ? "月" : monthGrain === "quarter" ? "季" : "年"}`
-    : "聚焦年度对比区间";
+    ? `Grouped by ${monthGrain === "month" ? "month" : monthGrain === "quarter" ? "quarter" : "year"}`
+    : "Annual comparison";
   const timeWindowStateValue = timeRange ? "CUSTOM" : "FULL";
   const awaitingFirstSeries = isGrouped
     ? groupedLoading && filteredGrouped.length === 0
@@ -1698,7 +1700,7 @@ export function DashboardPage() {
     const names = uniqueNonEmptyStrings(
       pmItems.map((item) => `Cluster ${item.cluster}`),
     );
-    if (pmTarget) names.push("目标车型");
+    if (pmTarget) names.push("Target model");
     return names;
   }, [pmItems, pmTarget]);
   const advancedDeckState = advChart === "rv_finance_dashboard"
@@ -1715,15 +1717,15 @@ export function DashboardPage() {
         collapsed={sidebarCollapsed}
         onToggle={() => setSidebarCollapsed((current) => !current)}
         kicker="01 / Filter Stack"
-        title="全维度筛选"
+        title="Filters"
         summary={activeFilterSummaryText}
-        expandedLabel="展开筛选面板"
-        collapsedLabel="收起筛选面板"
+        expandedLabel="Expand filters"
+        collapsedLabel="Collapse filters"
         expandedTitle="Expand filters"
         collapsedTitle="Collapse filters"
       >
           <div className="filter-sidebar-header">
-            <div className="filter-sidebar-hint">当前筛选会同步到 URL，也可直接带到 Specification Page。</div>
+            <div className="filter-sidebar-hint">Filters are saved in the URL and carried over to Specifications.</div>
           </div>
           <div className="filter-card filter-summary-card">
             {sidebarSummaryItems.map((item) => (
@@ -1736,8 +1738,8 @@ export function DashboardPage() {
           <div className="dashboard-sidebar-caption">{activeFilterSummaryText}</div>
 
           <div className="dashboard-sidebar-toolbar">
-            <button className="btn btn-sm btn-secondary" onClick={resetFilters}>{"\u91cd\u7f6e\u7b5b\u9009"}</button>
-            <Link className="btn btn-sm btn-primary" to={specificationHref}>{"\u89c4\u683c\u9875"}</Link>
+            <button className="btn btn-sm btn-secondary" onClick={resetFilters}>{"Reset filters"}</button>
+            <Link className="btn btn-sm btn-primary" to={specificationHref}>{"Specifications"}</Link>
           </div>
 
           {FILTER_ORDER.map(({ key, label }) => (
@@ -1748,7 +1750,7 @@ export function DashboardPage() {
               selected={selections[key]}
               onChange={(values) => void onFilterChange(key, values)}
               showSuvShortcut={key === "segment"}
-              shortcuts={key === "origin" ? [{ label: "中国品牌 / 中系车", values: ["中系", "中系2", "中国", "China", "Chinese", "CN"] }] : []}
+              shortcuts={key === "origin" ? [{ label: "Chinese brands", values: ["中系", "中系2", "中国", "China", "Chinese", "CN"] }] : []}
             />
           ))}
       </CollapsibleFilterSidebar>
@@ -1756,15 +1758,15 @@ export function DashboardPage() {
       <section className="dashboard-main">
         <PageBannerStack
           items={[
-            ...(combinedError ? [{ id: "dashboard-error", tone: "error" as const, title: "Dashboard 加载失败", message: combinedError }] : []),
+            ...(combinedError ? [{ id: "dashboard-error", tone: "error" as const, title: "Could not load dashboard", message: combinedError }] : []),
           ]}
         />
 
         <CollapsibleDeckHero
           collapsed={heroCollapsed}
           onToggle={() => setHeroCollapsed((current) => !current)}
-          expandedLabel="展开概览面板"
-          collapsedLabel="收起概览面板"
+          expandedLabel="Expand overview"
+          collapsedLabel="Collapse overview"
           expandedTitle="Expand overview"
           collapsedTitle="Collapse overview"
           head={(
@@ -1823,7 +1825,7 @@ export function DashboardPage() {
                 });
                 return (
                   <div className="dashboard-hero-freshness-table">
-                    <span className="dashboard-hero-freshness-label">数据覆盖</span>
+                    <span className="dashboard-hero-freshness-label">Data coverage</span>
                     <div className="freshness-month-groups">
                       {sortedMonths.map((month) => (
                         <div key={month} className="freshness-month-col">
@@ -1849,7 +1851,7 @@ export function DashboardPage() {
             <div className="dashboard-hero-copy dashboard-deck-hero-copy">
               <span className="panel-kicker">02 / Global Time Axis</span>
               <h3>Global Time Axis</h3>
-              <p>统一年度与月度时间窗，控制趋势对比与后续高级分析的观察区间。</p>
+              <p>Set the date range for trends and advanced analysis.</p>
             </div>
             <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--pair">
               <div className="hero-meta-block dashboard-deck-hero-stat">
@@ -1887,51 +1889,51 @@ export function DashboardPage() {
             <div className="dashboard-hero-copy dashboard-deck-hero-copy">
               <span className="panel-kicker">03 / Time-Series Lens</span>
               <h3>Sales Time Series</h3>
-              <p>在同一筛选边界下切换年度、月度与分组序列，保持趋势分析和图例交互语义一致。</p>
+              <p>Compare years, months or groups using the same filters.</p>
             </div>
             <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--quad">
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">View Mode</span>
                 <strong className="hero-meta-value">{activeTab === "year" ? "YEAR" : "MONTH"}</strong>
-                <span className="hero-meta-subvalue">{activeTab === "month" ? `聚合：${monthGrain}` : "年度对比"}</span>
+                <span className="hero-meta-subvalue">{activeTab === "month" ? `Grouped by: ${monthGrain}` : "Annual comparison"}</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Series Mode</span>
                 <strong className="hero-meta-value">{isGrouped ? "GROUPED" : "TOTAL"}</strong>
-                <span className="hero-meta-subvalue">{isGrouped ? `${tsGroupDim}${isShareGrouped && tsShareSplit !== "total" ? ` · ${TIME_SERIES_SHARE_SPLIT_OPTIONS.find(option => option.value === tsShareSplit)?.label ?? tsShareSplit}` : ""}` : "单序列汇总视图"}</span>
+                <span className="hero-meta-subvalue">{isGrouped ? `${groupLabel}${isShareGrouped && tsShareSplit !== "total" ? ` · ${TIME_SERIES_SHARE_SPLIT_OPTIONS.find(option => option.value === tsShareSplit)?.label ?? tsShareSplit}` : ""}` : "Overall total"}</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Data State</span>
                 <strong className="hero-meta-value">{timeSeriesDeckState}</strong>
-                <span className="hero-meta-subvalue">{isGrouped ? `${filteredGrouped.length} 个分组点` : `${aggregatedSingle.length} 个时间点`}</span>
+                <span className="hero-meta-subvalue">{isGrouped ? `${filteredGrouped.length} grouped points` : `${aggregatedSingle.length} periods`}</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Visible Series</span>
                 <strong className="hero-meta-value">{isGrouped ? timeSeriesDeckVolume : "1"}</strong>
-                <span className="hero-meta-subvalue">{isGrouped ? `可见 ${visibleSeries.length} / ${allSeriesNames.length}` : "单序列展示"}</span>
+                <span className="hero-meta-subvalue">{isGrouped ? `${visibleSeries.length} / ${allSeriesNames.length} visible` : "Single series"}</span>
               </div>
             </div>
           </div>
           <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
           <div className="chart-header">
             <div className="tab-bar">
-              <button className={"tab-btn"+(activeTab==="year"?" active":"")} onClick={()=>{releaseChartRuntime(); setActiveTab("year");}}>{"\u5e74\u5ea6\u5bf9\u6bd4"}</button>
-              <button className={"tab-btn"+(activeTab==="month"?" active":"")} onClick={()=>{releaseChartRuntime(); setActiveTab("month");}}>{"\u6708\u5ea6\u660e\u7ec6"}</button>
+              <button className={"tab-btn"+(activeTab==="year"?" active":"")} onClick={()=>{releaseChartRuntime(); setActiveTab("year");}}>{"Annual comparison"}</button>
+              <button className={"tab-btn"+(activeTab==="month"?" active":"")} onClick={()=>{releaseChartRuntime(); setActiveTab("month");}}>{"Monthly detail"}</button>
             </div>
             <div className="chart-controls">
               <div className="tab-bar">
-                <button className={"tab-btn"+(tsMode==="\u603b\u548c"?" active":"")} onClick={()=>selectTsMode("\u603b\u548c")}>{"\u603b\u548c"}</button>
-                <button className={"tab-btn"+(tsMode==="\u5206\u7ec4"?" active":"")} onClick={()=>selectTsMode("\u5206\u7ec4")}>{"\u5206\u7ec4"}</button>
+                <button className={"tab-btn"+(tsMode==="总和"?" active":"")} onClick={()=>selectTsMode("总和")}>Total</button>
+                <button className={"tab-btn"+(tsMode==="分组"?" active":"")} onClick={()=>selectTsMode("分组")}>Grouped</button>
               </div>
               <span className="chart-controls-sep" />
-              <label className="chart-mode-label"><input type="radio" name="chartType" value="line" checked={chartType==="line"} onChange={()=>selectChartType("line")} />{" \u6298\u7ebf"}</label>
-              <label className="chart-mode-label"><input type="radio" name="chartType" value="bar" checked={chartType==="bar"} onChange={()=>selectChartType("bar")} />{" \u7d2f\u79ef\u67f1\u72b6"}</label>
-              <label className="chart-mode-label"><input type="radio" name="chartType" value="rank" checked={chartType==="rank"} onChange={()=>selectChartType("rank")} />{" \u6392\u540d"}</label>
+              <label className="chart-mode-label"><input type="radio" name="chartType" value="line" checked={chartType==="line"} onChange={()=>selectChartType("line")} />{" Line"}</label>
+              <label className="chart-mode-label"><input type="radio" name="chartType" value="bar" checked={chartType==="bar"} onChange={()=>selectChartType("bar")} />{" Stacked bars"}</label>
+              <label className="chart-mode-label"><input type="radio" name="chartType" value="rank" checked={chartType==="rank"} onChange={()=>selectChartType("rank")} />{" Ranking"}</label>
             </div>
           </div>
 
           {groupedLoading && (
-            <LoadingSurface mode="inline" label="正在刷新分组序列" detail={tsGroupDim} />
+            <LoadingSurface mode="inline" label="Updating grouped series" detail={groupLabel} />
           )}
 
           {/* series pills (click to toggle visibility) */}
@@ -1953,10 +1955,10 @@ export function DashboardPage() {
                     ),
                   } as React.CSSProperties}
                   onClick={()=>setHiddenSeries(prev=>{const n=new Set(prev);n.has(name)?n.delete(name):n.add(name);return n;})}>
-                  <span className="ts-pill-dot" />{name}
+                  <span className="ts-pill-dot" />{englishLabel(name)}
                 </button>
               ))}
-              <span className="ts-series-count">{visibleSeries.length+" / "+allSeriesNames.length+" \u7cfb\u5217"}</span>
+              <span className="ts-series-count">{visibleSeries.length+" / "+allSeriesNames.length+" series"}</span>
             </div>
             );
           })()}
@@ -2025,7 +2027,7 @@ export function DashboardPage() {
               const base: Partial<Data> = {
                 x: seriesData.map(d => d.time),
                 y: seriesData.map(d => d.value),
-                name,
+                name: englishLabel(name),
               };
               if (chartType === "line") {
                 return { ...base, type: "scatter", mode: "lines+markers", line: { color: c, width: 2 }, marker: { size: 4 } } as Data;
@@ -2050,8 +2052,8 @@ export function DashboardPage() {
             );
           })()}
 
-          {chartRuntimeReady && !isGrouped && chartType !== "rank" && aggregatedSingle.length===0 && !loading && <div className="chart-empty">{"\u6682\u65e0\u8d8b\u52bf\u6570\u636e"}</div>}
-          {chartRuntimeReady && isGrouped && chartType !== "rank" && filteredGrouped.length===0 && !groupedLoading && <div className="chart-empty">{"\u5207\u6362\u5206\u7ec4\u7ef4\u5ea6\u6216\u8c03\u6574\u7b5b\u9009\u6761\u4ef6"}</div>}
+          {chartRuntimeReady && !isGrouped && chartType !== "rank" && aggregatedSingle.length===0 && !loading && <div className="chart-empty">{"No trend data"}</div>}
+          {chartRuntimeReady && isGrouped && chartType !== "rank" && filteredGrouped.length===0 && !groupedLoading && <div className="chart-empty">{"Choose another grouping or adjust filters."}</div>}
 
           {/* ranking horizontal bar chart */}
           {chartRuntimeReady && chartType === "rank" && isGrouped && rankingSliced.length > 0 && (() => {
@@ -2061,10 +2063,10 @@ export function DashboardPage() {
             const trace: Data = {
               type: "bar",
               orientation: "h",
-              name: tsGroupDim,
+              name: groupLabel,
               showlegend: false,
               x: reversed.map((item) => item.volume),
-              y: reversed.map((item) => item.name),
+              y: reversed.map((item) => englishLabel(item.name)),
               marker: {
                 color: reversed.map((item) => {
                   const idx = allSeriesNames.indexOf(item.name);
@@ -2079,7 +2081,7 @@ export function DashboardPage() {
                   );
                 }),
               },
-              hovertemplate: "%{y}<br>\u9500\u91cf %{x:,.0f} \u53f0<br>\u5360\u6bd4 %{customdata:.1%}<extra></extra>",
+              hovertemplate: "%{y}<br>Sales: %{x:,.0f} units<br>Share %{customdata:.1%}<extra></extra>",
               customdata: reversed.map((item) => item.share),
             };
             const labelTrace: Data = {
@@ -2087,7 +2089,7 @@ export function DashboardPage() {
               mode: "text",
               name: "Labels",
               x: reversed.map((item) => item.volume + maxVol * 0.03),
-              y: reversed.map((item) => item.name),
+              y: reversed.map((item) => englishLabel(item.name)),
               text: reversed.map((item) => formatCompactBarLabel(item.volume, item.share)),
               textposition: "middle right",
               textfont: { size: tsExport.labelFontSize ?? tsExport.fontSize, color: "#334155" },
@@ -2120,25 +2122,25 @@ export function DashboardPage() {
           })()}
 
           {chartRuntimeReady && chartType === "rank" && isGrouped && rankingData.length === 0 && !groupedLoading && (
-            <div className="chart-empty">{"\u5207\u6362\u5206\u7ec4\u7ef4\u5ea6\u6216\u8c03\u6574\u7b5b\u9009\u6761\u4ef6"}</div>
+            <div className="chart-empty">{"Choose another grouping or adjust filters."}</div>
           )}
 
           {!isGrouped && chartType === "rank" && (
-            <div className="ts-mode-hint">\u5207\u6362\u5230\u300c\u5206\u7ec4\u300d\u6a21\u5f0f\u540e\u53ef\u67e5\u770b\u6392\u540d\u6761\u5f62\u56fe\u3002</div>
+            <div className="ts-mode-hint">Select Grouped to view the ranking chart.</div>
           )}
 
           {/* B11: "其他"明细表 — 展示被合并进"其他"的各分组明细 */}
           {isGrouped && tsIncludeOthers && othersDetail.length > 0 && (
             <details className="analysis-disclosure">
               <summary>
-                {`“其他”包含 ${othersDetail.length} 个分组`}
+                {`Others includes ${othersDetail.length} groups`}
               </summary>
               <div className="analysis-table-wrap">
                 <table className="data-table">
-                  <thead><tr><th>{"\u540d\u79f0"}</th><th>{"\u9500\u91cf"}</th><th>{"\u5360\u6bd4"}</th></tr></thead>
+                  <thead><tr><th>{"Name"}</th><th>{"Sales"}</th><th>{"Share"}</th></tr></thead>
                   <tbody>{othersDetail.map(d=>(
                     <tr key={d.name}>
-                      <td>{d.name}</td>
+                      <td>{englishLabel(d.name)}</td>
                       <td>{d.sales.toLocaleString()}</td>
                       <td>{(d.share*100).toFixed(1)}%</td>
                     </tr>
@@ -2162,18 +2164,18 @@ export function DashboardPage() {
             <div className="dashboard-hero-copy dashboard-deck-hero-copy">
               <span className="panel-kicker">04 / Advanced Analysis</span>
               <h3>Advanced Control Deck</h3>
-              <p>在同一筛选与时间窗口下切换分析域、图层和参数，承接主看板的深度分析与嵌入式 RV Finance 视图。</p>
+              <p>Explore advanced charts and RV finance with your current filters and date range.</p>
             </div>
             <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--quad">
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Analysis Domain</span>
                 <strong className="hero-meta-value">{selectedAdvGroupLabel || "-"}</strong>
-                <span className="hero-meta-subvalue">当前分析域</span>
+                <span className="hero-meta-subvalue">Analysis area</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Chart Layer</span>
                 <strong className="hero-meta-value">{selectedAdvChartLabel || "-"}</strong>
-                <span className="hero-meta-subvalue">当前图层</span>
+                <span className="hero-meta-subvalue">Current chart</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Data State</span>
@@ -2197,7 +2199,7 @@ export function DashboardPage() {
           {/* group button row */}
           <div className="adv-console">
             <div className="adv-console-row">
-              <div className="adv-console-kicker">分析域</div>
+              <div className="adv-console-kicker">Analysis area</div>
               <div className="adv-console-buttons">
                 {ADV_GROUPS.map(o=>(
                   <button key={o.v} type="button" className={"adv-console-btn"+(advGroup===o.v?" is-active":"")}
@@ -2206,7 +2208,7 @@ export function DashboardPage() {
               </div>
             </div>
             <div className="adv-console-row">
-              <div className="adv-console-kicker">分析图层</div>
+              <div className="adv-console-kicker">Chart</div>
               <div className="adv-console-buttons adv-console-buttons--wrap">
                 {chartOpts.map(o=>(
                   <button key={o.v} type="button" className={"adv-console-btn"+(advChart===o.v?" is-active":"")}
@@ -2223,20 +2225,20 @@ export function DashboardPage() {
               </div>
             )}
             {(STACKED_CHARTS.has(advChart) || advChart==="price_migration" || advChart==="powertrain_vs_price") && (
-              <div className="filter-group"><label>{"\u5e26\u5bbd"}</label>
+              <div className="filter-group"><label>{"Bandwidth"}</label>
                 <input type="number" value={advBandSize} min={50} max={50000} step={100} style={{width:80}} onChange={e=>setAdvBandSize(Number(e.target.value)||1000)} />
               </div>
             )}
             {advChart==="price_migration" && (
-              <div className="filter-group"><label>{"\u7c7b\u578b"}</label>
+              <div className="filter-group"><label>{"Type"}</label>
                 <select value={advMigrationMode} onChange={e=>setAdvMigrationMode(e.target.value as "area"|"line")}>
-                  <option value="area">{"\u9762\u79ef\u56fe"}</option>
-                  <option value="line">{"\u6298\u7ebf\u56fe"}</option>
+                  <option value="area">{"Area"}</option>
+                  <option value="line">{"Line"}</option>
                 </select>
               </div>
             )}
             {SCATTER_CHARTS.has(advChart) && (
-              <div className="filter-group"><label>{"\u6c14\u6ce1\u500d\u7387"}</label>
+              <div className="filter-group"><label>{"Bubble scale"}</label>
                 <select value={advBubbleScale} onChange={e=>setAdvBubbleScale(Number(e.target.value))}>
                   <option value={1}>{"\u00d71"}</option>
                   <option value={2}>{"\u00d72"}</option>
@@ -2248,7 +2250,7 @@ export function DashboardPage() {
             {advChart==="powertrain_bubble" && (
               <div className="adv-bubble-deck">
                 <div className="adv-bubble-main">
-                  <div className="filter-group adv-control-unit"><label>粒度</label>
+                  <div className="filter-group adv-control-unit"><label>Level of detail</label>
                     <select
                       value={advBubbleGrain}
                       onChange={(e) => {
@@ -2265,33 +2267,33 @@ export function DashboardPage() {
                   </div>
                   <label className="adv-toggle-chip">
                     <input type="checkbox" checked={advBubbleFacet} onChange={e=>setAdvBubbleFacet(e.target.checked)} />
-                    <span>按品牌分面</span>
+                    <span>Split by brand</span>
                   </label>
                   {advBubbleFacet && (
-                    <div className="filter-group adv-control-unit"><label>最多品牌数</label>
+                    <div className="filter-group adv-control-unit"><label>Max. brands</label>
                       <input type="number" min={2} max={12} value={advBubbleFacetMax}
                         onChange={e=>setAdvBubbleFacetMax(Number(e.target.value)||4)} />
                     </div>
                   )}
                 </div>
                 <details className="adv-disclosure">
-                  <summary>7a 高级设置</summary>
+                  <summary>7a advanced settings</summary>
                   <div className="adv-bubble-advanced">
                     <div className="adv-inline-strip">
                       <label className="adv-toggle-chip">
                         <input type="checkbox" checked={advBubbleShowYoy}
                           onChange={e=>setAdvBubbleShowYoy(e.target.checked)} />
-                        <span>hover 显示 YoY</span>
+                        <span>Show YoY on hover</span>
                       </label>
                       {advBubbleShowYoy && advBubbleYearOptions.length >= 2 && (
-                        <div className="filter-group adv-control-unit"><label>YoY 年份</label>
+                        <div className="filter-group adv-control-unit"><label>YoY year</label>
                           <select value={advBubbleYoyYear} onChange={e=>setAdvBubbleYoyYear(e.target.value)}>
                             {advBubbleYearOptions.slice(1).map((year) => <option key={year} value={year}>{year}</option>)}
                           </select>
                         </div>
                       )}
                       {advBubbleShowYoy && advBubbleYearOptions.length < 2 && (
-                        <div className="adv-state-note">当前年度列不足两年，无法显示 YoY。</div>
+                        <div className="adv-state-note">YoY requires at least two years of data.</div>
                       )}
                     </div>
 
@@ -2299,10 +2301,10 @@ export function DashboardPage() {
                       <label className="adv-toggle-chip">
                         <input type="checkbox" checked={advBubbleGroupTopN}
                           onChange={e=>setAdvBubbleGroupTopN(e.target.checked)} />
-                        <span>启用分组 TopN</span>
+                        <span>Top N per group</span>
                       </label>
                       {advBubbleGroupTopN && (
-                        <div className="filter-group adv-control-unit"><label>分组维度</label>
+                        <div className="filter-group adv-control-unit"><label>Group by</label>
                           <select value={advBubbleGroupDimension} onChange={e=>setAdvBubbleGroupDimension(e.target.value as BubbleGroupDimension)}>
                             {BUBBLE_GROUP_DIMENSIONS.map((option) => <option key={option.v} value={option.v}>{option.l}</option>)}
                           </select>
@@ -2345,7 +2347,7 @@ export function DashboardPage() {
                             ))}
                           </div>
                         ) : (
-                          <div className="adv-state-note">至少选择一个分组后，才能为每组设置独立 TopN。</div>
+                          <div className="adv-state-note">Select a group to set its own Top N.</div>
                         )}
                       </>
                     )}
@@ -2355,7 +2357,7 @@ export function DashboardPage() {
             )}
             {/* NEV动总筛选 */}
             {usesNevPowertrainFilter(advChart) && (
-              <div className="filter-group adv-control-unit adv-control-unit--wide"><label>{"\u52a8\u603b\u7c7b\u578b"}</label>
+              <div className="filter-group adv-control-unit adv-control-unit--wide"><label>{"Powertrain"}</label>
                 <div className="adv-powertrain-strip">
                   {["BEV","PHEV","HEV","MHEV","ICE"].map((pt, index)=>(
                     <label key={pt} className={"adv-powertrain-chip"+(advPowertrains.includes(pt)?" is-active":"")}>
@@ -2372,90 +2374,90 @@ export function DashboardPage() {
               <>
                 <label className="chart-mode-label" style={{gap:6}}>
                   <input type="checkbox" checked={advNevTopNEnabled} onChange={e=>setAdvNevTopNEnabled(e.target.checked)} />
-                  {"\u542f\u7528 TopN"}
+                  {"Limit to Top N"}
                 </label>
                 {advNevTopNEnabled && <div className="filter-group"><label>Top N</label>
                   <input type="number" value={advTopN} min={10} max={300} step={5} style={{width:72}} onChange={e=>setAdvTopN(Number(e.target.value)||80)} />
                 </div>}
-                <div className="filter-group"><label>{"\u7eed\u822a\u8f74\u4e0a\u9650"}</label>
+                <div className="filter-group"><label>{"Range axis limit"}</label>
                   <input type="number" value={advNevAxisMax} min={200} max={1500} step={50} style={{width:72}} onChange={e=>setAdvNevAxisMax(Number(e.target.value)||1000)} />
                 </div>
-                <div className="filter-group"><label>{"\u7eed\u822a\u67e5\u8be2(km)"}</label>
+                <div className="filter-group"><label>{"Range threshold (km)"}</label>
                   <input type="number" value={advNevRangeQuery} min={0} max={2000} step={10} style={{width:84}} onChange={e=>setAdvNevRangeQuery(e.target.value)} />
                 </div>
-                <div className="filter-group"><label>{"\u5206\u5e03\u53e3\u5f84"}</label>
+                <div className="filter-group"><label>{"Measure"}</label>
                   <select value={advNevMetricMode} onChange={e=>setAdvNevMetricMode(e.target.value as "window_sales"|"net_change")}>
-                    <option value="window_sales">{"\u5f53\u524d\u65f6\u95f4\u7a97\u9500\u91cf"}</option>
-                    <option value="net_change">{"\u51c0\u53d8\u5316\uff08\u672b\u5e74-\u9996\u5e74\uff09"}</option>
+                    <option value="window_sales">{"Sales in period"}</option>
+                    <option value="net_change">{"Net change (last vs first year)"}</option>
                   </select>
                 </div>
               </>
             )}
             {advChart==="nev_range_distribution" && (
-              <div className="filter-group"><label>{"\u7eed\u822a\u6b65\u957f(km)"}</label>
+              <div className="filter-group"><label>{"Range interval (km)"}</label>
                 <input type="number" value={advRangeStep} min={10} max={200} step={10} style={{width:60}} onChange={e=>setAdvRangeStep(Number(e.target.value)||50)} />
               </div>
             )}
             {/* NEV参数重置 */}
             {usesNevPowertrainFilter(advChart) && (
-              <button className="btn btn-sm btn-secondary" onClick={()=>{setAdvPowertrains(["BEV","PHEV"]);setAdvTopN(advChart==="nev_range_distribution"?80:120);setAdvRangeStep(50);setAdvNevTopNEnabled(true);setAdvNevAxisMax(1000);setAdvNevMetricMode("window_sales");setAdvNevStackByModel(false);setAdvNevFacetBrand(false);setAdvNevMaxBrandFacets(4);setAdvNevRangeQuery("");}}>{"\u91cd\u7f6e\u53c2\u6570"}</button>
+              <button className="btn btn-sm btn-secondary" onClick={()=>{setAdvPowertrains(["BEV","PHEV"]);setAdvTopN(advChart==="nev_range_distribution"?80:120);setAdvRangeStep(50);setAdvNevTopNEnabled(true);setAdvNevAxisMax(1000);setAdvNevMetricMode("window_sales");setAdvNevStackByModel(false);setAdvNevFacetBrand(false);setAdvNevMaxBrandFacets(4);setAdvNevRangeQuery("");}}>{"Reset settings"}</button>
             )}
             {advChart==="nev_range_distribution" && (
               <details className="adv-disclosure adv-disclosure--panel">
-                <summary>NEV 高级设置</summary>
+                <summary>NEV advanced settings</summary>
                 <div className="adv-bubble-advanced">
                   <div className="adv-inline-strip">
                   <label className="chart-mode-label" style={{gap:6}}>
                     <input type="checkbox" checked={advNevStackByModel} onChange={e=>setAdvNevStackByModel(e.target.checked)} />
-                    {"\u6309 Model \u5806\u53e0"}
+                    {"Stack by model"}
                   </label>
                   <label className="chart-mode-label" style={{gap:6}}>
                     <input type="checkbox" checked={advNevFacetBrand} onChange={e=>setAdvNevFacetBrand(e.target.checked)} />
-                    {"\u6309\u54c1\u724c\u5206\u9762"}
+                    {"Split by brand"}
                   </label>
-                  {advNevFacetBrand && <div className="filter-group adv-control-unit"><label>{"\u6700\u591a\u54c1\u724c\u6570"}</label>
+                  {advNevFacetBrand && <div className="filter-group adv-control-unit"><label>{"Max. brands"}</label>
                     <input type="number" value={advNevMaxBrandFacets} min={2} max={12} step={1} style={{width:60}} onChange={e=>setAdvNevMaxBrandFacets(Number(e.target.value)||4)} />
                   </div>}
                   </div>
                 </div>
               </details>
             )}
-            {/* 热力图色阶 */}
+            {/* 热力图Colour scale */}
             {advChart==="seasonality_heatmap" && (
-              <div className="filter-group"><label>{"\u8272\u9636"}</label>
+              <div className="filter-group"><label>{"Colour scale"}</label>
                 <select value={advHeatmapScale} onChange={e=>setAdvHeatmapScale(e.target.value)}>
                   {["Blues","Viridis","YlOrRd","RdBu","Greens","Hot"].map(s=><option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
             )}
-            <LoadingActionButton loading={advLoading} loadingLabel="加载中…" disabled={!columns.length} onClick={()=>{ releaseHeavyQueries(); void loadAdvChart(); }}>加载图表</LoadingActionButton>
+            <LoadingActionButton loading={advLoading} loadingLabel="Loading…" disabled={!columns.length} onClick={()=>{ releaseHeavyQueries(); void loadAdvChart(); }}>Load chart</LoadingActionButton>
             </>)}
           </div>
 
           {/* TCO参数面板 */}
           {advChart==="estimated_tco" && (
             <div className="adv-controls adv-controls-panel adv-controls-panel-secondary">
-              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"\u4f7f\u7528\u5e74\u9650"}</label>
+              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"Years of ownership"}</label>
                 <input type="range" min={1} max={10} step={1} value={tcoYears} onChange={e=>setTcoYears(Number(e.target.value))} />
-                <span className="adv-slider-readout">{tcoYears}{"\u5e74"}</span>
+                <span className="adv-slider-readout">{tcoYears}{" years"}</span>
               </div>
-              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"\u5e74\u91cc\u7a0b(km)"}</label>
+              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"Annual distance (km)"}</label>
                 <input type="range" min={5000} max={50000} step={1000} value={tcoAnnualKm} onChange={e=>setTcoAnnualKm(Number(e.target.value))} />
                 <span className="adv-slider-readout">{tcoAnnualKm.toLocaleString()}</span>
               </div>
-              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"\u6298\u65e7\u7387"}</label>
+              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"Depreciation rate"}</label>
                 <input type="range" min={0.1} max={0.9} step={0.05} value={tcoDepreciation} onChange={e=>setTcoDepreciation(Number(e.target.value))} />
                 <span className="adv-slider-readout">{(tcoDepreciation*100).toFixed(0)}%</span>
               </div>
-              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"\u7ef4\u4fdd\u7387"}</label>
+              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"Maintenance rate"}</label>
                 <input type="range" min={0.005} max={0.05} step={0.002} value={tcoMaintenance} onChange={e=>setTcoMaintenance(Number(e.target.value))} />
                 <span className="adv-slider-readout">{(tcoMaintenance*100).toFixed(1)}%</span>
               </div>
-              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"\u7a0e\u8d39\u4fdd\u9669"}</label>
+              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"Tax and insurance"}</label>
                 <input type="range" min={0.005} max={0.06} step={0.005} value={tcoTaxInsurance} onChange={e=>setTcoTaxInsurance(Number(e.target.value))} />
                 <span className="adv-slider-readout">{(tcoTaxInsurance*100).toFixed(1)}%</span>
               </div>
-              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"\u80fd\u6e90\u6210\u672c\u57fa\u7840(\u20ac/km)"}</label>
+              <div className="filter-group adv-control-unit adv-slider-unit"><label>{"Energy cost (€/km)"}</label>
                 <input type="range" min={0.02} max={0.3} step={0.01} value={tcoEnergyCost} onChange={e=>setTcoEnergyCost(Number(e.target.value))} />
                 <span className="adv-slider-readout">{tcoEnergyCost.toFixed(2)}</span>
               </div>
@@ -2562,8 +2564,8 @@ export function DashboardPage() {
                   },
                   hovertemplate: isBubbleMsrp
                     ? advBubbleGrain === "version"
-                      ? "%{text}<br>" + ax.xLabel + ": %{x:,.0f}<br>MSRP（组内中位数）: %{y:,.0f}<br>MSRP范围: %{customdata[1]:,.0f} - %{customdata[2]:,.0f}<br>Sales: %{customdata[0]:,.0f}" + bubbleYoyTemplate + "<extra>%{fullData.name}</extra>"
-                      : "%{text}<br>" + ax.xLabel + ": %{x:,.0f}<br>MSRP（组内中位数）: %{y:,.0f}<br>MSRP范围: %{customdata[1]:,.0f} - %{customdata[2]:,.0f}<br>聚合版型数: %{customdata[3]:,.0f}<br>Sales: %{customdata[0]:,.0f}" + bubbleYoyTemplate + "<extra>%{fullData.name}</extra>"
+                      ? "%{text}<br>" + ax.xLabel + ": %{x:,.0f}<br>Median MSRP: %{y:,.0f}<br>MSRP range: %{customdata[1]:,.0f} - %{customdata[2]:,.0f}<br>Sales: %{customdata[0]:,.0f}" + bubbleYoyTemplate + "<extra>%{fullData.name}</extra>"
+                      : "%{text}<br>" + ax.xLabel + ": %{x:,.0f}<br>Median MSRP: %{y:,.0f}<br>MSRP range: %{customdata[1]:,.0f} - %{customdata[2]:,.0f}<br>Versions: %{customdata[3]:,.0f}<br>Sales: %{customdata[0]:,.0f}" + bubbleYoyTemplate + "<extra>%{fullData.name}</extra>"
                     : "%{text}<br>" + ax.xLabel + ": %{x:,.0f}<br>" + ax.yLabel + ": %{y:,.0f}<br>Sales: %{customdata[0]:,.0f}<extra>%{fullData.name}</extra>",
                 } as Data, {
                   ...(subset.some(r => pointLabelText(r).trim()) ? { model: subset.map(pointLabelText) } : {}),
@@ -2780,42 +2782,42 @@ export function DashboardPage() {
 
                 {nevRangeQueryStats && (
                   <div className="kpi-caption" style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:12}}>
-                    {`${Math.round(nevRangeQueryStats.target).toLocaleString("en-US")} km 以下：${nevRangeQueryStats.belowCount.toLocaleString("en-US")} / ${nevRangeQueryStats.totalCount.toLocaleString("en-US")} ${nevRangeSampleUnit}，占 ${(nevRangeQueryStats.belowShare * 100).toFixed(1)}%`}
+                    {`${Math.round(nevRangeQueryStats.target).toLocaleString("en-US")} km or less: ${nevRangeQueryStats.belowCount.toLocaleString("en-US")} / ${nevRangeQueryStats.totalCount.toLocaleString("en-US")} ${nevRangeSampleUnit}, ${(nevRangeQueryStats.belowShare * 100).toFixed(1)}%`}
                     {nevRangeQueryStats.belowSalesShare !== null
-                      ? `｜按销量占 ${(nevRangeQueryStats.belowSalesShare * 100).toFixed(1)}%（${nevRangeQueryStats.belowSales.toLocaleString(undefined, { maximumFractionDigits: 0 })} / ${nevRangeQueryStats.totalSales.toLocaleString(undefined, { maximumFractionDigits: 0 })}）`
+                      ? ` | Share of sales: ${(nevRangeQueryStats.belowSalesShare * 100).toFixed(1)}% (${nevRangeQueryStats.belowSales.toLocaleString(undefined, { maximumFractionDigits: 0 })} / ${nevRangeQueryStats.totalSales.toLocaleString(undefined, { maximumFractionDigits: 0 })})`
                       : ""}
                   </div>
                 )}
 
                 {nevMetricMode === "net_change" && nevAnnualSales.length > 0 && (
                   <div className="kpi-caption" style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:8}}>
-                    {"NEV 年度销量：" + nevAnnualSales.map((row) => {
+                    {"NEV annual sales: " + nevAnnualSales.map((row) => {
                       const year = String(row.year ?? "-");
                       const sales = (asMetaNumber(row.sales) ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 });
                       return `${year} ${sales}`;
-                    }).join("｜")}
+                    }).join(" | ")}
                   </div>
                 )}
 
                 {nevMetricMode === "net_change" && nevKpis && (
                   <div className="kpi-grid" style={{marginBottom:16}}>
                     <div className="kpi-card kpi-primary">
-                      <div className="kpi-label">{"时间窗净变化"}</div>
+                      <div className="kpi-label">{"Net change"}</div>
                       <div className="kpi-value">{(asMetaNumber(nevKpis.netChangeTotal) ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</div>
-                      <div className="kpi-sub">{nevGrowthSpanLabel || "末年-首年"}</div>
+                      <div className="kpi-sub">{nevGrowthSpanLabel || "Last vs first year"}</div>
                     </div>
                     <div className="kpi-card">
-                      <div className="kpi-label">{"|净变化|总量"}</div>
+                      <div className="kpi-label">{"Total absolute change"}</div>
                       <div className="kpi-value">{(asMetaNumber(nevKpis.absChangeTotal) ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })}</div>
-                      <div className="kpi-sub">{"用于判断结构对冲强度"}</div>
+                      <div className="kpi-sub">{"Before offsetting gains and losses"}</div>
                     </div>
                     <div className="kpi-card">
-                      <div className="kpi-label">{"结构对冲率"}</div>
+                      <div className="kpi-label">{"Offset ratio"}</div>
                       <div className="kpi-value">{((asMetaNumber(nevKpis.offsetRatio) ?? 0) * 100).toFixed(1)}%</div>
-                      <div className="kpi-sub">{"越高表示桶间此消彼长越明显"}</div>
+                      <div className="kpi-sub">{"Higher values indicate larger shifts between bands"}</div>
                     </div>
                     <div className="kpi-card">
-                      <div className="kpi-label">{"销量加权平均续航(末年)"}</div>
+                      <div className="kpi-label">{"Sales-weighted range (last year)"}</div>
                       <div className="kpi-value">{weightedRangeEnd !== null ? `${weightedRangeEnd.toFixed(1)} km` : "N/A"}</div>
                       <div className="kpi-sub">{weightedRangeDelta !== null ? `${weightedRangeDelta >= 0 ? "+" : ""}${weightedRangeDelta.toFixed(1)} km vs ${nevStartYearLabel}` : "N/A"}</div>
                     </div>
@@ -2824,13 +2826,13 @@ export function DashboardPage() {
 
                 {nevMetricMode === "net_change" && nevPowertrainTokens.length > 0 && (
                   <div className="kpi-caption" style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:8}}>
-                    {"净变化贡献：" + nevPowertrainTokens.join("｜")}
+                    {"Contribution to net change: " + nevPowertrainTokens.join(" | ")}
                   </div>
                 )}
 
                 {nevMetricMode === "net_change" && nevTopModelAbsShare !== null && nevTopModelLimit !== null && nevTopModelLimit > 0 && (
                   <div className="kpi-caption" style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:8}}>
-                    {`Top${nevTopModelLimit} Model 贡献了 ${(nevTopModelAbsShare * 100).toFixed(1)}% 的 |净变化|。`}
+                    {`The top ${nevTopModelLimit} models account for ${(nevTopModelAbsShare * 100).toFixed(1)}% of absolute change.`}
                   </div>
                 )}
 
@@ -2839,7 +2841,7 @@ export function DashboardPage() {
                     items={[{
                       id: "dashboard-nev-concentration-warning",
                       tone: "warning" as const,
-                      message: `Top${nevTopModelLimit} |净变化|集中度 ${(nevTopModelAbsShare * 100).toFixed(1)}% >= 70%，结构风险较高，建议关注头部车型波动。`,
+                      message: `The top ${nevTopModelLimit} models account for ${(nevTopModelAbsShare * 100).toFixed(1)}% of absolute change. Monitor these models for shifts in demand.`,
                     }]}
                   />
                 )}
@@ -2849,25 +2851,25 @@ export function DashboardPage() {
                     items={[{
                       id: "dashboard-nev-offset-info",
                       tone: "info" as const,
-                      message: "对冲率较高：净增背后存在较强的车型结构迁移，建议结合分桶与 Top 车型明细一起看。",
+                      message: "Gains and losses largely offset each other. Review changes by range band and leading model.",
                     }]}
                   />
                 )}
 
                 {nevMetricMode === "net_change" && (nevBucketSummary.length > 0 || nevModelMovers.length > 0) && (
                   <details style={{marginBottom:4}}>
-                    <summary style={{cursor:"pointer",fontSize:13,color:"var(--c-text-secondary)"}}>{"查看净变化结构拆解"}</summary>
+                    <summary style={{cursor:"pointer",fontSize:13,color:"var(--c-text-secondary)"}}>{"Break down net change"}</summary>
 
                     {nevBucketSummary.length > 0 && (
                       <div className="table-wrapper" style={{marginTop:8}}>
                         <table className="data-table">
                           <thead>
                             <tr>
-                              <th>{"续航分桶(km)"}</th>
-                              <th>{`${nevStartYearLabel}销量`}</th>
-                              <th>{"末年销量"}</th>
-                              <th>{`净变化(${nevGrowthSpanLabel || "末年-首年"})`}</th>
-                              <th>{"净变化贡献"}</th>
+                              <th>{"Range band (km)"}</th>
+                              <th>{`${nevStartYearLabel} sales`}</th>
+                              <th>{"Last-year sales"}</th>
+                              <th>{`Net change (${nevGrowthSpanLabel || "Last vs first year"})`}</th>
+                              <th>{"Contribution"}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2889,9 +2891,9 @@ export function DashboardPage() {
                       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(260px, 1fr))",gap:12,marginTop:8}}>
                         {nevBucketPositive.length > 0 && (
                           <div className="table-wrapper">
-                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{"续航分桶净变化 Top 正向"}</div>
+                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{"Range bands with the largest gains"}</div>
                             <table className="data-table">
-                              <thead><tr><th>{"续航分桶(km)"}</th><th>{`净变化(${nevGrowthSpanLabel || "末年-首年"})`}</th><th>{"净变化贡献"}</th></tr></thead>
+                              <thead><tr><th>{"Range band (km)"}</th><th>{`Net change (${nevGrowthSpanLabel || "Last vs first year"})`}</th><th>{"Contribution"}</th></tr></thead>
                               <tbody>
                                 {nevBucketPositive.map((row, idx) => (
                                   <tr key={`pos-${String(row.RangeBandLabel ?? idx)}`}>
@@ -2906,9 +2908,9 @@ export function DashboardPage() {
                         )}
                         {nevBucketNegative.length > 0 && (
                           <div className="table-wrapper">
-                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{"续航分桶净变化 Top 负向"}</div>
+                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{"Range bands with the largest losses"}</div>
                             <table className="data-table">
-                              <thead><tr><th>{"续航分桶(km)"}</th><th>{`净变化(${nevGrowthSpanLabel || "末年-首年"})`}</th><th>{"净变化贡献"}</th></tr></thead>
+                              <thead><tr><th>{"Range band (km)"}</th><th>{`Net change (${nevGrowthSpanLabel || "Last vs first year"})`}</th><th>{"Contribution"}</th></tr></thead>
                               <tbody>
                                 {nevBucketNegative.map((row, idx) => (
                                   <tr key={`neg-${String(row.RangeBandLabel ?? idx)}`}>
@@ -2926,15 +2928,15 @@ export function DashboardPage() {
 
                     {nevModelMovers.length > 0 && (
                       <div className="table-wrapper" style={{marginTop:8}}>
-                        <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{"Top 车型（按 |净变化| 排序）"}</div>
+                        <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{"Top models by absolute change"}</div>
                         <table className="data-table">
                           <thead>
                             <tr>
                               <th>{"Model"}</th>
-                              <th>{`${nevStartYearLabel}销量`}</th>
-                              <th>{"末年销量"}</th>
-                              <th>{`净变化(${nevGrowthSpanLabel || "末年-首年"})`}</th>
-                              <th>{"|净变化|"}</th>
+                              <th>{`${nevStartYearLabel} sales`}</th>
+                              <th>{"Last-year sales"}</th>
+                              <th>{`Net change (${nevGrowthSpanLabel || "Last vs first year"})`}</th>
+                              <th>{"Absolute change"}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2956,9 +2958,9 @@ export function DashboardPage() {
                       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(260px, 1fr))",gap:12,marginTop:8}}>
                         {nevModelGains.length > 0 && (
                           <div className="table-wrapper">
-                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{`Top${nevTopModelLimit ?? nevModelGains.length} 正向车型`}</div>
+                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{`Top${nevTopModelLimit ?? nevModelGains.length} model gains`}</div>
                             <table className="data-table">
-                              <thead><tr><th>{"Model"}</th><th>{`净变化(${nevGrowthSpanLabel || "末年-首年"})`}</th></tr></thead>
+                              <thead><tr><th>{"Model"}</th><th>{`Net change (${nevGrowthSpanLabel || "Last vs first year"})`}</th></tr></thead>
                               <tbody>
                                 {nevModelGains.map((row, idx) => (
                                   <tr key={`gain-${String(row.Model ?? idx)}`}>
@@ -2972,9 +2974,9 @@ export function DashboardPage() {
                         )}
                         {nevModelDeclines.length > 0 && (
                           <div className="table-wrapper">
-                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{`Top${nevTopModelLimit ?? nevModelDeclines.length} 负向车型`}</div>
+                            <div style={{fontSize:12,color:"var(--c-text-secondary)",marginBottom:6}}>{`Top${nevTopModelLimit ?? nevModelDeclines.length} model losses`}</div>
                             <table className="data-table">
-                              <thead><tr><th>{"Model"}</th><th>{`净变化(${nevGrowthSpanLabel || "末年-首年"})`}</th></tr></thead>
+                              <thead><tr><th>{"Model"}</th><th>{`Net change (${nevGrowthSpanLabel || "Last vs first year"})`}</th></tr></thead>
                               <tbody>
                                 {nevModelDeclines.map((row, idx) => (
                                   <tr key={`decline-${String(row.Model ?? idx)}`}>
@@ -3074,7 +3076,7 @@ export function DashboardPage() {
                 <PlotlyChart
                   data={applySeriesColors(applyDataLabelsToTraces(traces, advExport), advExport.seriesColors)}
                   layout={applyExportToLayout({
-                      xaxis: { title: { text: "\u4ef7\u683c\u5e26" }, tickangle: -45 },
+                      xaxis: { title: { text: "Price band" }, tickangle: -45 },
                     yaxis: { title: { text: "Sales" } },
                   }, advExport)}
                   height={advancedDeckLayout.height}
@@ -3114,7 +3116,7 @@ export function DashboardPage() {
             </Suspense>
           )}
 
-          {advChart!=="rv_finance_dashboard" && advItems.length===0 && !advLoading && <div className="chart-empty">{"\u70b9\u51fb\u300c\u52a0\u8f7d\u56fe\u8868\u300d\u67e5\u770b\u5206\u6790\u7ed3\u679c"}</div>}
+          {advChart!=="rv_finance_dashboard" && advItems.length===0 && !advLoading && <div className="chart-empty">{"Select Load chart to view the analysis."}</div>}
           </div>
         </div>
 
@@ -3127,25 +3129,25 @@ export function DashboardPage() {
             <div className="dashboard-hero-copy dashboard-deck-hero-copy">
               <span className="panel-kicker">05 / Single Model Lens</span>
               <h3>Model Version Bubble</h3>
-              <p>锁定单一 Model，查看版本在车长与 MSRP 平面上的分布，并沿用当前 Dashboard 的筛选范围。</p>
+              <p>Compare versions of one model by length and MSRP using your dashboard filters.</p>
             </div>
             <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--pair">
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Data state</span>
                 <strong className="hero-meta-value">{mvLoading ? "SYNC" : mvItems.length ? "READY" : "IDLE"}</strong>
-                <span className="hero-meta-subvalue">{mvItems.length ? `${mvItems.length} 个版本` : "等待加载版型"}</span>
+                <span className="hero-meta-subvalue">{mvItems.length ? `${mvItems.length} versions` : "No versions loaded"}</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Quick picks</span>
                 <strong className="hero-meta-value">{String(selections.model.length).padStart(2, "0")}</strong>
-                <span className="hero-meta-subvalue">来自共享筛选</span>
+                <span className="hero-meta-subvalue">Shared filters</span>
               </div>
             </div>
           </div>
           <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
           <div className="adv-controls adv-controls-panel">
             <div className="filter-group adv-control-unit adv-control-unit--wide"><label>Model</label>
-              <input type="text" placeholder="\u8f93\u5165 Model \u540d\u79f0" value={mvModelName}
+              <input type="text" placeholder="Enter model name" value={mvModelName}
                 onChange={e=>setMvModelName(e.target.value)}
                 style={{width:180}} />
             </div>
@@ -3153,20 +3155,20 @@ export function DashboardPage() {
               <input type="number" value={mvTopN} min={5} max={200} style={{width:60}}
                 onChange={e=>setMvTopN(Number(e.target.value)||50)} />
             </div>
-            <div className="filter-group adv-control-unit"><label>{"\u7740\u8272"}</label>
+            <div className="filter-group adv-control-unit"><label>{"Colour by"}</label>
               <select value={mvColorBy} onChange={e=>setMvColorBy(e.target.value as "Powertrain"|"Trim")}>
-                <option value="Powertrain">{"\u52a8\u529b\u603b\u6210"}</option>
+                <option value="Powertrain">{"Powertrain"}</option>
                 <option value="Trim">Trim</option>
               </select>
             </div>
-            <LoadingActionButton loading={mvLoading} loadingLabel="加载中…" disabled={!mvModelName.trim()} onClick={()=>{ releaseHeavyQueries(); void loadModelVersions(); }}>
-              加载版型
+            <LoadingActionButton loading={mvLoading} loadingLabel="Loading…" disabled={!mvModelName.trim()} onClick={()=>{ releaseHeavyQueries(); void loadModelVersions(); }}>
+              Load versions
             </LoadingActionButton>
           </div>
           {/* Model filter quick pick */}
           {selections.model.length > 0 && (
             <div className="mv-quick-pick analysis-chip-row">
-              <span className="analysis-chip-label">{"\u5feb\u9009"}</span>
+              <span className="analysis-chip-label">{"Quick picks"}</span>
               {selections.model.map(m=>(
                 <button key={m} type="button" className={"analysis-chip-button"+(mvModelName===m?" is-active":"")}
                   onClick={()=>setMvModelName(m)}>{m}</button>
@@ -3212,7 +3214,7 @@ export function DashboardPage() {
                   sizemin: mvBubbleSizing.sizemin,
                   opacity: 0.7,
                 },
-                hovertemplate: "<b>%{text}</b><br>Trim: %{customdata[0]}<br>动力: %{customdata[1]}<br>车长: %{x} mm<br>MSRP: %{y:,.0f}<br>销量: %{customdata[2]}<extra>%{fullData.name}</extra>",
+                hovertemplate: "<b>%{text}</b><br>Trim: %{customdata[0]}<br>Powertrain: %{customdata[1]}<br>Length: %{x} mm<br>MSRP: %{y:,.0f}<br>Sales: %{customdata[2]}<extra>%{fullData.name}</extra>",
               } as Data, {
                 sales: subset.map(r => Math.round(r.Sales)),
                 value: subset.map(r => r.MSRP),
@@ -3224,7 +3226,7 @@ export function DashboardPage() {
                 <PlotlyChart
                   data={applySeriesColors(applyDataLabelsToTraces(traces, mvExport), mvExport.seriesColors)}
                   layout={applyExportToLayout({
-                      xaxis: { title: { text: "车长(mm)" } },
+                      xaxis: { title: { text: "Length (mm)" } },
                     yaxis: { title: { text: "MSRP" } },
                   }, mvExport)}
                   height={modelVersionDeckLayout.height}
@@ -3232,7 +3234,7 @@ export function DashboardPage() {
               </div>
             );
           })()}
-          {mvItems.length===0 && !mvLoading && <div className="chart-empty">{"\u8f93\u5165 Model \u540d\u79f0\u5e76\u70b9\u51fb\u300c\u52a0\u8f7d\u7248\u578b\u300d"}</div>}
+          {mvItems.length===0 && !mvLoading && <div className="chart-empty">{"Enter a model name and select Load versions."}</div>}
           </div>
         </div>
 
@@ -3245,36 +3247,36 @@ export function DashboardPage() {
             <div className="dashboard-hero-copy dashboard-deck-hero-copy">
               <span className="panel-kicker">06 / Competitive Positioning</span>
               <h3>OJ Positioning Map</h3>
-              <p>基于当前筛选边界生成竞品聚类，并支持叠加手动竞品与目标车型坐标，保持与主分析区一致的控件语言。</p>
+              <p>Compare competitor clusters with a target model or add competitors manually.</p>
             </div>
             <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--pair">
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Map state</span>
                 <strong className="hero-meta-value">{pmLoading ? "SYNC" : pmItems.length ? "READY" : "IDLE"}</strong>
-                <span className="hero-meta-subvalue">{pmItems.length ? `${pmItems.length} 个候选点` : "等待加载定位图"}</span>
+                <span className="hero-meta-subvalue">{pmItems.length ? `${pmItems.length} candidates` : "Map not loaded"}</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Manual rivals</span>
                 <strong className="hero-meta-value">{String(pmManualCompetitors.length).padStart(2, "0")}</strong>
-                <span className="hero-meta-subvalue">{pmPeerCorridor ? `${pmPeerCorridor.peerCount} 个 peer` : pmClusterTop3.length ? `${pmClusterTop3.length} 个Top3标签` : "尚未生成聚类代表"}</span>
+                <span className="hero-meta-subvalue">{pmPeerCorridor ? `${pmPeerCorridor.peerCount} peers` : pmClusterTop3.length ? `${pmClusterTop3.length} top labels` : "No cluster leaders yet"}</span>
               </div>
             </div>
           </div>
           <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
           <div className="adv-controls adv-controls-panel">
-            <div className="filter-group adv-control-unit"><label>{"\u76ee\u6807\u8f66\u957f(mm)"}</label>
+            <div className="filter-group adv-control-unit"><label>{"Target length (mm)"}</label>
               <input type="number" placeholder="4500" value={pmTargetLength}
                 onChange={e=>setPmTargetLength(e.target.value)} style={{width:100}} />
             </div>
-            <div className="filter-group adv-control-unit"><label>{"\u76ee\u6807 MSRP"}</label>
+            <div className="filter-group adv-control-unit"><label>{"Target MSRP"}</label>
               <input type="number" placeholder="30000" value={pmTargetMsrp}
                 onChange={e=>setPmTargetMsrp(e.target.value)} style={{width:100}} />
             </div>
-            <div className="filter-group adv-control-unit"><label>{"\u8f66\u957f\u7a97\u53e3(mm)"}</label>
+            <div className="filter-group adv-control-unit"><label>{"Length window (mm)"}</label>
               <input type="number" value={pmLengthRange} min={100} max={2000} step={100} style={{width:80}}
                 onChange={e=>setPmLengthRange(Number(e.target.value)||600)} />
             </div>
-            <div className="filter-group adv-control-unit"><label>{"\u805a\u7c7b\u6570"}</label>
+            <div className="filter-group adv-control-unit"><label>{"Clusters"}</label>
               <input type="number" value={pmNClusters} min={2} max={10} style={{width:56}}
                 onChange={e=>setPmNClusters(Number(e.target.value)||4)} />
             </div>
@@ -3282,18 +3284,18 @@ export function DashboardPage() {
               <input type="number" value={pmTopN} min={10} max={300} style={{width:60}}
                 onChange={e=>setPmTopN(Number(e.target.value)||80)} />
             </div>
-            <LoadingActionButton loading={pmLoading} loadingLabel="加载中…" onClick={()=>{ releaseHeavyQueries(); void loadPositioningMap(); }}>
-              加载定位图
+            <LoadingActionButton loading={pmLoading} loadingLabel="Loading…" onClick={()=>{ releaseHeavyQueries(); void loadPositioningMap(); }}>
+              Load map
             </LoadingActionButton>
           </div>
           {/* manual competitor input */}
           <div className="pm-competitor-bar">
-            <span className="analysis-chip-label">{"\u624b\u52a8\u7ade\u54c1"}</span>
-            <input type="text" placeholder="\u8f93\u5165\u54c1\u724c\u540d\u79f0\u2026" value={pmManualInput}
+            <span className="analysis-chip-label">{"Add competitors"}</span>
+            <input type="text" placeholder="Enter brand name…" value={pmManualInput}
               onChange={e=>setPmManualInput(e.target.value)}
               onKeyDown={e=>{if(e.key==="Enter") addCompetitor();}}
               style={{width:150}} />
-            <button className="btn btn-sm btn-secondary" onClick={addCompetitor}>{"\u6dfb\u52a0"}</button>
+            <button className="btn btn-sm btn-secondary" onClick={addCompetitor}>{"Add"}</button>
             {pmManualCompetitors.map(c=>(
               <span key={c} className="pm-competitor-chip">
                 {c}
@@ -3355,29 +3357,29 @@ export function DashboardPage() {
                   sizeref: pmBubbleSizing.sizeref,
                   sizemin: pmBubbleSizing.sizemin,
                 },
-                hovertemplate: "<b>%{text}</b><br>\u7ec6\u5206: %{customdata[0]}<br>\u8f66\u957f: %{x} mm<br>MSRP: %{y:,.0f}<br>\u9500\u91cf: %{customdata[1]}<br>\u805a\u7c7b: %{customdata[2]}<extra>%{fullData.name}</extra>",
+                hovertemplate: "<b>%{text}</b><br>Segment: %{customdata[0]}<br>Length: %{x} mm<br>MSRP: %{y:,.0f}<br>Sales: %{customdata[1]}<br>Cluster: %{customdata[2]}<extra>%{fullData.name}</extra>",
               } as Data, {
                 model: subset.map(r => r.Model),
                 sales: subset.map(r => Math.round(r.Sales)),
                 value: subset.map(r => r.MSRP),
-                series: subset.map(() => `聚类 ${cid}`),
+                series: subset.map(() => `Cluster ${cid}`),
               }) as Data;
             });
             if (pmTarget) {
               traces.push(withExportLabels({
                 x: [pmTarget.Length],
                 y: [pmTarget.MSRP],
-                text: ["\u76ee\u6807\u8f66\u578b"],
+                text: ["Target model"],
                 type: "scatter",
                 mode: "markers",
-                name: "\u76ee\u6807\u8f66\u578b",
+                name: "Target model",
                 marker: { color: "#ef4444", size: 16, symbol: "diamond" },
-                hovertemplate: "<b>\u76ee\u6807\u8f66\u578b</b><br>\u8f66\u957f: %{x} mm<br>MSRP: %{y:,.0f}<extra>%{fullData.name}</extra>",
+                hovertemplate: "<b>Target model</b><br>Length: %{x} mm<br>MSRP: %{y:,.0f}<extra>%{fullData.name}</extra>",
               } as Data, {
-                model: ["\u76ee\u6807\u8f66\u578b"],
+                model: ["Target model"],
                 sales: [""],
                 value: [pmTarget.MSRP],
-                series: ["\u76ee\u6807\u8f66\u578b"],
+                series: ["Target model"],
               }) as Data);
             }
             return (
@@ -3385,7 +3387,7 @@ export function DashboardPage() {
                 <PlotlyChart
                   data={applySeriesColors(applyDataLabelsToTraces(traces, pmExport), pmExport.seriesColors)}
                   layout={applyExportToLayout({
-                      xaxis: { title: { text: "\u8f66\u957f(mm)" } },
+                      xaxis: { title: { text: "Length (mm)" } },
                     yaxis: { title: { text: "MSRP" } },
                   }, pmExport)}
                   height={positioningDeckLayout.height}
@@ -3393,7 +3395,7 @@ export function DashboardPage() {
               </div>
             );
           })()}
-          {pmItems.length===0 && !pmLoading && <div className="chart-empty">{"\u8f93\u5165\u76ee\u6807\u8f66\u578b\u53c2\u6570\u6216\u76f4\u63a5\u70b9\u51fb\u300c\u52a0\u8f7d\u5b9a\u4f4d\u56fe\u300d\u67e5\u770b\u5f53\u524d\u7b5b\u9009\u8fb9\u754c\u5185\u5b9a\u4ef7"}</div>}
+          {pmItems.length===0 && !pmLoading && <div className="chart-empty">{"Set a target or select Load map to view prices for the current filters."}</div>}
           </div>
         </div>
           </>
@@ -3406,25 +3408,25 @@ export function DashboardPage() {
             <div className="dashboard-hero-copy dashboard-deck-hero-copy">
               <span className="panel-kicker">07 / Specification Route</span>
               <h3>Specification Entry</h3>
-              <p>明细表、列选择、分页和 CSV 导出已经迁到独立 Specification Page，Dashboard 只保留 KPI 与图表交互。</p>
+              <p>Open Specifications to view records, choose columns and export a CSV.</p>
             </div>
             <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--pair">
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Route State</span>
                 <strong className="hero-meta-value">READY</strong>
-                <span className="hero-meta-subvalue">与 Dashboard 共享筛选 query</span>
+                <span className="hero-meta-subvalue">Shared dashboard filters</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Active Filters</span>
                 <strong className="hero-meta-value">{String(activeFilters.length)}</strong>
-                <span className="hero-meta-subvalue">{activeFilters.length ? "带当前筛选进入" : "使用默认筛选进入"}</span>
+                <span className="hero-meta-subvalue">{activeFilters.length ? "Open with filters" : "Open with defaults"}</span>
               </div>
             </div>
           </div>
           <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
             <div className="dashboard-cta-row">
-              <Link className="btn btn-primary" to={specificationHref}>{"\u6253\u5f00 Specification Page"}</Link>
-              <Link className="btn btn-ghost" to={specificationHref}>{"\u5e26\u5f53\u524d\u7b5b\u9009\u8fdb\u5165"}</Link>
+              <Link className="btn btn-primary" to={specificationHref}>{"Open Specifications"}</Link>
+              <Link className="btn btn-ghost" to={specificationHref}>{"Open with filters"}</Link>
             </div>
           </div>
         </div>
@@ -3435,11 +3437,11 @@ export function DashboardPage() {
           className="dashboard-control-drawer"
           open={deckControlDrawerOpen}
           onOpenChange={handleControlDrawerOpen}
-          triggerPrimary="筛选 / 版式"
-          triggerSecondaryOpen="收起控制"
-          triggerSecondaryClosed="打开控制"
+          triggerPrimary="Filters / Layout"
+          triggerSecondaryOpen="Hide controls"
+          triggerSecondaryClosed="Show controls"
           eyebrow="Dashboard"
-          title="控制与版式"
+          title="Controls and layout"
           ariaLabel="Dashboard deck controls"
         >
           <DeckControlTabs
@@ -3483,28 +3485,28 @@ export function DashboardPage() {
                     <label className="market-scan-field">
                       <span>Year / Month</span>
                       <div className="tab-bar">
-                        <button className={`tab-btn${activeTab==="year"?" active":""}`} onClick={()=>setActiveTab("year")}>年度</button>
-                        <button className={`tab-btn${activeTab==="month"?" active":""}`} onClick={()=>setActiveTab("month")}>月度</button>
+                        <button className={`tab-btn${activeTab==="year"?" active":""}`} onClick={()=>setActiveTab("year")}>Yearly</button>
+                        <button className={`tab-btn${activeTab==="month"?" active":""}`} onClick={()=>setActiveTab("month")}>Monthly</button>
                       </div>
                     </label>
                     <label className="market-scan-field">
                       <span>Series</span>
                       <div className="tab-bar">
-                        <button className={`tab-btn${tsMode==="总和"?" active":""}`} onClick={()=>selectTsMode("总和")}>总和</button>
-                        <button className={`tab-btn${tsMode==="分组"?" active":""}`} onClick={()=>selectTsMode("分组")}>分组</button>
+                        <button className={`tab-btn${tsMode==="总和"?" active":""}`} onClick={()=>selectTsMode("总和")}>Total</button>
+                        <button className={`tab-btn${tsMode==="分组"?" active":""}`} onClick={()=>selectTsMode("分组")}>Grouped</button>
                       </div>
                     </label>
                     <label className="market-scan-field positioning-pricing-control-field--wide">
                       <span>Chart</span>
                       <div className="tab-bar">
-                        <button className={`tab-btn${chartType==="line"?" active":""}`} onClick={()=>selectChartType("line")}>折线</button>
-                        <button className={`tab-btn${chartType==="bar"?" active":""}`} onClick={()=>selectChartType("bar")}>柱状</button>
-                        <button className={`tab-btn${chartType==="rank"?" active":""}`} onClick={()=>selectChartType("rank")}>排名</button>
+                        <button className={`tab-btn${chartType==="line"?" active":""}`} onClick={()=>selectChartType("line")}>Line</button>
+                        <button className={`tab-btn${chartType==="bar"?" active":""}`} onClick={()=>selectChartType("bar")}>Bar</button>
+                        <button className={`tab-btn${chartType==="rank"?" active":""}`} onClick={()=>selectChartType("rank")}>Ranking</button>
                       </div>
                     </label>
                     {isGrouped && (
                       <label className="market-scan-field">
-                        <span>分组维度</span>
+                        <span>Group by</span>
                         <select value={tsGroupDim} onChange={e=>setTsGroupDim(e.target.value)}>
                           {GROUP_BY_OPTIONS.map(o=><option key={o.v} value={o.v}>{o.l}</option>)}
                         </select>
@@ -3525,13 +3527,13 @@ export function DashboardPage() {
                 {activeDeckSection === "advanced" && (
                   <>
                     <label className="market-scan-field">
-                      <span>分析组</span>
+                      <span>Analysis group</span>
                       <select value={advGroup} onChange={e=>setAdvGroup(e.target.value)}>
                         {ADV_GROUPS.map(o=><option key={o.v} value={o.v}>{o.l}</option>)}
                       </select>
                     </label>
                     <label className="market-scan-field">
-                      <span>图表</span>
+                      <span>Charts</span>
                       <select value={advChart} onChange={e=>setAdvChart(e.target.value)}>
                         {(ADV_CHARTS[advGroup]??[]).map(o=><option key={o.v} value={o.v}>{o.l}</option>)}
                       </select>
@@ -3545,7 +3547,7 @@ export function DashboardPage() {
                 {activeDeckSection === "modelVersion" && (
                   <label className="market-scan-field positioning-pricing-control-field--wide">
                     <span>Model Name</span>
-                    <input type="text" value={mvModelName} onChange={e=>setMvModelName(e.target.value)} placeholder="输入 Model 名称" className="market-scan-field-input" />
+                    <input type="text" value={mvModelName} onChange={e=>setMvModelName(e.target.value)} placeholder="Enter model name" className="market-scan-field-input" />
                   </label>
                 )}
                 {activeDeckSection === "positioning" && (
@@ -3569,7 +3571,7 @@ export function DashboardPage() {
           ) : (
             <div className="positioning-pricing-control-grid">
               <label className="market-scan-field positioning-pricing-control-field--wide">
-                <span>图表高度 {activeDeckLayout.height}px</span>
+                <span>Chart height {activeDeckLayout.height}px</span>
                 <input
                   type="range"
                   min={300}
@@ -3580,7 +3582,7 @@ export function DashboardPage() {
                 />
               </label>
               <label className="market-scan-field positioning-pricing-control-field--wide">
-                <span>图表宽度 {activeDeckLayout.width === 0 ? "auto" : `${activeDeckLayout.width}px`}</span>
+                <span>Chart width {activeDeckLayout.width === 0 ? "auto" : `${activeDeckLayout.width}px`}</span>
                 <input
                   type="range"
                   min={0}
@@ -3589,11 +3591,11 @@ export function DashboardPage() {
                   value={activeDeckLayout.width}
                   onChange={(e) => updateActiveDeckLayout({ width: Number(e.target.value) })}
                 />
-                {activeDeckLayout.width === 0 && <span className="ts-mode-hint">填满容器</span>}
+                {activeDeckLayout.width === 0 && <span className="ts-mode-hint">Fill container</span>}
               </label>
               <div className="market-scan-field market-scan-field-actions positioning-pricing-control-field--wide">
                 <button type="button" className="btn btn-secondary btn-sm" onClick={resetActiveDeckLayout}>
-                  Reset 尺寸
+                  Reset size
                 </button>
               </div>
             </div>
@@ -3605,11 +3607,11 @@ export function DashboardPage() {
           className="dashboard-export-drawer"
           open={deckExportDrawerOpen}
           onOpenChange={handleExportDrawerOpen}
-          triggerPrimary="导出图设置"
-          triggerSecondaryOpen="收起设置"
-          triggerSecondaryClosed="打开设置"
+          triggerPrimary="Chart export"
+          triggerSecondaryOpen="Hide settings"
+          triggerSecondaryClosed="Show settings"
           eyebrow={DECK_SECTION_TABS.find(t => t.key === activeDeckSection)?.label ?? "Deck Export"}
-          title="导出与图表样式"
+          title="Export and styling"
           ariaLabel="Dashboard deck export settings"
         >
           <div className="tab-bar deck-export-section-tabs">
@@ -3624,7 +3626,7 @@ export function DashboardPage() {
               </button>
             ))}
           </div>
-          <Suspense fallback={<LoadingSurface mode="inline" label="正在加载导出设置" detail="Export panel" />}>
+          <Suspense fallback={<LoadingSurface mode="inline" label="Loading export settings" detail="Export panel" />}>
             {activeDeckSection === "timeSeries" && (
               <DashboardExportPanel value={tsExport} onChange={setTsExport} graphDiv={tsChartRef.current} seriesNames={timeSeriesExportSeriesNames} labelModeOptions={tsLabelModeOptions} showExportButton={false} showDimensionControls={false} collapsible={false} />
             )}
@@ -3633,7 +3635,7 @@ export function DashboardPage() {
                 <DashboardExportPanel value={advExport} onChange={setAdvExport} graphDiv={advChartRef.current} seriesNames={advancedExportSeriesNames} labelModeOptions={advLabelModeOptions} showExportButton={false} showDimensionControls={false} showLabelStrategyControl={false} collapsible={false} />
                 <div className="positioning-pricing-control-grid">
                   <label className="market-scan-field">
-                    <span>标签字段</span>
+                    <span>Label field</span>
                     <select
                       value={advBubbleLabelDimension}
                       onChange={(e) => {
@@ -3650,11 +3652,11 @@ export function DashboardPage() {
                       <option value="version">Version</option>
                     </select>
                     {advBubbleLabelDimension === "version" && advBubbleGrain !== "version" && (
-                      <span className="ts-mode-hint">Version 标签会同步切换 04 图粒度并重新加载。</span>
+                      <span className="ts-mode-hint">Version labels reload chart 04 at version level.</span>
                     )}
                   </label>
                   <label className="market-scan-field">
-                    <span>气泡标签</span>
+                    <span>Bubble labels</span>
                     <select
                       value={advExport.dataLabelOverlapStrategy}
                       onChange={(e) => setAdvExport((previous) => ({

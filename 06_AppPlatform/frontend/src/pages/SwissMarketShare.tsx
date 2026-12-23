@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
+import { englishLabel } from "../utils/englishLabel";
 import { request } from "../api/core";
 
 type Metric = { units: number | null; market: number | null };
@@ -8,10 +9,6 @@ type Segment = Metric & {
 };
 type Model = { make: string | null; model: string; units: number | null; segments: Segment[] };
 type Report = { market: number | null; shares: Model[] | null };
-
-export function segmentLabel(value: string): string {
-  return value.replace(/\s*及以上$/, " and above");
-}
 
 function share({ units, market }: Metric): string {
   if (units == null || market == null) return "— · Incomplete data";
@@ -59,7 +56,7 @@ export function SwissMarketShare({ period, start = period, canton, filters, bev 
     {data.shares.map(model => <div key={JSON.stringify([model.make, model.model])}>
       {multiple && <b>{model.make} {model.model} · Overall {share({ units: model.units, market: data.market })}</b>}
       {model.segments.map(segment => <div key={segment.segment}>
-        <b>{segment.segment ? segmentLabel(segment.segment) : "Unknown segment"} · Segment {share(segment)}</b>
+        <b>{segment.segment ? englishLabel(segment.segment) : "Unknown segment"} · Segment {share(segment)}</b>
         {segment.powertrains.map(engine => <span key={engine.name}>
           {engine.name || "Unknown powertrain"} · Within segment and powertrain {share(engine)}
         </span>)}

@@ -57,7 +57,7 @@ export function ProfilePage() {
       });
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "保存失败");
+      setError(err instanceof Error ? err.message : "Could not save your profile.");
     } finally {
       setSaving(false);
     }
@@ -67,7 +67,7 @@ export function ProfilePage() {
     <section className="crud-shell">
       <header className="crud-hero">
         <h1>Profile</h1>
-        <p>管理你的 JATO 账户资料与国家偏好。</p>
+        <p>Manage your JATO account details and country preferences.</p>
       </header>
 
       <div className="card crud-card" style={{ padding: 20, maxWidth: 760 }}>
@@ -94,7 +94,7 @@ export function ProfilePage() {
         {/* Display name */}
         <label style={{ display: "block", marginBottom: 20 }}>
           <span style={{ display: "block", fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
-            Display Name / 显示名称
+            Display name
           </span>
           <input
             type="text"
@@ -105,7 +105,7 @@ export function ProfilePage() {
             style={{ width: "100%", maxWidth: 320, padding: "8px 12px", borderRadius: 4, border: "1px solid #d1d5db", fontSize: 14 }}
           />
           <span style={{ fontSize: 11, color: "#94a3b8", marginTop: 4, display: "block" }}>
-            留空则显示账号名 ({user?.username})
+            Leave blank to display your username ({user?.username})
           </span>
         </label>
 
@@ -122,7 +122,7 @@ export function ProfilePage() {
           <>
             <label style={{ display: "block", marginBottom: 16 }}>
               <span style={{ display: "block", fontSize: 13, fontWeight: 700, marginBottom: 6 }}>
-                Primary Country / 主国家
+                Primary country
               </span>
               <select
                 value={primaryCountry}
@@ -140,7 +140,7 @@ export function ProfilePage() {
 
             <div style={{ marginBottom: 16 }}>
               <span style={{ display: "block", fontSize: 13, fontWeight: 700, marginBottom: 8 }}>
-                Secondary Countries / 副国家（可选）
+                Secondary countries (optional)
               </span>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
                 {secondaryOptions.map((country) => (
@@ -160,7 +160,7 @@ export function ProfilePage() {
 
         {user?.role !== "viewer" ? (
           <div style={{ marginBottom: 16 }}>
-            <strong>Brands / 品牌</strong>
+            <strong>Brands</strong>
             {isAdmin ? (
               <div style={{ display: "flex", flexWrap: "wrap", gap: 12, marginTop: 8 }}>
                 {brandChoices.error && <span role="alert">{brandChoices.error}</span>}
@@ -171,8 +171,8 @@ export function ProfilePage() {
                 </label>)}
               </div>
             ) : <div>{brands.join(", ") || "—"}</div>}
-            <small>{isAdmin ? "Admin+ always has access to all countries and brands. / Admin及以上始终全部可见。"
-              : "Brand assignments are managed by Admin. / 品牌由Admin分配。"}</small>
+            <small>{isAdmin ? "Admins and above can access all countries and brands."
+              : "Your administrator manages brand assignments."}</small>
           </div>
         ) : null}
         <div style={{ display: "flex", gap: 8 }}>

@@ -190,30 +190,30 @@ describe("JATO Review refresh interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
     expect(await screen.findByRole("button", { name: "Publish Candidate" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "收起 Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide review" }));
     fireEvent.click(screen.getByRole("button", { name: "Review Candidate" }));
 
-    expect(await screen.findByText("Review 已过期")).toBeTruthy();
-    expect(screen.getByText("原因：legacy_stat_signature · Candidate aaaaaaaaaaaa…")).toBeTruthy();
-    expect((screen.getByRole("button", { name: "先查看 Review / Review first" }) as HTMLButtonElement).disabled)
+    expect(await screen.findByText("Review expired")).toBeTruthy();
+    expect(screen.getByText("Reason: legacy_stat_signature · Candidate aaaaaaaaaaaa…")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Review first" }) as HTMLButtonElement).disabled)
       .toBe(true);
 
     const refreshButton = screen.getByRole("button", {
-      name: "重建 Review（不改 Candidate）",
+      name: "Rebuild review (keep Candidate)",
     });
     fireEvent.click(refreshButton);
     fireEvent.click(refreshButton);
 
     await waitFor(() => {
       expect(api.refreshJatoMonthlyUpdateReview).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/页面将只读轮询状态，不会重复提交/)).toBeTruthy();
+      expect(screen.getByText(/Status will update without resubmitting/)).toBeTruthy();
     });
     expect(api.getJatoMonthlyUpdateJob).toHaveBeenCalled();
     expect((screen.getByRole("button", { name: "Review Candidate" }) as HTMLButtonElement).disabled)
       .toBe(true);
-    expect((screen.getByRole("button", { name: "先查看 Review / Review first" }) as HTMLButtonElement).disabled)
+    expect((screen.getByRole("button", { name: "Review first" }) as HTMLButtonElement).disabled)
       .toBe(true);
-    expect((screen.getByRole("button", { name: "刷新任务状态" }) as HTMLButtonElement).disabled)
+    expect((screen.getByRole("button", { name: "Refresh job status" }) as HTMLButtonElement).disabled)
       .toBe(false);
   });
 
@@ -235,9 +235,9 @@ describe("JATO Review refresh interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
-    expect(await screen.findByText("当前安全门禁不允许重建：active_lineage_changed"))
+    expect(await screen.findByText("Rebuild blocked by current checks: active_lineage_changed"))
       .toBeTruthy();
-    expect(screen.queryByRole("button", { name: "重建 Review（不改 Candidate）" }))
+    expect(screen.queryByRole("button", { name: "Rebuild review (keep Candidate)" }))
       .toBeNull();
   });
 
@@ -289,23 +289,23 @@ describe("JATO Review refresh interaction", () => {
         item: externalJob,
       });
 
-      fireEvent.click(screen.getByRole("button", { name: "刷新任务状态" }));
+      fireEvent.click(screen.getByRole("button", { name: "Refresh job status" }));
 
       await waitFor(() => {
         expect(screen.queryByRole("button", { name: "Review Approved" }))
           .toBeNull();
-        expect(screen.queryByText(/这里集中展示 raw compare checklist/))
+        expect(screen.queryByText(/Raw comparison checklist/))
           .toBeNull();
       });
       expect((await screen.findByRole("button", {
-        name: "先查看 Review / Review first",
+        name: "Review first",
       }) as HTMLButtonElement).disabled).toBe(true);
       const reviewButton = screen.getByRole("button", {
         name: "Review Candidate",
       }) as HTMLButtonElement;
       expect(reviewButton.disabled).toBe(pending);
       expect((screen.getByRole("button", {
-        name: "刷新任务状态",
+        name: "Refresh job status",
       }) as HTMLButtonElement).disabled).toBe(false);
     },
   );

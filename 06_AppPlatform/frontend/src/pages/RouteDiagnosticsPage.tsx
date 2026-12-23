@@ -507,10 +507,10 @@ export function RouteDiagnosticsPage() {
           <h1>Route Diagnostics</h1>
         </div>
         <div className="route-diagnostics-actions">
-          <button className="btn btn-sm btn-primary" type="button" onClick={runProbe}>重新测试</button>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={resetAuto}>自动</button>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={() => lockRoute("cn")}>锁定 www</button>
-          <button className="btn btn-sm btn-ghost" type="button" onClick={() => lockRoute("intl")}>锁定 intl</button>
+          <button className="btn btn-sm btn-primary" type="button" onClick={runProbe}>Retest</button>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={resetAuto}>Automatic</button>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={() => lockRoute("cn")}>Lock to www</button>
+          <button className="btn btn-sm btn-ghost" type="button" onClick={() => lockRoute("intl")}>Lock to intl</button>
         </div>
       </section>
 
@@ -518,12 +518,12 @@ export function RouteDiagnosticsPage() {
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Current host</span>
           <strong>{currentHost}</strong>
-          <span className="route-diagnostics-muted">当前浏览器正在使用的入口</span>
+          <span className="route-diagnostics-muted">Route used by this browser</span>
         </article>
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Final route</span>
           <strong>{formatTarget(routeConclusion.target ?? activeTarget)}</strong>
-          <span className="route-diagnostics-muted">{activeDecision ? `${activeDecision.source ?? "cached"} decision` : "当前入口"}</span>
+          <span className="route-diagnostics-muted">{activeDecision ? `${activeDecision.source ?? "cached"} decision` : "Current route"}</span>
         </article>
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Effective route</span>
@@ -533,17 +533,17 @@ export function RouteDiagnosticsPage() {
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Fastest path</span>
           <strong>{formatTarget(fastestTarget)}</strong>
-          <span className="route-diagnostics-muted">基于本次 route-probe 实测</span>
+          <span className="route-diagnostics-muted">Based on the latest route test</span>
         </article>
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Manual override</span>
           <strong>{formatDecision(manualDecision)}</strong>
-          <span className="route-diagnostics-muted">24 小时有效</span>
+          <span className="route-diagnostics-muted">Valid for 24 hours</span>
         </article>
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Auto decision</span>
           <strong>{formatDecision(autoDecision)}</strong>
-          <span className="route-diagnostics-muted">自动分流缓存</span>
+          <span className="route-diagnostics-muted">Cached routing decision</span>
         </article>
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Browser signal</span>
@@ -553,12 +553,12 @@ export function RouteDiagnosticsPage() {
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Build parity</span>
           <strong>{buildParity}</strong>
-          <span className="route-diagnostics-muted">不同构建时自动分流会保持当前入口，避免旧资源混用</span>
+          <span className="route-diagnostics-muted">If builds differ, the current route stays active to avoid mixing versions.</span>
         </article>
         <article className="route-diagnostics-panel">
           <span className="route-diagnostics-label">Largest resource</span>
           <strong>{largestResource ? formatBytes(largestResource.transferSize ?? largestResource.encodedBodySize) : "-"}</strong>
-          <span className="route-diagnostics-muted">{largestResource?.label ?? "等待资源采样"}</span>
+          <span className="route-diagnostics-muted">{largestResource?.label ?? "Waiting for resource data"}</span>
         </article>
       </section>
 
@@ -581,13 +581,13 @@ export function RouteDiagnosticsPage() {
         <table className="route-diagnostics-table">
           <thead>
             <tr>
-              <th>入口</th>
+              <th>Route</th>
               <th>Host</th>
-              <th>状态</th>
-              <th>耗时</th>
+              <th>Status</th>
+              <th>Duration</th>
               <th>Commit</th>
               <th>Frontend build</th>
-              <th>测试时间</th>
+              <th>Tested at</th>
             </tr>
           </thead>
           <tbody>
@@ -613,21 +613,21 @@ export function RouteDiagnosticsPage() {
         <div className="route-diagnostics-subheader">
           <div>
             <span className="route-diagnostics-label">API path probes</span>
-            <p>当前入口的关键 API 链路耗时，用来区分路由慢、鉴权慢、还是大查询缓存未命中。</p>
+            <p>Check whether delays come from routing, authentication or a query cache miss.</p>
           </div>
-          <button className="btn btn-sm btn-secondary" type="button" onClick={runApiProbes}>刷新 API</button>
+          <button className="btn btn-sm btn-secondary" type="button" onClick={runApiProbes}>Refresh APIs</button>
         </div>
         <table className="route-diagnostics-table">
           <thead>
             <tr>
-              <th>接口</th>
-              <th>方法</th>
-              <th>状态</th>
+              <th>Endpoint</th>
+              <th>Method</th>
+              <th>Status</th>
               <th>HTTP</th>
-              <th>耗时</th>
+              <th>Duration</th>
               <th>Server cache</th>
               <th>Edge cache</th>
-              <th>测试时间</th>
+              <th>Tested at</th>
             </tr>
           </thead>
           <tbody>
@@ -655,30 +655,30 @@ export function RouteDiagnosticsPage() {
         <div className="route-diagnostics-subheader">
           <div>
             <span className="route-diagnostics-label">Current page resources</span>
-            <p>首屏窗口按 {INITIAL_RESOURCE_WINDOW_MS / 1000} 秒计算，用来确认是否提前加载 Plotly、Grid、Mermaid 等大资源。</p>
+            <p>Check which large libraries, such as Plotly, Grid or Mermaid, load during the first {INITIAL_RESOURCE_WINDOW_MS / 1000} seconds.</p>
           </div>
-          <button className="btn btn-sm btn-secondary" type="button" onClick={refreshResources}>刷新资源</button>
+          <button className="btn btn-sm btn-secondary" type="button" onClick={refreshResources}>Refresh resources</button>
         </div>
         <div className="route-diagnostics-grid route-diagnostics-grid--compact">
           <article className="route-diagnostics-panel">
             <span className="route-diagnostics-label">Initial transfer</span>
             <strong>{formatBytes(resourceSummary.initialTransferBytes)}</strong>
-            <span className="route-diagnostics-muted">前 {INITIAL_RESOURCE_WINDOW_MS / 1000} 秒资源传输</span>
+            <span className="route-diagnostics-muted">Transferred in the first {INITIAL_RESOURCE_WINDOW_MS / 1000} seconds</span>
           </article>
           <article className="route-diagnostics-panel">
             <span className="route-diagnostics-label">Initial JS</span>
             <strong>{formatBytes(resourceSummary.initialJsTransferBytes)}</strong>
-            <span className="route-diagnostics-muted">JS、页面 chunk 与 vendor</span>
+            <span className="route-diagnostics-muted">Scripts, page bundles and libraries</span>
           </article>
           <article className="route-diagnostics-panel">
             <span className="route-diagnostics-label">Initial CSS</span>
             <strong>{formatBytes(resourceSummary.initialCssTransferBytes)}</strong>
-            <span className="route-diagnostics-muted">首屏样式传输</span>
+            <span className="route-diagnostics-muted">Initial stylesheet transfer</span>
           </article>
           <article className="route-diagnostics-panel">
             <span className="route-diagnostics-label">Vendor chunks</span>
             <strong>{resourceSummary.initialVendorCount}</strong>
-            <span className="route-diagnostics-muted">首屏实际请求的 vendor 数</span>
+            <span className="route-diagnostics-muted">Libraries requested on first load</span>
           </article>
           <article className="route-diagnostics-panel">
             <span className="route-diagnostics-label">Total transfer</span>
@@ -689,13 +689,13 @@ export function RouteDiagnosticsPage() {
         <table className="route-diagnostics-table">
           <thead>
             <tr>
-              <th>资源</th>
-              <th>类型</th>
-              <th>传输</th>
-              <th>内容大小</th>
-              <th>耗时</th>
-              <th>开始</th>
-              <th>缓存</th>
+              <th>Resource</th>
+              <th>Type</th>
+              <th>Transferred</th>
+              <th>Content size</th>
+              <th>Duration</th>
+              <th>Start</th>
+              <th>Cache</th>
             </tr>
           </thead>
           <tbody>
@@ -711,7 +711,7 @@ export function RouteDiagnosticsPage() {
               </tr>
             )) : (
               <tr>
-                <td colSpan={7}>等待资源采样，或点击刷新资源。</td>
+                <td colSpan={7}>Waiting for data. Select Refresh resources to check again.</td>
               </tr>
             )}
           </tbody>

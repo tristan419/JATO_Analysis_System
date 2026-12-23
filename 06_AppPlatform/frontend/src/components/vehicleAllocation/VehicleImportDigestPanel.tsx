@@ -137,7 +137,7 @@ export function VehicleImportDigestPanel({
     }
     const byMaterial = new Map<string, VehicleImportPreviewRow[]>();
     for (const row of preview.previewRows) {
-      const key = row.materialCode || "Missing BOM / 缺物料";
+      const key = row.materialCode || "Missing BOM";
       const rows = byMaterial.get(key);
       if (rows) rows.push(row);
       else byMaterial.set(key, [row]);
@@ -149,11 +149,11 @@ export function VehicleImportDigestPanel({
     }
     for (const [key, rows] of byMaterial) {
       groups.push({ key, title: key, rows, metrics: [
-        { label: removing ? "Clear / 清除" : "Fill / 新增", value: rows.filter((row) => row.action === (removing ? "remove" : "fill")).length },
-        ...(!removing ? [{ label: "Replace / 替换", value: rows.filter((row) => row.action === "replace").length }] : []),
-        { label: removing ? "Skip / 已清跳过" : "Skip / 已录跳过", value: rows.filter((row) => row.action === "skip").length },
-        { label: "Conflict / 冲突", value: rows.filter((row) => row.action === "conflict").length },
-        { label: "Remaining / 应用后待录", value: (vacancies.get(key) ?? 0) - rows.filter((row) => row.action === "fill").length + rows.filter((row) => row.action === "remove").length },
+        { label: removing ? "Clear" : "Fill", value: rows.filter((row) => row.action === (removing ? "remove" : "fill")).length },
+        ...(!removing ? [{ label: "Replace", value: rows.filter((row) => row.action === "replace").length }] : []),
+        { label: "Skip", value: rows.filter((row) => row.action === "skip").length },
+        { label: "Conflict", value: rows.filter((row) => row.action === "conflict").length },
+        { label: "Remaining", value: (vacancies.get(key) ?? 0) - rows.filter((row) => row.action === "fill").length + rows.filter((row) => row.action === "remove").length },
       ] });
     }
   }
@@ -163,31 +163,31 @@ export function VehicleImportDigestPanel({
   return (
     <section className={`vehicle-import-digest-panel${compact ? " is-compact" : ""}`}>
       <UploadDigestPanel
-        title={removing ? "Clear VIN preview / 清 VIN 预览" : scoped ? "BOM + VIN preview / 匹配预览" : "Vehicle import preview"}
-        subtitle={logistics ? "Fill VIN and missing logistics details. Dates must agree with Overview. Country comes from the PI. / 船期冲突不写日期，不改国家、价格或到港状态。"
-          : removing ? "Only the previewed VINs will be cleared. / 只清除预览中的 VIN，不修改物流信息。"
-          : scoped ? `${preview.piCodes?.length ?? 1} PIs · VIN / Engine ID / Logistics No; no new vehicles / 物流号只补空值，不改国家/FOB，不新增车辆。${preview.fileRows !== undefined ? ` 全表 ${preview.fileRows} · 可见 ${preview.visibleRows} · 本次 ${preview.totalRows}${preview.includeHidden ? '（含隐藏行）' : '（仅可见行）'}` : ''}` : "Excel workbooks and parsed image rows use the same digest and apply workflow. Preview first, then apply valid rows."}
+        title={removing ? "Clear VIN preview" : scoped ? "BOM + VIN preview" : "Vehicle import preview"}
+        subtitle={logistics ? "Fill VIN and missing logistics details. Dates must agree with Overview. Country comes from the PI."
+          : removing ? "Only the previewed VINs will be cleared."
+          : scoped ? `${preview.piCodes?.length ?? 1} PIs · VIN / Engine ID / Logistics No; no new vehicles; only missing logistics numbers are filled. Market and FOB stay unchanged.${preview.fileRows !== undefined ? ` Workbook rows: ${preview.fileRows} · Visible: ${preview.visibleRows} · Selected: ${preview.totalRows}${preview.includeHidden ? ' (including hidden rows)' : ' (visible rows only)'}` : ''}` : "Excel workbooks and parsed image rows use the same digest and apply workflow. Preview first, then apply valid rows."}
         metrics={scoped ? [
-          { label: "Rows / 文件行", value: preview.totalRows },
-          ...(numbers ? [{ label: "Logistics No / 补物流号", value: preview.previewRows.filter(row => row.logisticsNo).length }] : []),
+          { label: "Rows", value: preview.totalRows },
+          ...(numbers ? [{ label: "Logistics No", value: preview.previewRows.filter(row => row.logisticsNo).length }] : []),
           ...(logistics ? [
-            { label: "Ship / 补船名", value: preview.previewRows.filter(row => row.shipName).length },
-            { label: "Dates / 补船期", value: preview.previewRows.filter(row => row.etd || row.eta).length },
-            { label: "Check / 待核", value: warningRows },
+            { label: "Ship", value: preview.previewRows.filter(row => row.shipName).length },
+            { label: "Dates", value: preview.previewRows.filter(row => row.etd || row.eta).length },
+            { label: "Check", value: warningRows },
           ] : []),
-          { label: removing ? "Clear / 清除" : "Fill / 新增", value: (removing ? preview.removedUnits : preview.filledUnits) ?? 0 },
-          ...(!removing ? [{ label: "Replace / 替换", value: preview.replacedUnits ?? 0 }] : []),
-          ...(!removing ? [{ label: "Engine ID / 发动机序号", value: preview.engineUpdatedUnits ?? 0 }] : []),
-          { label: removing ? "Skip / 已清跳过" : "Skip / 已录跳过", value: preview.skippedUnits ?? 0 },
-          { label: "Conflicts / 冲突", value: preview.conflictUnits ?? 0, tone: preview.status === "error" ? "danger" : "neutral" },
-          { label: "Remaining / 应用后待录", value: preview.remainingUnits ?? 0 },
+          { label: removing ? "Clear" : "Fill", value: (removing ? preview.removedUnits : preview.filledUnits) ?? 0 },
+          ...(!removing ? [{ label: "Replace", value: preview.replacedUnits ?? 0 }] : []),
+          ...(!removing ? [{ label: "Engine ID", value: preview.engineUpdatedUnits ?? 0 }] : []),
+          { label: "Skip", value: preview.skippedUnits ?? 0 },
+          { label: "Conflicts", value: preview.conflictUnits ?? 0, tone: preview.status === "error" ? "danger" : "neutral" },
+          { label: "Remaining", value: preview.remainingUnits ?? 0 },
         ] : buildMetrics(summary)}
         errors={preview?.errors ?? []}
         warnings={warningRows && preview ? [
-          `${warningRows} rows need review. Skipped fields will remain unchanged. / 待核字段不写入，详见明细。`,
+          `${warningRows} rows need review. Skipped fields will remain unchanged.`,
           ...preview.warnings,
           ...Array.from(voyageWarnings).slice(0, 3).map(([issue, count]) => `${count} × ${issue}`),
-          ...(voyageWarnings.size > 3 ? [`+${voyageWarnings.size - 3} more date issues · See rows / 其余船期问题见明细`] : []),
+          ...(voyageWarnings.size > 3 ? [`+${voyageWarnings.size - 3} more date issues · See rows`] : []),
         ] : preview?.warnings ?? []}
         footer={
           <div className="vehicle-import-actions">
@@ -218,7 +218,7 @@ export function VehicleImportDigestPanel({
             ) : null}
             {scoped && !removing && onSelectImported ? (
               <button type="button" className="btn btn-secondary" disabled={busy || importedMatchCount === 0} onClick={onSelectImported}>
-                Select imported {importedMatchCount} / 勾选已录车辆
+                Select imported {importedMatchCount}
               </button>
             ) : null}
             <LoadingActionButton
@@ -235,14 +235,14 @@ export function VehicleImportDigestPanel({
       >
         {scoped ? (
           <SheetGroupedPreview<VehicleImportPreviewRow>
-            title="By material / 按物料分组"
+            title="By material"
             groups={groups}
-            columns={[{ key: "row", label: "Row / 行" }, { key: "vin", label: "Old → new VIN / 旧→新 VIN" },
-              ...(!removing ? [{ key: "engine", label: "Old → new Engine ID / 发动机序号" }] : []),
-              ...(numbers ? [{ key: "number", label: "Logistics No / 补物流号" }] : []),
-              ...(logistics ? [{ key: "voyage", label: "PI market · Ship · ETD → ETA / 补录船期" }] : []),
-              { key: "target", label: "Target CarCode / 目标车辆" }, { key: "status", label: "Status / 状态" }]}
-            expandedGroupKeys={expandedGroups} previewTouched={previewTouched} emptyText="No file rows / 文件无数据"
+            columns={[{ key: "row", label: "Row" }, { key: "vin", label: "Old → new VIN" },
+              ...(!removing ? [{ key: "engine", label: "Old → new Engine ID" }] : []),
+              ...(numbers ? [{ key: "number", label: "Logistics No" }] : []),
+              ...(logistics ? [{ key: "voyage", label: "PI market · Ship · ETD → ETA" }] : []),
+              { key: "target", label: "Target CarCode" }, { key: "status", label: "Status" }]}
+            expandedGroupKeys={expandedGroups} previewTouched={previewTouched} emptyText="No file rows"
             onToggleGroup={(group, expanded) => {
               setPreviewTouched(true);
               setExpandedGroups((current) => {
@@ -253,24 +253,24 @@ export function VehicleImportDigestPanel({
               <tr key={row.sourceRow}>
                 <td>{row.sourceSheet ? `${row.sourceSheet} · ${row.sheetRow}` : row.sourceRow}</td>
                 <td>{removing ? `${row.vin} → —` : `${row.oldVin ?? "—"} → ${row.vin}`}</td>
-                {!removing && <td>{row.engineId ? `${row.oldEngineId ?? "—"} → ${row.engineId}` : "Keep / 保留"}</td>}
-                {numbers && <td>{row.logisticsNo || "Keep / 保留"}</td>}
+                {!removing && <td>{row.engineId ? `${row.oldEngineId ?? "—"} → ${row.engineId}` : "Keep"}</td>}
+                {numbers && <td>{row.logisticsNo || "Keep"}</td>}
                 {logistics && <td>
                   {row.countryCode ?? "—"} · {row.shipName ?? "—"} · {row.etd ?? "—"} → {row.eta ?? "—"}
                 </td>}
                 <td>
                   {editingRow === row.sourceRow ? <select aria-label={`Target CarCode row ${row.sourceRow}`} value={row.carCode ?? ""}
                     disabled={busy || row.action === "skip"} onChange={(event) => { setEditingRow(null); onTargetChange?.(row.sourceRow, event.target.value); }}>
-                    <option value="">Select target / 指定目标</option>
+                    <option value="">Select target</option>
                     {(preview.targetVehicles ?? []).filter((v) => v.materialCode === row.materialCode && (!v.vin || preview.allowReplacing || v.carCode === row.carCode)).map((v) => (
-                      <option key={v.carCode} value={v.carCode}>{v.carCode} · {v.countryCode} · {v.vin ?? "Empty / 空位"}</option>
+                      <option key={v.carCode} value={v.carCode}>{v.carCode} · {v.countryCode} · {v.vin ?? "Empty"}</option>
                     ))}
                   </select> : <button type="button" disabled={busy || row.action === "skip" || removing}
                     onClick={() => setEditingRow(row.sourceRow)} aria-label={`Choose target row ${row.sourceRow}`}>
-                    {row.carCode ?? "Select target / 指定目标"}
+                    {row.carCode ?? "Select target"}
                   </button>}
                 </td>
-                <td>{row.errors.length ? row.errors.join("; ") : ({ fill: "Ready to fill / 待补录", replace: "Replace / 替换", remove: "Clear VIN only / 仅清 VIN", skip: removing ? "Already empty / 已清跳过" : "Already imported / 已录跳过", conflict: "Conflict / 冲突", create: "", update: logistics || numbers ? "Update details / 补录信息" : "Engine ID update / 补发动机序号" })[row.action]}
+                <td>{row.errors.length ? row.errors.join("; ") : ({ fill: "Ready to fill", replace: "Replace", remove: "Clear VIN only", skip: removing ? "Already empty" : "Already imported", conflict: "Conflict", create: "", update: logistics || numbers ? "Update details" : "Engine ID update" })[row.action]}
                   {row.warnings.map(warning => <div key={warning} style={{ whiteSpace: "normal", color: "#92400e" }}>{warning}</div>)}
                 </td>
               </tr>

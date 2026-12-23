@@ -7,12 +7,12 @@ import type {
 
 function laneLabel(lane: string): string {
   const map: Record<string, string> = {
-    structured_bi: "BI 数据",
-    canonical_entity: "实体价格",
-    voc: "VOC 洞察",
-    policy_tax: "政策/税务",
-    news: "新闻",
-    live_web: "联网",
+    structured_bi: "BI data",
+    canonical_entity: "Vehicle prices",
+    voc: "Customer insights",
+    policy_tax: "Policy and tax",
+    news: "News",
+    live_web: "Web",
   };
   return map[lane] ?? lane;
 }
@@ -52,7 +52,7 @@ export function CopilotGovernancePanel({
   return (
     <details className="copilot-answer-section is-collapsible">
       <summary className="copilot-answer-section-head">
-        <strong>治理面板</strong>
+        <strong>Governance</strong>
         <span className="copilot-answer-section-kicker">
           {sourcePlan?.execution_mode ?? "unknown"}
           {evidencePack ? ` · ${evidenceSources.length} sources` : ""}
@@ -102,7 +102,7 @@ export function CopilotGovernancePanel({
                   </span>
                 </div>
                 <div className="copilot-plan-card-meta">
-                  {item.required ? "必需" : "补充"}
+                  {item.required ? "Required" : "Additional"}
                   {" · "}
                   {item.source_lane}
                 </div>

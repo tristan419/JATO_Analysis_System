@@ -55,7 +55,7 @@ export function countryCodeToDatasetCountry(countryCode: string | null | undefin
 }
 
 export function formatJatoCountryOption(country: JatoCountryOption): string {
-  return `${country.countryNameZh} / ${country.countryName} (${country.countryCode})`;
+  return `${country.countryName} (${country.countryCode})`;
 }
 
 export function formatCountryCodeTooltip(countryCode: string | null | undefined): string {
@@ -63,12 +63,12 @@ export function formatCountryCodeTooltip(countryCode: string | null | undefined)
   const jatoCountry = getJatoCountryByCode(normalized);
   const override = ORDERING_COUNTRY_NAME_OVERRIDES[normalized];
   if (jatoCountry) {
-    return `${normalized} · ${jatoCountry.countryName} · ${jatoCountry.countryNameZh}`;
+    return `${normalized} · ${jatoCountry.countryName}`;
   }
   if (override) {
-    return `${normalized} · ${override.countryName} · ${override.countryNameZh}`;
+    return `${normalized} · ${override.countryName}`;
   }
-  return `${normalized || "Unknown"} · Unknown country · 未知国家`;
+  return `${normalized || "Unknown"} · Unknown country`;
 }
 
 /** Fallback country for admin, anonymous, or unset profile. */

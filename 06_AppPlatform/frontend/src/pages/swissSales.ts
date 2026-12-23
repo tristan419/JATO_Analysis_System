@@ -13,7 +13,8 @@ function brandsFor(matchedOnly: boolean) {
     for (const site of addresses) {
       if (site.listings.some(row => row.make === brand.make && (!matchedOnly || isMatched(row)))) sites[site.canton] = (sites[site.canton] ?? 0) + 1;
     }
-    return { ...brand, sites, residents20km: matchedOnly ? brand.matchedResidents20km ?? brand.residents20km : brand.residents20km };
+    const softLaunches = addresses.filter(site => site.listings.some(row => row.make === brand.make && row.softLaunch)).length;
+    return { ...brand, sites, softLaunches, residents20km: matchedOnly ? brand.matchedResidents20km ?? brand.residents20km : brand.residents20km };
   });
 }
 

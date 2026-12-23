@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import {
   useEffect,
   useMemo,
@@ -195,13 +196,13 @@ function formatSignedPercent(value: number | null): string {
 function formatDateLabel(value: string | null | undefined): string {
   const text = toText(value);
   if (!text) {
-    return "最新同步";
+    return "Latest sync";
   }
   const parsed = new Date(text);
   if (Number.isNaN(parsed.getTime())) {
     return text;
   }
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat("en-GB", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -212,19 +213,19 @@ function formatDateLabel(value: string | null | undefined): string {
 function newsProviderLabel(provider: string | null | undefined): string {
   const normalized = toText(provider).toLowerCase();
   if (!normalized) {
-    return "新闻快照";
+    return "News snapshot";
   }
   if (normalized === "gemini") {
-    return "Gemini 摘要";
+    return "Gemini summary";
   }
   if (normalized === "rss-live") {
     return "Live RSS";
   }
   if (normalized === "rss-stored") {
-    return "RSS 快照";
+    return "RSS snapshot";
   }
   if (normalized === "rss-fallback") {
-    return "RSS 直出";
+    return "Direct RSS";
   }
   return titleCaseLabel(normalized);
 }
@@ -355,7 +356,7 @@ function matrixFromUnknown(source: unknown): MatrixDatum | null {
     return null;
   }
   return {
-    columns: columns.length > 0 ? columns : rows[0]?.values.map((_, index) => `列 ${index + 1}`) ?? [],
+    columns: columns.length > 0 ? columns : rows[0]?.values.map((_, index) => `Column ${index + 1}`) ?? [],
     rows,
   };
 }
@@ -535,13 +536,13 @@ function titleCaseLabel(value: string): string {
 function translatePeerPosition(value: string): string {
   switch (value) {
     case "below-peer-range":
-      return "低于 peer corridor";
+      return "Below peer range";
     case "above-peer-range":
-      return "高于 peer corridor";
+      return "Above peer range";
     case "within-peer-range":
-      return "位于 peer corridor 内";
+      return "Within peer range";
     default:
-      return "peer corridor 待定";
+      return "Peer range unavailable";
   }
 }
 
@@ -677,16 +678,16 @@ function RankBarCard({
     text: rows.map((item) => item.value.toLocaleString()),
     textposition: "outside",
     cliponaxis: false,
-    hovertemplate: "%{y}<br>销量 %{x:,}<extra></extra>",
+    hovertemplate: "%{y}<br>Sales %{x:,}<extra></extra>",
   };
   return (
-    <SectionCard title={title} subtitle={`${top.length} 条排序视图`}>
+    <SectionCard title={title} subtitle={`${top.length} ranked entries`}>
       <PlotlyChart
         data={[trace]}
         layout={buildDeckLayout({
           margin: { l: 108, r: 28, t: 18, b: 24 },
           showlegend: false,
-          xaxis: { title: { text: "销量" }, zeroline: false },
+          xaxis: { title: { text: "Sales" }, zeroline: false },
           yaxis: { automargin: true, type: "category" },
         })}
         height={Math.max(220, top.length * 32)}
@@ -714,15 +715,15 @@ function TrendCard({
     y: data.map((item) => item.value),
     line: { color: "#2563eb", width: 2.5 },
     marker: { color: "#2563eb", size: 6 },
-    hovertemplate: "%{x}<br>销量 %{y:,}<extra></extra>",
+    hovertemplate: "%{x}<br>Sales %{y:,}<extra></extra>",
   };
   return (
-    <SectionCard title={title} subtitle={`${data.length} 个时间点`}>
+    <SectionCard title={title} subtitle={`${data.length} periods`}>
       <PlotlyChart
         data={[trace]}
         layout={buildDeckLayout({
           xaxis: buildCategoryAxis(data.map((item) => item.time)),
-          yaxis: { title: { text: "销量" } },
+          yaxis: { title: { text: "Sales" } },
           showlegend: false,
         })}
         height={compact ? 220 : 260}
@@ -760,7 +761,7 @@ function ShareTrendCard({ data, compact }: { data: ShareTrendDatum[]; compact: b
     },
   ];
   return (
-    <SectionCard title="SUV / Sedan 结构趋势" subtitle="市场结构份额对比">
+    <SectionCard title="SUV and sedan sales mix" subtitle="Market share by category">
       <PlotlyChart
         data={traces}
         layout={buildDeckLayout({
@@ -817,7 +818,7 @@ function ScatterCard({
         "%{text}<br>"
         + xLabel + ": %{x:,}<br>"
         + yLabel + ": %{y:,}<br>"
-        + "销量 %{customdata:,}<extra></extra>",
+        + "Sales %{customdata:,}<extra></extra>",
     };
   });
   if (target) {
@@ -841,7 +842,7 @@ function ScatterCard({
     });
   }
   return (
-    <SectionCard title={title} subtitle={`${points.length} 个点位`} fullWidth>
+    <SectionCard title={title} subtitle={`${points.length} data points`} fullWidth>
       <PlotlyChart
         data={traces}
         layout={buildDeckLayout({
@@ -874,7 +875,7 @@ function StackedBarCard({
     hovertemplate: "%{x}<br>" + series + " %{y:,}<extra></extra>",
   }));
   return (
-    <SectionCard title={title} subtitle={`${dataset.series.length} 个堆叠序列`} fullWidth>
+    <SectionCard title={title} subtitle={`${dataset.series.length} stacked series`} fullWidth>
       <PlotlyChart
         data={traces}
         layout={buildDeckLayout({
@@ -883,7 +884,7 @@ function StackedBarCard({
             dataset.rows.map((row) => String(row[dataset.xKey] ?? "")),
             { tickangle: -30 },
           ),
-          yaxis: { title: { text: "销量" } },
+          yaxis: { title: { text: "Sales" } },
         })}
         height={compact ? 260 : 320}
       />
@@ -903,7 +904,7 @@ function MigrationCard({ dataset, compact }: { dataset: MigrationDataset; compac
     hovertemplate: "%{x}<br>" + year + " %{y:,}<extra></extra>",
   }));
   return (
-    <SectionCard title="价格带迁移" subtitle={`${dataset.years.length} 个年度序列`} fullWidth>
+    <SectionCard title="Price band shifts" subtitle={`${dataset.years.length} annual series`} fullWidth>
       <PlotlyChart
         data={traces}
         layout={buildDeckLayout({
@@ -911,7 +912,7 @@ function MigrationCard({ dataset, compact }: { dataset: MigrationDataset; compac
             dataset.rows.map((row) => String(row.priceBand ?? "")),
             { tickangle: -30 },
           ),
-          yaxis: { title: { text: "销量" } },
+          yaxis: { title: { text: "Sales" } },
         })}
         height={compact ? 250 : 310}
       />
@@ -921,12 +922,12 @@ function MigrationCard({ dataset, compact }: { dataset: MigrationDataset; compac
 
 function MatrixCard({ title, matrix }: { title: string; matrix: MatrixDatum }) {
   return (
-    <SectionCard title={title} subtitle={`${matrix.rows.length} 行`} fullWidth>
+    <SectionCard title={title} subtitle={`${matrix.rows.length} rows`} fullWidth>
       <div className="copilot-analysis-table-wrap">
         <table className="copilot-analysis-table">
           <thead>
             <tr>
-              <th>维度</th>
+              <th>Dimension</th>
               {matrix.columns.map((column) => (
                 <th key={column}>{column}</th>
               ))}
@@ -961,11 +962,11 @@ function HeatmapCard({ dataset }: { dataset: HeatmapDataset }) {
       [0, "rgba(226, 232, 240, 0.16)"],
       [1, "rgba(37, 99, 235, 0.92)"],
     ],
-    hovertemplate: "%{y} / %{x}<br>销量 %{z:,}<extra></extra>",
-    colorbar: { title: { text: "销量" } },
+    hovertemplate: "%{y} / %{x}<br>Sales %{z:,}<extra></extra>",
+    colorbar: { title: { text: "Sales" } },
   };
   return (
-    <SectionCard title="季节性热力图" subtitle={`${dataset.rows.length} × ${dataset.columns.length} 网格`} fullWidth>
+    <SectionCard title="Seasonal heatmap" subtitle={`${dataset.rows.length} × ${dataset.columns.length} grid`} fullWidth>
       <PlotlyChart
         data={[trace]}
         layout={buildDeckLayout({
@@ -981,8 +982,8 @@ function HeatmapCard({ dataset }: { dataset: HeatmapDataset }) {
 function NewsDigestCard({ digest }: { digest: CountryChatNewsDigest }) {
   return (
     <SectionCard
-      title="新闻摘要层"
-      subtitle={`最近 ${digest.articleCount} 条预抓取资讯`}
+      title="News digest"
+      subtitle={`Latest ${digest.articleCount} articles`}
       fullWidth
     >
       <div className="copilot-analysis-news-digest">
@@ -997,17 +998,17 @@ function NewsDigestCard({ digest }: { digest: CountryChatNewsDigest }) {
           ) : null}
           {digest.updatedAt ? (
             <span className="copilot-analysis-news-badge is-muted">
-              更新时间 {formatDateLabel(digest.updatedAt)}
+              Updated {formatDateLabel(digest.updatedAt)}
             </span>
           ) : null}
           {digest.syncTimestamp ? (
             <span className="copilot-analysis-news-badge is-muted">
-              同步于 {formatDateLabel(digest.syncTimestamp)}
+              Synced {formatDateLabel(digest.syncTimestamp)}
             </span>
           ) : null}
           {digest.stale ? (
             <span className="copilot-analysis-news-badge is-stale">
-              快照偏旧
+              Outdated snapshot
             </span>
           ) : null}
         </div>
@@ -1044,8 +1045,8 @@ function NewsTimelineCard({
   }
   return (
     <SectionCard
-      title="市场事件流"
-      subtitle={`${visibleEvents.length} 条新闻 / 政策 / 竞争事件`}
+      title="Market events"
+      subtitle={`${visibleEvents.length} news, policy and competitor updates`}
       fullWidth
     >
       <div className="copilot-analysis-news-list">
@@ -1062,7 +1063,7 @@ function NewsTimelineCard({
                 target="_blank"
                 rel="noreferrer"
               >
-                原文
+                Original article
               </a>
             </div>
             <h4 className="copilot-analysis-news-title">{event.title}</h4>
@@ -1073,7 +1074,7 @@ function NewsTimelineCard({
               <div className="copilot-analysis-news-tags">
                 {event.tags.map((tag) => (
                   <span key={`${event.url}-${tag}`} className="copilot-analysis-news-tag">
-                    {tag}
+                    {englishLabel(tag)}
                   </span>
                 ))}
               </div>
@@ -1112,7 +1113,7 @@ interface DeckSectionDefinition {
 }
 
 function joinLabels(labels: string[]): string {
-  return labels.length > 0 ? labels.join("、") : "图表数据";
+  return labels.length > 0 ? labels.join(", ") : "Chart data";
 }
 
 function countAvailableViews(snapshot: CountryChatSnapshot | null): number {
@@ -1432,88 +1433,88 @@ export function CountryChatAnalysisDeck({
     const trendMissing: string[] = [];
 
     if (positioningPoints.length === 0) {
-      workbenchMissing.push("竞品定位图");
+      workbenchMissing.push("Competitor positioning");
     }
     if (!positioningPeerCorridor) {
-      workbenchMissing.push("Peer 价格走廊");
+      workbenchMissing.push("Peer price range");
     }
     if (modelVersionBubble.length === 0) {
-      workbenchMissing.push("版本气泡");
+      workbenchMissing.push("Version bubbles");
     }
     if (snapshot.marketScanScope?.focusModel && scopedVersionMix.length === 0) {
-      workbenchMissing.push("Scoped 版本 / trim 分布");
+      workbenchMissing.push("Version and trim breakdown");
     }
     if (priceScatter.length === 0) {
-      workbenchMissing.push("价格 / 尺寸分布");
+      workbenchMissing.push("Price versus size");
     }
     if (bubbleScatter.length === 0) {
-      workbenchMissing.push("动力总成气泡图");
+      workbenchMissing.push("Powertrain bubbles");
     }
     if (!powertrainVsPrice) {
-      workbenchMissing.push("动力 × 价格带");
+      workbenchMissing.push("Powertrain by price band");
     }
     if (tcoScatter.length === 0) {
-      workbenchMissing.push("估算 TCO");
+      workbenchMissing.push("Estimated TCO");
     }
 
     if (topBrands.length === 0) {
-      marketMissing.push("品牌销量排名");
+      marketMissing.push("Brands by sales");
     }
     if (topModels.length === 0) {
-      marketMissing.push("车型销量排名");
+      marketMissing.push("Models by sales");
     }
     if (powertrainMix.length === 0) {
-      marketMissing.push("动力总成结构");
+      marketMissing.push("Powertrain mix");
     }
     if (ytdRank.length === 0) {
-      marketMissing.push("YTD 品牌排名");
+      marketMissing.push("YTD brand ranking");
     }
     if (monthlyRank.length === 0) {
-      marketMissing.push("月度品牌排名");
+      marketMissing.push("Monthly brand ranking");
     }
     if (bevShare.length === 0) {
-      marketMissing.push("BEV 渗透细分");
+      marketMissing.push("BEV penetration by segment");
     }
     if (nevRange.length === 0) {
-      marketMissing.push("NEV 续航分布");
+      marketMissing.push("NEV range distribution");
     }
     if (!segmentByLength) {
-      marketMissing.push("细分 × 车长带");
+      marketMissing.push("Segment by length band");
     }
     if (!segmentMatrix) {
-      marketMissing.push("细分市场矩阵");
+      marketMissing.push("Market segment matrix");
     }
     if (!originMatrix) {
-      marketMissing.push("车系阵营矩阵");
+      marketMissing.push("Brand origin matrix");
     }
     if (!newsDigest) {
-      intelligenceMissing.push("新闻摘要层");
+      intelligenceMissing.push("News digest");
     }
     if (marketEvents.length === 0) {
-      intelligenceMissing.push("市场事件流");
+      intelligenceMissing.push("Market events");
     }
 
     if (monthSeries.length <= 1) {
-      trendMissing.push("月度销量趋势");
+      trendMissing.push("Monthly sales trend");
     }
     if (yearSeries.length <= 1) {
-      trendMissing.push("年度销量趋势");
+      trendMissing.push("Annual sales trend");
     }
     if (shareTrend.length <= 1) {
-      trendMissing.push("SUV / Sedan 结构趋势");
+      trendMissing.push("SUV and sedan sales mix");
     }
     if (!migration) {
-      trendMissing.push("价格带迁移");
+      trendMissing.push("Price band shifts");
     }
     if (!heatmap) {
-      trendMissing.push("季节性热力图");
+      trendMissing.push("Seasonal heatmap");
     }
 
     if (positioningPoints.length > 0) {
       workbenchCards.push(
         <ScatterCard
           key="positioning"
-          title="竞品定位图"
+          title="Competitor positioning"
           points={positioningPoints}
           compact={compact}
           xLabel="Length"
@@ -1525,7 +1526,7 @@ export function CountryChatAnalysisDeck({
     if (positioningPeerCorridor) {
       const corridorItems = [
         {
-          label: "价格姿态",
+          label: "Price position",
           value: positioningPeerCorridor.stanceLabel || translatePeerPosition(positioningPeerCorridor.positionLabel),
         },
         {
@@ -1533,18 +1534,18 @@ export function CountryChatAnalysisDeck({
           value: `${formatMetric(positioningPeerCorridor.msrpP25)} - ${formatMetric(positioningPeerCorridor.msrpP75)}`,
         },
         {
-          label: "Peer 中位数",
+          label: "Peer median",
           value: formatMetric(positioningPeerCorridor.msrpMedian),
         },
         {
-          label: "长度窗口",
+          label: "Length range",
           value: `${formatMetric(positioningPeerCorridor.lengthMin)} - ${formatMetric(positioningPeerCorridor.lengthMax)} mm`,
         },
       ];
       if (positioningPeerCorridor.targetMsrp !== null) {
         corridorItems.push(
           {
-            label: "目标 MSRP",
+            label: "Target MSRP",
             value: formatMetric(positioningPeerCorridor.targetMsrp),
           },
           {
@@ -1552,25 +1553,25 @@ export function CountryChatAnalysisDeck({
             value: `${formatSignedMetric(positioningPeerCorridor.targetResidual)} / ${formatSignedPercent(positioningPeerCorridor.targetResidualPct)}`,
           },
           {
-            label: "位置判断",
+            label: "Position",
             value: translatePeerPosition(positioningPeerCorridor.positionLabel),
           },
         );
       }
       if (positioningPeerCorridor.targetPricePerMeterResidualPct !== null) {
         corridorItems.push({
-          label: "每米价格 residual",
+          label: "Price per metre residual",
           value: formatSignedPercent(positioningPeerCorridor.targetPricePerMeterResidualPct),
         });
       }
       workbenchCards.push(
         <InsightListCard
           key="positioning-peer-corridor"
-          title="Peer 价格走廊 / residual"
+          title="Peer price range and residual"
           subtitle={
             positioningPeerCorridor.stanceDetail
-              ? `${formatMetric(positioningPeerCorridor.peerCount)} 个 peer · ${positioningPeerCorridor.stanceDetail}`
-              : `${formatMetric(positioningPeerCorridor.peerCount)} 个 peer`
+              ? `${formatMetric(positioningPeerCorridor.peerCount)} peers · ${positioningPeerCorridor.stanceDetail}`
+              : `${formatMetric(positioningPeerCorridor.peerCount)} peers`
           }
           items={corridorItems}
         />,
@@ -1592,7 +1593,7 @@ export function CountryChatAnalysisDeck({
       workbenchCards.push(
         <RankBarCard
           key="scoped-version-mix"
-          title={scopeModel ? `${scopeModel} ${scopedVersionAxis === "trim" ? "Trim" : "Version"} 分布` : "Scoped Version / Trim 分布"}
+          title={scopeModel ? `${scopeModel} ${scopedVersionAxis === "trim" ? "Trim" : "Version"} distribution` : "Version and trim distribution"}
           data={scopedVersionMix}
           compact={compact}
         />,
@@ -1602,7 +1603,7 @@ export function CountryChatAnalysisDeck({
       workbenchCards.push(
         <ScatterCard
           key="price-scatter"
-          title="价格 / 尺寸分布"
+          title="Price versus size"
           points={priceScatter}
           compact={compact}
           xLabel="Length (mm)"
@@ -1614,7 +1615,7 @@ export function CountryChatAnalysisDeck({
       workbenchCards.push(
         <ScatterCard
           key="powertrain-bubble"
-          title="动力总成气泡图"
+          title="Powertrain bubbles"
           points={bubbleScatter}
           compact={compact}
           xLabel="Length"
@@ -1626,7 +1627,7 @@ export function CountryChatAnalysisDeck({
       workbenchCards.push(
         <StackedBarCard
           key="pt-price"
-          title="动力 × 价格带"
+          title="Powertrain by price band"
           dataset={powertrainVsPrice}
           compact={compact}
         />,
@@ -1636,7 +1637,7 @@ export function CountryChatAnalysisDeck({
       workbenchCards.push(
         <ScatterCard
           key="tco"
-          title="估算 TCO 散点图"
+          title="Estimated TCO scatter plot"
           points={tcoScatter}
           compact={compact}
           xLabel="MSRP"
@@ -1646,16 +1647,16 @@ export function CountryChatAnalysisDeck({
     }
 
     if (topBrands.length > 0) {
-      marketCards.push(<RankBarCard key="brands" title="品牌销量排名" data={topBrands} compact={compact} />);
+      marketCards.push(<RankBarCard key="brands" title="Brands by sales" data={topBrands} compact={compact} />);
     }
     if (topModels.length > 0) {
-      marketCards.push(<RankBarCard key="models" title="车型销量排名" data={topModels} compact={compact} />);
+      marketCards.push(<RankBarCard key="models" title="Models by sales" data={topModels} compact={compact} />);
     }
     if (powertrainMix.length > 0) {
       marketCards.push(
         <RankBarCard
           key="powertrain"
-          title="动力总成结构"
+          title="Powertrain mix"
           data={powertrainMix}
           compact={compact}
           usePowertrainColors
@@ -1663,32 +1664,32 @@ export function CountryChatAnalysisDeck({
       );
     }
     if (ytdRank.length > 0) {
-      marketCards.push(<RankBarCard key="ytd" title="YTD 品牌排名" data={ytdRank} compact={compact} />);
+      marketCards.push(<RankBarCard key="ytd" title="YTD brand ranking" data={ytdRank} compact={compact} />);
     }
     if (monthlyRank.length > 0) {
-      marketCards.push(<RankBarCard key="monthly" title="月度品牌排名" data={monthlyRank} compact={compact} />);
+      marketCards.push(<RankBarCard key="monthly" title="Monthly brand ranking" data={monthlyRank} compact={compact} />);
     }
     if (bevShare.length > 0) {
-      marketCards.push(<RankBarCard key="bev-share" title="BEV 渗透细分" data={bevShare} compact={compact} />);
+      marketCards.push(<RankBarCard key="bev-share" title="BEV penetration by segment" data={bevShare} compact={compact} />);
     }
     if (nevRange.length > 0) {
-      marketCards.push(<RankBarCard key="nev-range" title="NEV 续航分布" data={nevRange} compact={compact} />);
+      marketCards.push(<RankBarCard key="nev-range" title="NEV range distribution" data={nevRange} compact={compact} />);
     }
     if (segmentByLength) {
       marketCards.push(
         <StackedBarCard
           key="segment-length"
-          title="细分 × 车长带"
+          title="Segment by length band"
           dataset={segmentByLength}
           compact={compact}
         />,
       );
     }
     if (segmentMatrix) {
-      marketCards.push(<MatrixCard key="segment-matrix" title="细分市场矩阵" matrix={segmentMatrix} />);
+      marketCards.push(<MatrixCard key="segment-matrix" title="Market segment matrix" matrix={segmentMatrix} />);
     }
     if (originMatrix) {
-      marketCards.push(<MatrixCard key="origin-matrix" title="车系阵营矩阵" matrix={originMatrix} />);
+      marketCards.push(<MatrixCard key="origin-matrix" title="Brand origin matrix" matrix={originMatrix} />);
     }
 
     if (newsDigest) {
@@ -1707,10 +1708,10 @@ export function CountryChatAnalysisDeck({
     }
 
     if (monthSeries.length > 1) {
-      trendCards.push(<TrendCard key="month" title="月度销量趋势" data={monthSeries} compact={compact} />);
+      trendCards.push(<TrendCard key="month" title="Monthly sales trend" data={monthSeries} compact={compact} />);
     }
     if (yearSeries.length > 1) {
-      trendCards.push(<TrendCard key="year" title="年度销量趋势" data={yearSeries} compact={compact} />);
+      trendCards.push(<TrendCard key="year" title="Annual sales trend" data={yearSeries} compact={compact} />);
     }
     if (shareTrend.length > 1) {
       trendCards.push(<ShareTrendCard key="share-trend" data={shareTrend} compact={compact} />);
@@ -1725,42 +1726,42 @@ export function CountryChatAnalysisDeck({
     return [
       {
         id: "workbench",
-        title: "PM 工作台",
-        subtitle: "先看当前年份的定位、价格带、版本气泡与经营成本。",
+        title: "Product workspace",
+        subtitle: "Review current-year positioning, pricing, versions and ownership costs.",
         cards: workbenchCards,
         emptyReason: {
-          title: "当前工作台还没有可画图的数据",
-          detail: `缺失项：${joinLabels(workbenchMissing)}。这里不一定和 Dashboard 100% 同步，因为助手拿的是问题驱动的 snapshot；像 MSRP、版本、TCO 这些图还依赖额外 enrich 和价格补全数据。`,
+          title: "No chart data available for this workspace yet",
+          detail: `Missing: ${joinLabels(workbenchMissing)}. The assistant uses a question-specific snapshot, which may differ from the dashboard. MSRP, versions and TCO need additional pricing and specification data.`,
         },
       },
       {
         id: "market",
-        title: "市场结构",
-        subtitle: "品牌、车型、动力与细分结构放在同一视角里比较。",
+        title: "Market mix",
+        subtitle: "Compare brands, models, powertrains and segments.",
         cards: marketCards,
         emptyReason: {
-          title: "当前市场结构区没有可展示结果",
-          detail: `缺失项：${joinLabels(marketMissing)}。通常是当前国家快照没有返回对应聚合，或者筛选条件把结果压空了。`,
+          title: "No market mix data available",
+          detail: `Missing: ${joinLabels(marketMissing)}. The country snapshot may lack these totals, or filters may exclude all results.`,
         },
       },
       {
         id: "intelligence",
-        title: "市场情报",
-        subtitle: "把预抓取新闻、政策事件和 Gemini 摘要直接并入助手视图。",
+        title: "Market intelligence",
+        subtitle: "Browse news, policy changes and Gemini summaries together.",
         cards: intelligenceCards,
         emptyReason: {
-          title: "当前没有可展示的新闻快照",
-          detail: `缺失项：${joinLabels(intelligenceMissing)}。需要先运行 sync_country_news_digest.py 预抓取任务；问答链路默认不会实时抓外网。`,
+          title: "No news snapshot available",
+          detail: `Missing: ${joinLabels(intelligenceMissing)}. Sync the news digest first. Answers use saved news by default.`,
         },
       },
       {
         id: "trend",
-        title: "趋势与温度",
-        subtitle: "保留时间维度，用来判断趋势延续性与季节性波动。",
+        title: "Trends and seasonality",
+        subtitle: "Compare patterns over time and seasonal changes.",
         cards: trendCards,
         emptyReason: {
-          title: "当前趋势区缺少足够时间序列",
-          detail: `缺失项：${joinLabels(trendMissing)}。趋势图至少需要 2 个时间点；热力图和迁移图也要求对应数据集已返回。`,
+          title: "Not enough periods to show a trend",
+          detail: `Missing: ${joinLabels(trendMissing)}. Trends need at least two periods. Heatmaps and price shifts require their respective datasets.`,
         },
       },
     ];
@@ -1795,7 +1796,7 @@ export function CountryChatAnalysisDeck({
         className={`copilot-analysis-toggle${expanded ? " is-open" : ""}`}
         onClick={() => setExpanded((current) => !current)}
       >
-        <span>{expanded ? "收起完整分析" : `展开完整分析 · ${Math.max(scopedViewCount || availableViews, 1)} 图`}</span>
+        <span>{expanded ? "Hide full analysis" : `Show full analysis · ${Math.max(scopedViewCount || availableViews, 1)} charts`}</span>
         <strong>{expanded ? "−" : "+"}</strong>
       </button>
       {expanded ? (
@@ -1803,7 +1804,7 @@ export function CountryChatAnalysisDeck({
           <div className="copilot-analysis-kpis">
             <div className="copilot-analysis-kpi">
               <span>Country</span>
-              <strong>{snapshot.country}</strong>
+              <strong>{englishLabel(snapshot.country)}</strong>
             </div>
             <div className="copilot-analysis-kpi">
               <span>Period</span>
@@ -1828,7 +1829,7 @@ export function CountryChatAnalysisDeck({
                 <span>Market Pulse</span>
                 <strong>
                   {[
-                    `当月 ${formatMetric(toNumber(snapshot.overviewSummary.currentMonthVolume) ?? undefined)}`,
+                    `This month: ${formatMetric(toNumber(snapshot.overviewSummary.currentMonthVolume) ?? undefined)}`,
                     `YoY ${formatPercent(toNumber(snapshot.overviewSummary.currentMonthYoY))}`,
                     `YTD ${formatMetric(toNumber(snapshot.overviewSummary.ytdVolume) ?? undefined)}`,
                   ].join(" · ")}
@@ -1840,9 +1841,9 @@ export function CountryChatAnalysisDeck({
                 <span>News Pulse</span>
                 <strong>
                   {[
-                    deckNewsDigest.headline || deckNewsDigest.summary || `${deckMarketEvents.length} 条新闻快照`,
+                    deckNewsDigest.headline || deckNewsDigest.summary || `${deckMarketEvents.length} news items`,
                     newsProviderLabel(deckNewsDigest.summaryProvider),
-                    deckNewsDigest.stale ? "缓存偏旧" : null,
+                    deckNewsDigest.stale ? "Outdated cache" : null,
                   ].filter(Boolean).join(" · ")}
                 </strong>
               </div>
@@ -1851,7 +1852,7 @@ export function CountryChatAnalysisDeck({
 
           <div className="copilot-analysis-controls">
             <label className="copilot-analysis-control">
-              <span>年份</span>
+              <span>Year</span>
               <select
                 value={scopeYear ? String(scopeYear) : ""}
                 onChange={(event) => {
@@ -1870,7 +1871,7 @@ export function CountryChatAnalysisDeck({
                 value={scopeModel}
                 onChange={(event) => setSelectedModel(event.target.value)}
               >
-                {!scopeModel ? <option value="">自动选择</option> : null}
+                {!scopeModel ? <option value="">Automatic</option> : null}
                 {availableModels.map((model) => (
                   <option key={model} value={model}>{model}</option>
                 ))}
@@ -1887,14 +1888,14 @@ export function CountryChatAnalysisDeck({
               />
             </label>
             <div className="copilot-analysis-control is-wide">
-              <span>视图焦点</span>
+              <span>Focus</span>
               <div className="copilot-analysis-lenses">
                 {[
-                  { id: "all", label: "全部" },
-                  { id: "workbench", label: "PM 工作台" },
-                  { id: "market", label: "市场结构" },
-                  { id: "intelligence", label: "市场情报" },
-                  { id: "trend", label: "趋势监控" },
+                  { id: "all", label: "All" },
+                  { id: "workbench", label: "Product workspace" },
+                  { id: "market", label: "Market mix" },
+                  { id: "intelligence", label: "Market intelligence" },
+                  { id: "trend", label: "Trend monitor" },
                 ].filter((item) => deckScope.visibleLenses.includes(item.id as CountryChatDeckLens)).map((item) => (
                   <button
                     key={item.id}
@@ -1902,7 +1903,7 @@ export function CountryChatAnalysisDeck({
                     className={`copilot-analysis-lens${activeLens === item.id ? " is-active" : ""}`}
                     onClick={() => setActiveLens(item.id as CountryChatDeckLens)}
                   >
-                    {item.label}
+                    {englishLabel(item.label)}
                   </button>
                 ))}
               </div>
@@ -1911,18 +1912,18 @@ export function CountryChatAnalysisDeck({
 
           <div className="copilot-analysis-scope-note">
             {meta.yearLockedByQuestion
-              ? `当前问题锁定到 ${scopeYear ? `${scopeYear} 年` : "指定时间范围"}，你也可以手动切换。`
+              ? `Showing ${scopeYear ? `${scopeYear} only` : "the specified period"}. You can change the period.`
               : (meta.defaultLatestYearApplied
-                ? `当前默认使用最新可用年份 ${scopeYear ?? ""}。`
-                : "当前图表按完整可用数据展示。")}
+                ? `Using the latest available year: ${scopeYear ?? ""}.`
+                : "Showing all available periods.")}
           </div>
 
           {loading ? (
             <LoadingSurface
               mode="inline"
               kicker="Assistant Deck"
-              label="正在补齐完整图表数据"
-              detail="会按国家与当前问题参数补全趋势、结构、定位与价格图层。"
+              label="Loading chart data"
+              detail="Loading trends, market mix, positioning and prices for this question and country."
             />
           ) : null}
           {loadError ? <div className="copilot-analysis-error">{loadError}</div> : null}
@@ -1940,7 +1941,7 @@ export function CountryChatAnalysisDeck({
           </div>
 
           {!loading && availableViews === 0 ? (
-            <div className="copilot-analysis-empty">当前消息还没有可展示的图表数据。</div>
+            <div className="copilot-analysis-empty">No charts available for this message yet.</div>
           ) : null}
         </div>
       ) : null}

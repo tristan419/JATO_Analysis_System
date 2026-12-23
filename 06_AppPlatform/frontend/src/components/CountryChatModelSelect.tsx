@@ -39,7 +39,7 @@ export function CountryChatModelSelect({
 
   return (
     <label className="copilot-field">
-      <span>模型</span>
+      <span>Model</span>
       {select}
     </label>
   );
