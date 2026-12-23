@@ -11,7 +11,7 @@ import { LoadingSurface } from "../components/LoadingSurface";
 import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
-import { SwissMarketShare } from "./SwissMarketShare";
+import { segmentLabel, SwissMarketShare } from "./SwissMarketShare";
 import type { MapNote } from "./SwissMapNotes";
 import { shiftPeriod } from "../utils/marketScanInsights";
 import "./SwissRegionsPage.css";
@@ -19,7 +19,7 @@ import "./SwissRegionsPage.css";
 const SwissBusinessMap = lazy(() => import("./SwissBusinessMap"));
 const SwissRadiusCoverage = lazy(() => import("./SwissRadiusCoverage"));
 
-const vehicles = [["cars", "乘用车"], ["deck", "SwissDeck"], ["bev", "BEV 乘用车"], ["lcv", "轻型商用车"], ["all", "全部车辆"]] as const;
+const vehicles = [["cars", "Passenger cars"], ["deck", "SwissDeck"], ["bev", "BEV cars"], ["lcv", "LCVs"], ["all", "All vehicles"]] as const;
 type Vehicle = typeof vehicles[number][0];
 type Counts = Record<string, number>;
 type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
@@ -33,10 +33,23 @@ type Dataset = {
   plannedDealers?: PlannedDealer[];
   mapNotes?: MapNote[];
 };
-const dimensions: { key: Dimension; label: string }[] = [
-  ...FILTER_ORDER.filter((field): field is { key: Exclude<FilterKey, "country">; label: string } => field.key !== "country"),
-  { key: "registration", label: "注册类型" },
-];
+const dimensionLabels: Record<Dimension, string> = {
+  body_type: "Body style", segment: "Segment", powertrain: "Powertrain", origin: "Brand origin",
+  make: "Brand", model: "Model", version: "Version", registration: "Registration type",
+};
+const dimensions = FILTER_ORDER.filter(
+  (field): field is { key: Exclude<FilterKey, "country">; label: string } => field.key !== "country",
+).map<Dimension>(({ key }) => key).concat("registration").map(key => ({ key, label: dimensionLabels[key] }));
+
+// Keep the exact JATO option value in requests, even when the filter shows an English label.
+const originLabels = new Map([
+  ["中系", "Chinese"], ["中系2", "Chinese (2)"], ["中国", "China"], ["欧系", "European"],
+  ["日系", "Japanese"], ["韩系", "Korean"], ["美系", "American"], ["其他", "Other"], ["未知", "Unknown"],
+]);
+const optionLabels: Partial<Record<Dimension, (value: string) => string>> = {
+  origin: value => originLabels.get(value) ?? value,
+  segment: segmentLabel,
+};
 
 const names: Record<string, string> = {
   AG: "Aargau", AI: "Appenzell Innerrhoden", AR: "Appenzell Ausserrhoden", BE: "Bern",
@@ -64,11 +77,11 @@ function incompleteTotal(month: Month, code: string): boolean {
 // No selected canton means all mapped cantons, never FL or unknown regions.
 const cantonCodes = geo.features.map(feature => feature.properties.code);
 
-const modes = { rolling12: "Rolling 12", ytd: "年内累计", month: "当月" };
+const modes = { rolling12: "Rolling 12", ytd: "YTD", month: "Month" };
 type Mode = keyof typeof modes | { start: string };
 
 function modeLabel(mode: Mode): string {
-  return typeof mode === "string" ? modes[mode] : "自选区间";
+  return typeof mode === "string" ? modes[mode] : "Custom range";
 }
 
 function priorMode(mode: Mode): Mode {
@@ -116,7 +129,7 @@ function registrationTotal(month: Month, vehicle: Vehicle, scope: string | strin
 
 type BrandVolumes = Record<string, Dataset["months"]>;
 
-const productivityModes = { launch: "上市月均", window: "区间月均", total: "区间累计" };
+const productivityModes = { launch: "Monthly since launch", window: "Monthly in period", total: "Period total" };
 type ProductivityMode = keyof typeof productivityModes;
 
 function siteProductivity(months: Dataset["months"], vehicle: Vehicle, codes: string[], period: string,
@@ -133,10 +146,10 @@ function siteProductivity(months: Dataset["months"], vehicle: Vehicle, codes: st
   }
   function growth(label: string, current?: number, previous?: number) {
     if (current == null || previous == null || current < previous * 1.5 || current - previous < Math.max(5, stores)) return;
-    const change = previous ? "突增 +" + Math.round(100 * (current / previous - 1)) + "%" : "起量";
-    return label + change + " · 单店 " + perSite(current) + "，此前三个月均 " + perSite(previous);
+    const change = previous ? "+" + Math.round(100 * (current / previous - 1)) + "%" : "new activity";
+    return label + " " + change + " · " + perSite(current) + "/site vs " + perSite(previous) + " prior 3-mo avg";
   }
-  const spike = [growth("单月", recent[0], mean(1)), growth("近三月均", mean(0), mean(3))].filter(Boolean).join("；");
+  const spike = [growth("Latest month", recent[0], mean(1)), growth("3-mo avg", mean(0), mean(3))].filter(Boolean).join("; ");
   if (basis === "total") return { value: perSite(area.units), spike };
   const keys = Object.keys(months).filter(key => /^\d{4}-(0[1-9]|1[0-2])$/.test(key) && key <= period).sort();
   const start = basis === "window" ? startOf(period, mode) : keys.find(key => (unitsAt(key) ?? 0) > 0);
@@ -144,11 +157,12 @@ function siteProductivity(months: Dataset["months"], vehicle: Vehicle, codes: st
   let units = 0, count = 0;
   for (let key = start; key <= period; key = shiftPeriod(key, 1)) {
     const value = unitsAt(key, true);
-    if (value == null) return { value: "—", note: "缺少 " + key, spike };
+    if (value == null) return { value: "—", note: "Missing " + key, spike };
     units += value;
     count++;
   }
-  const note = start + (basis === "launch" && unitsAt(shiftPeriod(start, -1)) == null ? " 可见起点" : " 起") + " · " + count + " 个月";
+  const note = start + (basis === "launch" && unitsAt(shiftPeriod(start, -1)) == null ? " (first observed)" : "")
+    + " · " + count + (count === 1 ? " month" : " months");
   return { value: perSite(units / count), note, spike };
 }
 
@@ -164,13 +178,12 @@ function SharedAddresses({ points, shared }: { points: number; shared: ReturnTyp
     return count ? [{ label: name + " × " + other.name, count }] : [];
   })).sort((a, b) => b.count - a.count);
   return <div>
-    <strong>组内 {points} 个品牌网点 · {addresses} 个独立地址 · {shared.length} 处多品牌共址</strong>
+    <strong>{points} brand sites · {addresses} addresses · {shared.length} shared</strong>
     {pairs.length > 0 && <details>
-      <summary>{pairs[0].label} 共址最多（{pairs[0].count} 处）</summary>
-      {pairs.map(pair => <span key={pair.label}>{pair.label} · {pair.count} 处</span>)}
-      <small>同址三品牌会出现在三个组合中，组合数不能相加。</small>
+      <summary>{pairs[0].label} · {pairs[0].count} shared addresses</summary>
+      {pairs.map(pair => <span key={pair.label}>{pair.label} · {pair.count}</span>)}
+      <small>An address can appear in multiple pairs.</small>
     </details>}
-    <small>{network.sharedAddressBasis}</small>
   </div>;
 }
 
@@ -180,16 +193,16 @@ function NetworkSnapshot({ canton }: { canton: string | null }): ReactElement {
     local: canton ? (sites as Partial<Counts>)[canton] ?? 0 : null, covered: 100 * residents20km / network.population,
   })).sort((a, b) => b.covered - a.covered);
   return <details className="swiss-match">
-    <summary>竞品销售网点 · 全国快照（分品牌更新）</summary>
+    <summary>National network snapshot · 20 km</summary>
     <SharedAddresses points={rows.reduce((sum, row) => sum + row.total, 0)} shared={sharedSites(network.brands.filter(b => !b.partial).map(b => b.make))} />
-    {rows.map(row => <span key={row.name}>{row.name} · 全国 {row.total} 店 · 人口覆盖 {row.covered.toFixed(1)}%{canton && ` · ${names[canton]} ${row.local} 店`}</span>)}
-    <small title={network.populationSource}>瑞士联邦统计局 STATPOP 2025 · 全国 20 km 直线去重人口估算，非车程；无月报时不推算单店销量。</small>
-    <a href={network.source} target="_blank" rel="noreferrer" title={network.basis}>查看快照来源 ↗</a>
+    {rows.map(row => <span key={row.name}>{row.name} · {row.total} sites · Population {row.covered.toFixed(1)}%{canton && ` · ${names[canton]} ${row.local} sites`}</span>)}
+    <small>STATPOP 2025 · Residents within 20 km, counted once.</small>
+    <a href={network.source} target="_blank" rel="noreferrer">Source ↗</a>
   </details>;
 }
 
 function BrandComparison({ filters, available, period, mode, vehicle, select, region, planned, radius }: {
-  radius: { km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
+  radius: { weighted: boolean; setWeighted: (value: boolean) => void; km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
   mode: Mode;
   planned?: PlannedDealer[];
   region?: string;
@@ -216,9 +229,9 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
     return () => controller.abort();
   }, [brands, filters]);
   if (!brands.length) return <p role="status">{network.brands.some(b => b.partial && filters.make?.includes(b.make))
-    ? "仅核实部分销售地址，不计算全国匹配度、覆盖率或选址排名。" : "所选品牌暂无已核实的销售网络，不按零家计算。"}</p>;
-  if (result?.filters !== filters) return <span role="status">正在比较品牌网点与上牌…</span>;
-  if (!result.byMake) return <p role="alert">暂时无法比较品牌网点，地图仍可使用。</p>;
+    ? "Partial network · Excluded from reach and rankings." : "No verified network for this selection."}</p>;
+  if (result?.filters !== filters) return <span role="status">Comparing sites and registrations…</span>;
+  if (!result.byMake) return <p role="alert">Comparison unavailable. The map is still available.</p>;
   const { byMake } = result;
   const model = filters.model?.length === 1 ? filters.model[0] : undefined;
   const codes = cantonCodes.filter(code => !excludeAI || code !== "AI");
@@ -246,7 +259,7 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
     const productivity = region ? siteProductivity(byMake[make], vehicle, codes, period, mode, basis, local) : national;
     return [{ name, make, match, reach, stores, total, residents20km, local, national, productivity, presence: covered.length, gaps: gaps.filter(c => c.gap >= 0.05).slice(0, 3) }];
   }).sort((a, b) => b.match - a.match);
-  const first = rows[0], last = rows[rows.length - 1];
+  const first = rows[0];
   const units = rows.reduce((sum, row) => sum + row.total, 0);
   const points = rows.reduce((sum, row) => sum + row.stores, 0);
   const shared = sharedSites(rows.map(row => row.make));
@@ -258,10 +271,9 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
     return gap && gap.gap >= 0.05 ? [{ ...gap, name: row.name, make: row.make }] : [];
   }).sort((a, b) => b.gap - a.gap)[0];
   const coverage = result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
-    <summary><strong>半径覆盖试算 · {period} {modeLabel(mode)}</strong>
-      <span>{planned?.length ? "开网建议 · 人口、上牌、充电与商圈" : "按销售点估算可触达的上牌量"}</span></summary>
-    {radiusOpen && <Suspense fallback={<span role="status">正在加载人口权重…</span>}>
-      <SwissRadiusCoverage model={model} names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
+    <summary><strong>Estimated registration reach · {region || "CH"}</strong></summary>
+    {radiusOpen && <Suspense fallback={<span role="status">Loading population grid…</span>}>
+      <SwissRadiusCoverage weighted={radius.weighted} setWeighted={radius.setWeighted} model={model} names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
         select={select} units={(code, make, bev) => registrationTotal(
           (make ? volumesByMake[make] : market) ?? {}, bev ? "bev" : vehicle, code)} />
     </Suspense>}
@@ -269,64 +281,58 @@ function BrandComparison({ filters, available, period, mode, vehicle, select, re
   return <>
   {!model && coverage}
   {rows.length > 0 && <div className="swiss-productivity">
-    <div role="group" aria-label="单店销能口径" className="swiss-switch">
+    <div role="group" aria-label="Sales per site basis" className="swiss-switch">
       {(Object.keys(productivityModes) as ProductivityMode[]).map(key =>
         <button type="button" key={key} aria-pressed={basis === key} onClick={() => setBasis(key)}>{productivityModes[key]}</button>)}
     </div>
-    <small>{basis === "launch" ? "从所选产品在瑞士首次观测到上牌起算至截止月，含零销量月，非官方上市日。" :
-      basis === "window" ? "按时间轴所选全部月份平均，含零销量月。" : "按时间轴所选区间累计。"}按当前网点数估算，非门店实销。</small>
   </div>}
-  {region !== undefined && rows.length > 0 && <section className="swiss-verdict" aria-label="竞品网络结论">
-    <strong>{region ? names[region] : "全国"} · {period} {modeLabel(mode)}</strong>
-    {model && <small>仅计 {model} 上牌 ÷ 品牌销售网点，非各店实际成交。</small>}
-    {rows.length === 1 && <span>{first.name} · {codes.length} 州分布匹配度 {first.match.toFixed(1)}%
-      {first.local && ` · 本州上牌 ${(100 * first.local.units / first.total).toFixed(1)}% / 网点 ${(100 * first.local.stores / first.stores).toFixed(1)}%`}</span>}
+  {region !== undefined && rows.length > 0 && <section className="swiss-verdict" aria-label="Competitor performance">
+    <strong>{region ? names[region] : "Switzerland"} · {period} {modeLabel(mode)}</strong>
+
     {(!planned?.length || !result.market) && (priority ? <button onClick={() => select(priority.make, priority.code)}>
-      优先复核 {names[priority.code]} · {priority.name} 的上牌占比高于网点占比 {priority.gap.toFixed(1)} 个百分点 ↗
-    </button> : <span>{region && excludeAI && region === "AI" ? "本次对比已排除 AI 州" : "未见上牌占比明显高于网点占比的区域。"}</span>)}
+      Review {names[priority.code]} · {priority.name} registration share exceeds site share by {priority.gap.toFixed(1)} pp ↗
+    </button> : <span>{region && excludeAI && region === "AI" ? "AI excluded" : "No material site shortfall."}</span>)}
     <table>
-      <thead><tr><th>品牌</th><th>网点</th><th>区间上牌</th><th>{basis === "total" ? "辆 / 店" : "辆 / 店 / 月"}</th></tr></thead>
+      <thead><tr><th>Brand</th><th>Sites</th><th>Registrations</th><th>{basis === "total" ? "Per site" : "Per site / mo"}</th></tr></thead>
       <tbody>{rows.map(row => {
         const area = region ? row.local : { stores: row.stores, units: row.total };
-        return <tr key={row.make}><th>{row.name}{model && " · " + model}{row.productivity.spike && <small className="swiss-spike">异动</small>}</th><td>{format(area?.stores)}</td>
-          <td>{format(area?.units)}</td><td>{row.productivity.value}
-            {row.productivity.note && <small>{row.productivity.note}</small>}</td></tr>;
+        return <tr key={row.make}><th>{row.name}{model && " · " + model}{row.productivity.spike && <small className="swiss-spike">Spike</small>}</th><td>{format(area?.stores)}</td>
+          <td>{format(area?.units)}</td><td>{row.productivity.value}</td></tr>;
       })}</tbody>
     </table>
     {rows.map(row => row.productivity.spike && <span key={row.make} className="swiss-spike">
       {row.name}{model && " · " + model} · {period} · {row.productivity.spike}
     </span>)}
-    <details><summary>单店突增判定</summary>
-      <small>截止月、近 3 个月月均分别与各自此前 3 个月均值比较。增长 ≥50%，每店多 ≥1 辆且合计多 ≥5 辆；零基数标起量，缺月不提示。</small>
+    <details><summary>Sales per site · Details</summary>
+      {rows.map(row => row.productivity.note && <small key={row.make}>{row.name} · {row.productivity.note}</small>)}
+      <small>{basis === "launch" ? "From the first recorded Swiss registration, including zero months." :
+        basis === "window" ? "Average across all selected months, including zeros." : "Total in the selected period."} Registrations per current site, not reported dealer sales.</small>
+      <small>Spike: latest month or three-month average vs prior three months. At least +50%, +1 per site and +5 overall. Missing months are excluded.</small>
     </details>
   </section>}
   {model && coverage}
   <details className="swiss-match">
     <summary>
-      <strong>品牌网络匹配 · {period} {modeLabel(mode)}{excludeAI && " · 不含 AI 州"}</strong>
-      {rows.length > 1 && first.match.toFixed(1) !== last.match.toFixed(1)
-        ? <span>{first.name} 分布最接近（{first.match.toFixed(1)}%）；{last.name} 偏差最大（{last.match.toFixed(1)}%）。</span>
-        : first ? <span>{first.name} 匹配 {first.match.toFixed(1)}% · 有店州覆盖 {first.reach.toFixed(1)}% 上牌</span>
-          : <span>{mode !== "month" ? "累计数据不足或无上牌，可切换当月。" : "当月数据不足或无上牌，暂不排名。"}</span>}
+      <strong>Network fit{excludeAI && " · Excluding AI"}</strong>
+      {first ? <span>{first.name}{rows.length > 1 ? " · Best fit" : ""} · {first.match.toFixed(1)}%</span>
+        : <span>No comparable registrations for this period.</span>}
     </summary>
-    <label><input type="checkbox" checked={excludeAI} onChange={e => setExcludeAI(e.target.checked)} /> 排除 AI 州复核（仅影响本对比）</label>
+    <label><input type="checkbox" checked={excludeAI} onChange={e => setExcludeAI(e.target.checked)} /> Exclude AI from comparison</label>
     {showOverlap && <SharedAddresses points={points} shared={shared} />}
     {rows.map(({ name, make, stores, total, presence, match, reach, gaps, residents20km, national }) =>
       <div key={make}>
-        <b>{name} · 匹配 {match.toFixed(1)}%</b>
-        <span>{stores} 店 / {presence} 州 · 覆盖 {reach.toFixed(1)}% 上牌（共 {format(total)} 辆）</span>
-        <span>全国单店{productivityModes[basis]} {national.value} 辆{national.note && " · " + national.note}{!excludeAI && ` · 20 km 人口覆盖 ${(100 * residents20km / network.population).toFixed(1)}%`}</span>
-        {rows.length > 1 && <span>组内网点 {(100 * stores / points).toFixed(1)}% · 上牌 {(100 * total / units).toFixed(1)}%</span>}
-        {showOverlap && <span>与组内其他品牌共址 {shared.filter(group => group.includes(make)).length} / {stores} 店</span>}
-        {gaps.length > 0 && <small>优先复核 · 上牌占比高于网点占比</small>}
+        <b>{name} · Fit {match.toFixed(1)}%</b>
+        <span>{stores} sites / {presence} cantons · {reach.toFixed(1)}% of {format(total)} registrations in cantons with a site</span>
+        <span>National per site · {productivityModes[basis]} {national.value}{national.note && " · " + national.note}{!excludeAI && ` · Population within 20 km ${(100 * residents20km / network.population).toFixed(1)}%`}</span>
+        {rows.length > 1 && <span>Site share {(100 * stores / points).toFixed(1)}% · Registration share {(100 * total / units).toFixed(1)}%</span>}
+        {showOverlap && <span>Shared addresses {shared.filter(group => group.includes(make)).length} / {stores} sites</span>}
+        {gaps.length > 0 && <small>Registration share exceeds site share</small>}
         {gaps.map(c => <button key={c.code} type="button" onClick={() => select(make, c.code)}>
-          {names[c.code]} · {format(c.units)} 辆 / {c.stores} 店 · +{c.gap.toFixed(1)} 个百分点 ↗
+          {names[c.code]} · {format(c.units)} registrations / {c.stores} sites · +{c.gap.toFixed(1)} pp ↗
         </button>)}
       </div>)}
-    {omitted.length > 0 && <small>网点未核实、数据不足或无上牌，未排名：{omitted.join("、")}</small>}
-    <small>匹配度为各州品牌上牌占比与门店占比取小后相加。覆盖指有销售店州的上牌占比。单店按当前网点快照估算，非门店实销。组内仅含参与排名的品牌。点击州查看该品牌同期上牌。</small>
-    {!excludeAI && <small title={network.populationSource}>人口按瑞士联邦统计局 STATPOP 2025 常住人口校准，1 km 网格、20 km 直线范围去重估算，非车程覆盖。</small>}
-    <small>{network.basis}</small>
+    {omitted.length > 0 && <small>Unranked: {omitted.join(", ")}</small>}
+    <small>Fit sums the smaller of site share and registration share in each canton. It measures distribution, not proximity.</small>
     {brands.map(b => <a key={b.make} href={b.url} target="_blank" rel="noreferrer">{b.name} · {b.asOf ?? network.asOf} ↗</a>)}
   </details></>;
 }
@@ -335,54 +341,54 @@ function compareLastYear(months: Dataset["months"], period: string, vehicle: Veh
   const baseline = shiftPeriod(period, -12);
   const now = registrationTotal(periodMonth(months, period, mode), vehicle, code);
   const then = registrationTotal(periodMonth(months, baseline, priorMode(mode)), vehicle, code);
-  const label = typeof mode !== "string" ? "自选区间：" : mode === "rolling12" ? "Rolling 12：" : `1–${Number(period.slice(-2))} 月累计：`;
-  if (now == null) return mode !== "month" ? label + "缺月，暂不计算" : "同比：当月或去年同期数据不完整";
-  const prefix = mode !== "month" ? `${label}${format(now)} 辆 · 去年同期` : baseline;
-  if (then == null) return mode !== "month" ? prefix + "数据不完整" : "同比：当月或去年同期数据不完整";
+  const label = modeLabel(mode) + ": ";
+  if (now == null) return mode !== "month" ? label + "Missing months" : "YoY unavailable: incomplete data";
+  const prefix = mode !== "month" ? `${label}${format(now)} · Prior year` : baseline;
+  if (then == null) return mode !== "month" ? prefix + " unavailable" : "YoY unavailable: incomplete data";
   const delta = now - then, sign = delta > 0 ? "+" : "";
-  const rate = then > 0 ? `同比 ${sign}${(100 * delta / then).toFixed(1)}%` : "去年为零，不计算增幅";
-  return `${prefix}：${format(then)} 辆 · ${sign}${format(delta)} 辆 · ${rate}`;
+  const rate = then > 0 ? `YoY ${sign}${(100 * delta / then).toFixed(1)}%` : "Zero prior-year base";
+  return `${prefix}: ${format(then)} · ${sign}${format(delta)} · ${rate}`;
 }
 
 function swissBevBenchmark(current: Month, ytd: boolean, share: number): string {
-  const label = `${ytd ? "累计" : "本月"}瑞士 26 州`;
+  const label = ytd ? "Swiss period share" : "Swiss monthly share";
   const cars = registrationTotal(current, "cars", null);
   const electric = registrationTotal(current, "bev", null);
-  if (!cars || electric == null) return `${label}数据不完整，暂不对比`;
+  if (!cars || electric == null) return `${label} unavailable`;
   const national = 100 * electric / cars;
   const gap = share - national;
-  const comparison = gap === 0 ? "持平"
-    : `${gap > 0 ? "高" : "低"} ${Math.abs(gap) < 0.05 ? "不足 0.1" : Math.abs(gap).toFixed(1)} 个百分点`;
-  return `${label} ${national.toFixed(1)}% · 本州${comparison}`;
+  const comparison = gap === 0 ? "In line"
+    : `${Math.abs(gap) < 0.05 ? "<0.1" : Math.abs(gap).toFixed(1)} pp ${gap > 0 ? "above" : "below"}`;
+  return `${label} ${national.toFixed(1)}% · ${comparison}`;
 }
 
 function bevMix(months: Dataset["months"], period: string, code: string | null, mode: Mode): ReactElement {
   const current = periodMonth(months, period, mode);
   const ytd = mode !== "month";
-  const label = typeof mode !== "string" ? "自选区间：" : mode === "rolling12" ? "近 12 个月：" : "年初至今：";
+  const label = modeLabel(mode) + " BEV share: ";
   const cars = registrationTotal(current, "cars", code);
   const electric = registrationTotal(current, "bev", code);
-  const scope = ytd ? "累计" : "本月";
+  const scope = ytd ? "Period" : "Monthly";
   if (cars == null || electric == null) {
-    return <span>{ytd ? label + "缺月，暂不计算" : "本月数据不完整，不计算 BEV 占比"}</span>;
+    return <span>{ytd ? label + "Missing months" : "Monthly BEV share unavailable"}</span>;
   }
-  if (!cars) return <span>{scope}乘用车为零，不计算 BEV 占比</span>;
+  if (!cars) return <span>{scope} BEV share unavailable: no passenger cars</span>;
   const share = 100 * electric / cars;
   const baseline = periodMonth(months, shiftPeriod(period, -12), priorMode(mode));
   const priorCars = registrationTotal(baseline, "cars", code);
   const priorElectric = registrationTotal(baseline, "bev", code);
   let change: string;
-  if (priorCars == null || priorElectric == null) change = "：去年同期数据不完整";
-  else if (!priorCars) change = "：去年同期乘用车为零，不可比";
+  if (priorCars == null || priorElectric == null) change = ": prior year unavailable";
+  else if (!priorCars) change = ": no prior-year passenger cars";
   else {
     const prior = 100 * priorElectric / priorCars;
     const delta = Number((share - prior).toFixed(1));
-    change = ` ${delta > 0 ? "+" : ""}${delta.toFixed(1)} 个百分点 · 去年同期 ${prior.toFixed(1)}%`;
+    change = ` ${delta > 0 ? "+" : ""}${delta.toFixed(1)} pp · Prior year ${prior.toFixed(1)}%`;
   }
   return <div>
-    <span>{ytd ? label : code ? "本州乘用车中 BEV 占 " : "全国乘用车中 BEV 占 "}{share.toFixed(1)}%（{format(electric)} / {format(cars)}）</span>
+    <span>{ytd ? label : code ? "Canton BEV share " : "National BEV share "}{share.toFixed(1)}% ({format(electric)} / {format(cars)})</span>
     {code && <><br /><span>{swissBevBenchmark(current, ytd, share)}</span></>}
-    <br /><span>{scope}同比{change}</span>
+    <br /><span>{scope} YoY{change}</span>
   </div>;
 }
 
@@ -400,7 +406,7 @@ export default function SwissRegionsPage(): ReactElement {
   const admin = isAdminRole(user?.role);
   if (!admin && user?.primaryCountry !== "CH" && !user?.secondaryCountries.includes("CH")) {
     return <p className="alert">
-      Swiss market (CH) access required. 此页面需要瑞士（CH）市场权限。{" "}
+      Swiss market (CH) access required.{" "}
       {token ? "Please contact your administrator." :
         <Link className="btn btn-primary" to="/login?redirect=%2Fmarket%2Fswiss-regions">Sign in to SwissDeck</Link>}
     </p>;
@@ -418,6 +424,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const [vehicle, setVehicle] = useState<Vehicle>("cars");
   const [chosenMode, setMode] = useState<Mode>();
   const [km, setKm] = useState(28);
+  const [weighted, setWeighted] = useState(true);
   const [excludeAI, setExcludeAI] = useState(false);
   const [rankGrowth, setRankGrowth] = useState(false);
   const [selected, setSelected] = useState<string>("");
@@ -447,7 +454,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       }).then(next => {
         if (!controller.signal.aborted) setResult({ filters, data: next });
       }).catch(() => {
-        if (!controller.signal.aborted) setResult({ filters, error: "筛选失败，请重试或重置筛选。" });
+        if (!controller.signal.aborted) setResult({ filters, error: "Could not apply filters." });
       });
     }, 180);
     return () => { window.clearTimeout(timer); controller.abort(); };
@@ -459,8 +466,8 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     const controller = new AbortController();
     request<Dataset>("/market-scan/swiss-regions", { signal: controller.signal }).then(next => {
       if (!controller.signal.aborted) setReport(next);
-    }).catch(reason => {
-      if (!controller.signal.aborted) setLoadError(reason instanceof Error ? reason.message : "无法读取月报");
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadError("Could not load the canton report. Reload the page.");
     });
     return () => controller.abort();
   }, [needsReport, report]);
@@ -517,7 +524,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       const sites = (report?.plannedDealers ?? []).flatMap(site => {
         const canton = cantonAt([site.lon, site.lat]);
         if ((selected && selected !== canton) || !(site.name + " " + site.address).toLowerCase().includes(query)) return [];
-        return [{ ...site, canton, service: "计划 " + site.plannedMonth + (site.approximate ? " · 近似位置" : "") }];
+        return [{ ...site, canton, service: "Planned " + site.plannedMonth + (site.approximate ? " · Approximate" : "") }];
       });
       return { dealers: sites, invalid: 0 };
     }
@@ -538,7 +545,7 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
   const trendCanton = selected || null;
   const canCompare = complete && mappedTotal > 0;
   const offerYtd = mode === "month" && period && !period.endsWith("-01");
-  const rankScope = pinned.size ? "未标点州" : "瑞士各州";
+  const rankScope = pinned.size ? "Unpinned cantons" : "All cantons";
   const showRanking = complete && pinned.size < ranking.length;
   const gapRows = data && showRanking
     ? mapped.flatMap(({ code, count }) => {
@@ -554,35 +561,34 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
     : [];
   const showLeaders = showRanking && (offerYtd || rankGrowth || gaps.length > 0);
   const selectedCount = counts[selected];
-  const scope = vehicle === "bev" ? " BEV 乘用车" : "";
+  const scope = vehicle === "bev" ? " BEV" : "";
 
   const model = filters.model?.length === 1 ? filters.model[0] : undefined;
   const networkMakes = model && !filters.make?.length ? data?.options?.make : filters.make;
-  const navigation = <nav className="swiss-views" aria-label="地图视图">
-    {view !== "network" && <button onClick={() => setView("network")}>返回网点地图</button>}
-    {view !== "cantons" && <button onClick={() => setView("cantons")}>州级上牌</button>}
-    {view !== "shops" && <button onClick={() => setView("shops")}>商家地图</button>}
+  const navigation = <nav className="swiss-views" aria-label="Map views">
+    {view !== "network" && <button onClick={() => setView("network")}>Network map</button>}
+    {view !== "cantons" && <button onClick={() => setView("cantons")}>Canton registrations</button>}
+    {view !== "shops" && <button onClick={() => setView("shops")}>Nearby businesses</button>}
   </nav>;
-  return <section className="crud-shell swiss-page" aria-label="瑞士开网地图">
+  return <section className="crud-shell swiss-page" aria-label="Swiss network planning" lang="en">
     <div className="swiss-workspace">
       {registrations && report?.options && <CollapsibleFilterSidebar
         collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)}
-        kicker="CH / Filter Stack" title="上牌筛选" summary={active.length ? `已选 ${active.length} 项` : "瑞士 · 全部"}
-        expandedLabel="展开上牌筛选" collapsedLabel="收起上牌筛选"
+        kicker="CH / Filters" title="Registration filters" summary={active.length ? `${active.length} active` : "Switzerland"}
+        expandedLabel="Expand registration filters" collapsedLabel="Collapse registration filters"
         expandedTitle="Expand filters" collapsedTitle="Collapse filters">
-        <div className="filter-sidebar-hint">品牌联动竞品网点，其他条件仅影响上牌数据。</div>
-        <button className="btn btn-sm btn-secondary" onClick={() => setFilters({})}>重置筛选</button>
+        <button className="btn btn-sm btn-secondary" onClick={() => setFilters({})}>Reset filters</button>
         {!collapsed && filtering && <div className="swiss-applied">
           {active.map(({ key, label }) => <button key={key} type="button"
             onClick={() => setFilters({ ...filters, [key]: [] })}>
-            {label} · {filters[key]?.slice(0, 2).join(" / ")}{(filters[key]?.length ?? 0) > 2 && "…"} ×
+            {label} · {filters[key]?.slice(0, 2).map(value => optionLabels[key]?.(value) ?? value).join(" / ")}{(filters[key]?.length ?? 0) > 2 && "…"} ×
           </button>)}
         </div>}
         {!collapsed && dimensions.map(({ key, label }) => {
           if (!report.options?.[key]?.length) return null;
           const selectedValues = filters[key] ?? [];
           const choices = (response?.data?.options ?? report.options)[key] ?? [];
-          return <SearchSelectFilter key={key} label={label}
+          return <SearchSelectFilter key={key} label={label} english optionLabel={optionLabels[key]}
             options={selectedValues.length ? [...new Set([...selectedValues, ...choices])] : choices}
             selected={selectedValues} showSuvShortcut={key === "segment"}
             onChange={values => {
@@ -614,68 +620,71 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
             <button type="button" onClick={() => {
               setSelected(code);
               setView("cantons");
-            }}>查看 {names[code]} 州上牌</button>
-            <button type="button" aria-expanded={showDemand} onClick={() => setShowDemand(!showDemand)}>本州 BEV 需求</button>
-            {showDemand && <section className="swiss-demand" aria-label="所在州 BEV 需求" aria-live="polite">
-              {error ? <span role="alert">{error} · 收起后重新展开可重试。</span>
-                : !data ? "正在读取分州月报…"
-                : !period ? "尚未发布瑞士分州月报。"
+            }}>View {names[code]} registrations</button>
+            <button type="button" aria-expanded={showDemand} onClick={() => setShowDemand(!showDemand)}>Local BEV demand</button>
+            {showDemand && <section className="swiss-demand" aria-label="Canton BEV demand" aria-live="polite">
+              {error ? <span role="alert">{error}</span>
+                : !data ? "Loading canton report…"
+                : !period ? "No canton reports published."
                 : <>
-                  <strong>{names[code]} · {period}{mode !== "month" && " " + modeLabel(mode)} · BEV 上牌{bev == null ? "无记录" : ` ${format(bev)} 辆`}</strong>
+                  <strong>{names[code]} · {period}{mode !== "month" && " " + modeLabel(mode)} · BEV registrations {bev == null ? "unavailable" : format(bev)}</strong>
                   {bev != null && <>
                     <span>{compareLastYear(data.months, period, "bev", code, mode)}</span>
                     {bevMix(data.months, period, code, mode)}
                     {offerYtd && <span>{compareLastYear(data.months, period, "bev", code, "ytd")}</span>}
                   </>}
-                  <small>JATO 分州月报 · 全州 BEV 乘用车，非门店销量</small>
+                  <small>Canton registrations, not dealer sales.</small>
                 </>}
             </section>}
           </>;
         }}>
         <>
-        {error ? <p role="alert">{error}{filtering && <button onClick={() => setResult(undefined)}>重试</button>}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
+        {error ? <p role="alert">{error}{filtering && <button onClick={() => setResult(undefined)}>Retry</button>}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
           <div className="swiss-summary">
             <div className="swiss-controls">
-              {period && <div className="swiss-time" role="group" aria-label="上牌时间轴">
+              {period && <div className="swiss-time" role="group" aria-label="Vehicle registrations">
                 <div className="swiss-switch">
                   {(["rolling12", "ytd", "month"] as const).map(key =>
                     <button type="button" key={key} aria-pressed={mode === key} onClick={() => setMode(key)}>{modes[key]}</button>)}
                 </div>
                 <div><strong>{start === period ? period : start + " — " + period}</strong>
-                  <button type="button" disabled={period === latest} onClick={() => setMonth("")}>最新月</button>
+                  <button type="button" disabled={period === latest} onClick={() => setMonth("")}>Latest month</button>
                 </div>
                 <div className="time-axis-dual-slider">
                   <div className="dual-slider-track"><div className="dual-slider-highlight"
                     style={{ left: startIndex * step + "%", width: (endIndex - startIndex) * step + "%" }} /></div>
                   <input className="dual-slider-input dual-slider-start" type="range" min={0} max={periods.length - 1}
-                    aria-label="上牌起始月" aria-valuetext={start} value={startIndex}
+                    aria-label="Registration start" aria-valuetext={start} value={startIndex}
                     onChange={e => changeRange(periods[Math.min(e.target.valueAsNumber, endIndex)], period)} />
                   <input className="dual-slider-input dual-slider-end" type="range" min={0} max={periods.length - 1}
-                    aria-label="上牌截止月" aria-valuetext={period} value={endIndex}
+                    aria-label="Registration end" aria-valuetext={period} value={endIndex}
                     onChange={e => changeRange(periods[Math.min(e.target.valueAsNumber, startIndex)], periods[e.target.valueAsNumber])} />
                 </div>
                 <div>
-                  <input type="month" aria-label="上牌开始月份" min={periods[0]} max={period} value={start}
-                    onChange={e => changeRange(e.target.value, period)} />
-                  <span>至</span>
-                  <input type="month" aria-label="上牌月份" min={periods[0]} max={latest} value={period}
+                  <select aria-label="First registration month" value={start} onChange={e => changeRange(e.target.value, period)}>
+                    {!periods.includes(start) && <option disabled value={start}>{start}</option>}
+                    {periods.slice(0, endIndex + 1).map(key => <option key={key}>{key}</option>)}
+                  </select>
+                  <span>to</span>
+                  <select aria-label="Registration month" value={period}
                     onChange={e => {
                       const value = e.target.value;
                       if (typeof mode !== "string") changeRange(value < start ? value : start, value);
                       else if (periods.includes(value)) setMonth(value);
-                    }} />
+                    }}>
+                    {periods.map(key => <option key={key}>{key}</option>)}
+                  </select>
                 </div>
-                {missing.length > 0 ? <small role="status">缺少 {missing.join("、")}，不计算区间合计。</small>
-                  : !chosenMode && periods.length < 12 && <small>历史不足 12 个月，当前显示单月。</small>}
+                {missing.length > 0 && <small role="status">Missing {missing.join(", ")}. Period total unavailable.</small>}
               </div>}
               {vehicles.map(([key, label]) => key === "bev" && filters.powertrain?.length ? null : <button key={key} aria-pressed={key === vehicle}
                 className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
             </div>
-            {vehicle === "deck" && <small>SwissDeck · Car / SUV / MPV / Pickup，跨乘用车与轻型商用车统计。</small>}
+            {vehicle === "deck" && <small>SwissDeck: cars, SUVs, MPVs and pickups.</small>}
             {period && vehicle === "deck" && periods.some(p => p >= start && p <= period && !report?.months[p]?.deck)
-              ? <p role="status">所选时段缺少 SwissDeck 分类，请从统一月更入口重新导入含「车型类别」的分州表。</p>
+              ? <p role="status">Missing vehicle categories. Reimport the canton report in JATO Monthly Update.</p>
               : period && report?.options?.make?.length && vehicle !== "lcv" ?
-              <BrandComparison radius={{ km, setKm, excludeAI, setExcludeAI, auto: view === "network" && (!planning || overlay) }}
+              <BrandComparison radius={{ km, setKm, weighted, setWeighted, excludeAI, setExcludeAI, auto: view === "network" && (!planning || overlay) }}
                 region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={networkMakes?.length ? networkMakes : report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
                 setSelected(code);
                 if (view === "network" && report.plannedDealers?.length) {
@@ -683,93 +692,98 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
                 }
                 if (filters.make?.length !== 1 || filters.make[0] !== make) setFilters({ ...filters, make: [make] });
               }} /> : !period || !report?.options?.make?.length ? <NetworkSnapshot canton={selected} /> : null}
-            <div className="swiss-data">
-              <div>分州文件合计<strong>{format(Object.keys(counts).length ? total : undefined)}</strong></div>
-              <div>瑞士州合计 ({mapped.length}/26)<strong>{format(mapped.length ? mappedTotal : undefined)}</strong></div>
-              <div>列支敦士登 FL<strong>{format(counts.FL)}</strong></div>
-              <div>未知地区<strong>{format(counts.unknown)}</strong></div>
-            </div>
+            <details className="swiss-tools">
+              <summary>Registration totals</summary>
+              <div className="swiss-data">
+                <div>Report total<strong>{format(Object.keys(counts).length ? total : undefined)}</strong></div>
+                <div>Swiss cantons ({mapped.length}/26)<strong>{format(mapped.length ? mappedTotal : undefined)}</strong></div>
+                <div>Liechtenstein<strong>{format(counts.FL)}</strong></div>
+                <div>Unknown<strong>{format(counts.unknown)}</strong></div>
+              </div>
+            </details>
             {period && !missing.length && filters.model?.length && (vehicle === "cars" || vehicle === "bev") ?
               <SwissMarketShare start={start} period={period} canton={selected} filters={filters} bev={vehicle === "bev"} /> : null}
-            {!period && <p role="status">尚未发布瑞士分州月报。请联系管理员导入数据。</p>}
+            {!period && <p role="status">No canton reports published.</p>}
             {filtering && data.unavailable?.some(p => p >= start && p <= period)
-              ? <p role="status">所选时段缺少所选字段的分州明细，请重新导入完整月表。</p>
-              : filtering && !Object.keys(counts).length && <p role="status">所选时段没有完整的筛选记录。</p>}
-            {period && vehicle === "bev" && !current.bev && <p role="status">{mode === "month" ? "本月" : "所选时段"}没有 BEV 乘用车记录。请使用含动力分类的分州月报，缺失不代表零辆。</p>}
-            {partial && <p role="status">部分州缺少乘用车或轻型商用车记录，合计仅含已提供的数据。</p>}
-            {(dealers.length > 0 || showLeaders) && <section className="swiss-detail" aria-label={dealers.length ? "本页网点与上牌" : "瑞士各州上牌排名"}>
+              ? <p role="status">Incomplete filter data. Reimport the full report.</p>
+              : filtering && !Object.keys(counts).length && <p role="status">No complete records for these filters.</p>}
+            {period && vehicle === "bev" && !current.bev && <p role="status">BEV data unavailable for this {mode === "month" ? "month" : "period"}.</p>}
+            {partial && <p role="status">Partial total: missing car or LCV data.</p>}
+            {(dealers.length > 0 || showLeaders) && <section className="swiss-detail" aria-label={dealers.length ? "Sites and registrations" : "Canton rankings"}>
               {dealers.length > 0 && <>
-                <strong>本页网点所在州 · {pinned.size}/26</strong>
-                {unmatched > 0 && <p>{unmatched} 行无法唯一匹配瑞士州界，未计入。</p>}
-                {canCompare ? <p>所在州{scope}上牌 {format(pinnedTotal)} 辆，占瑞士{scope} {(100 * pinnedTotal / mappedTotal).toFixed(1)}%</p>
-                  : <p>州数据或坐标不完整，或上牌合计为零，暂不计算占比。</p>}
+                <strong>Cantons with pins · {pinned.size}/26</strong>
+                {unmatched > 0 && <p>{unmatched} unmatched. Excluded from totals.</p>}
+                {canCompare ? <p>{format(pinnedTotal)}{scope} registrations · {(100 * pinnedTotal / mappedTotal).toFixed(1)}% of Swiss{scope} registrations</p>
+                  : <p>Canton share unavailable.</p>}
               </>}
               {showLeaders && <details className="swiss-tools">
                 <summary>
-                  {mode === "ytd" ? `1–${Number(period.slice(-2))} 月累计` : modeLabel(mode)} · {rankScope}上牌{rankGrowth && "净增"}{gaps.length ? `前 ${gaps.length} 名` : "排名"}
-                  <span> · {rankGrowth ? "去年同期 → 本期" : `占瑞士${scope}上牌比例`}</span>
+                  {modeLabel(mode)} · {rankScope} · {rankGrowth ? "YoY increase" : "Registrations"}{gaps.length ? ` · Top ${gaps.length}` : ""}
                 </summary>
                 <div className="swiss-gap-controls">
                   <label>
                     <input type="checkbox" checked={rankGrowth} onChange={e => setRankGrowth(e.target.checked)} />
-                    按同比净增排名
+                    Rank by YoY increase
                   </label>
                 </div>
                 {!gaps.length && <p role="status">{gapRows.length !== ranking.length
-                  ? rankGrowth ? "26 州本期或去年同期不完整，暂不排名。" : "26 州数据不完整，暂不排名。"
-                  : rankScope + (rankGrowth ? "本期无同比净增。" : "本期无上牌。")}</p>}
+                  ? rankGrowth ? "Missing current or prior-year data." : "Incomplete canton data."
+                  : rankScope + (rankGrowth ? ": no YoY increase." : ": no registrations.")}</p>}
                 <div>{gaps.map(({ code, count, prior, rankValue }, index) => (
                   <button type="button" key={code} aria-pressed={selected === code}
                     onClick={() => setSelected(code)}>
                     {index + 1}. {names[code]} · {prior === null
-                      ? `${format(count)} 辆 · ${(100 * count / gapTotal).toFixed(1)}%`
-                      : `${format(prior)} → ${format(count)} 辆 · +${format(rankValue)}`}
+                      ? `${format(count)} · ${(100 * count / gapTotal).toFixed(1)}%`
+                      : `${format(prior)} → ${format(count)} · +${format(rankValue)}`}
                   </button>
                 ))}</div>
               </details>}
-              {dealers.length > 0 && <div className="swiss-legend">按州界估算，{planning ? "仅含筛选后的规划网点" : "仅含手动标点"}，不代表人口或商圈覆盖率。</div>}
+              {dealers.length > 0 && <div className="swiss-legend">Canton share, not local reach.</div>}
             </section>}
-            <div className="swiss-legend">0 <i /> {format(max)} 辆 · 灰色：无记录</div>
-            <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "各州排名 · 辆"}</h2>
-            {period && (selected || allCantons) && <div className="swiss-legend">
-              {!selected && <strong>瑞士 26 州 · {mode === "month" ? "本月" : modeLabel(mode)} {format(mappedTotal)} 辆</strong>}
-              <span>{compareLastYear(data.months, period, vehicle, trendCanton, mode)}</span>
-              {offerYtd && <span>{compareLastYear(data.months, period, vehicle, trendCanton, "ytd")}</span>}
-              {vehicle === "bev" && (!selected || selectedCount != null) && <>
-                {bevMix(data.months, period, trendCanton, mode)}
-                {offerYtd && bevMix(data.months, period, trendCanton, "ytd")}
-              </>}
-            </div>}
+            <div className="swiss-legend">0 <i /> {format(max)} · Grey: no data</div>
+            <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "Registrations by canton"}</h2>
+            {!selected && allCantons && <strong>Switzerland · {modeLabel(mode)} {format(mappedTotal)}</strong>}
             {!selected && !allCantons && mapped.length > 0 &&
-              <div className="swiss-legend">瑞士 26 州数据不完整，暂不计算全国趋势。</div>}
+              <div className="swiss-legend">National trend unavailable: incomplete canton data.</div>}
             {selected && canCompare && <div className="swiss-legend" role="status">
-              {pinned.has(selected) ? "本州已有标点，再增设网点不会扩大州级统计范围。"
-                : pinned.size ? `若在本州设点，所在州${scope}上牌占比将达 ${(100 * (pinnedTotal + selectedCount) / mappedTotal).toFixed(1)}%（增加 ${(100 * selectedCount / mappedTotal).toFixed(1)} 个百分点）。不代表新增销量。`
-                  : `本州占瑞士${scope}上牌的 ${(100 * selectedCount / mappedTotal).toFixed(1)}%，不代表门店销量。`}
+              {pinned.has(selected) ? "Canton already included."
+                : pinned.size ? `With this canton: ${(100 * (pinnedTotal + selectedCount) / mappedTotal).toFixed(1)}% (+${(100 * selectedCount / mappedTotal).toFixed(1)} pp) of Swiss${scope} registrations.`
+                  : `Canton share of Swiss${scope} registrations: ${(100 * selectedCount / mappedTotal).toFixed(1)}%.`}
             </div>}
+            {period && (selected || allCantons) && <details className="swiss-tools">
+              <summary>Registration trends</summary>
+              <div className="swiss-legend">
+                <span>{compareLastYear(data.months, period, vehicle, trendCanton, mode)}</span>
+                {offerYtd && <span>{compareLastYear(data.months, period, vehicle, trendCanton, "ytd")}</span>}
+                {vehicle === "bev" && (!selected || selectedCount != null) && <>
+                  {bevMix(data.months, period, trendCanton, mode)}
+                  {offerYtd && bevMix(data.months, period, trendCanton, "ytd")}
+                </>}
+              </div>
+            </details>}
           </div>
-          <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}${pinned.has(code) ? " · 有标点" : ""}`}
+          <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}${pinned.has(code) ? " · Pinned" : ""}`}
             ref={code === selected ? selectedRow : null} onClick={() => setSelected(selected === code ? "" : code)}>
-            <b>{code}</b><span>{names[code]}{pinned.has(code) && " · 有标点"}</span><strong>{format(count)}</strong>
+            <b>{code}</b><span>{names[code]}{pinned.has(code) && " · Pinned"}</span><strong>{format(count)}</strong>
           </button>)}</div>
         </>}
         </>
       </SwissBusinessMap>
     </Suspense>
     </div>
-    {registrations && <p>JATO 瑞士分州月报 · 合计含列支敦士登和未知地区，地图仅显示瑞士 26 州。
-      {data?.updatedAt && `最近发布：${new Date(data.updatedAt).toLocaleString()}`}
+    {registrations && <p>JATO · Swiss registrations
+      {data?.updatedAt && ` · ${new Date(data.updatedAt).toLocaleDateString("en-GB")}`}
       <a href={geo.source}> © swisstopo · geoBoundaries (2022)</a></p>}
     {!planning && <details className="card swiss-tools">
-      <summary>叠加门店坐标 · 估算人口覆盖（仅本页，不保存）</summary>
-      <p>在线定位会请求相应区域的地图。门店名称与地址仅在点击外部地图链接时传给地图服务。</p>
-      <label>每行一个门店：名称、纬度、经度（WGS84）、地址（选填），用逗号或制表符分隔。
+      <summary>Test site locations · Not saved</summary>
+      <p>Only external map links share site names and addresses.</p>
+      <label>One site per line: name, latitude, longitude, optional address (WGS84).
         <textarea rows={4} value={locations} onChange={event => setLocations(event.target.value)} />
       </label>
-      {invalid > 0 && <p role="alert">{invalid} 行格式无效或超出地图范围，未显示。</p>}
+      {invalid > 0 && <p role="alert">{invalid} invalid or out-of-range.</p>}
     </details>}
     {registrations && admin && <Link to="/data/jato-monthly-update">
-      瑞士分州月更 · JATO Monthly Update
+      JATO Monthly Update
     </Link>}
   </section>;
 }

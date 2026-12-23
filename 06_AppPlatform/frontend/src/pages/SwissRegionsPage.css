@@ -193,6 +193,9 @@
 .swiss-match button { display: block; padding: 3px 0; }
 .swiss-match select { margin-left: 5px; border: 1px solid #cbd9ea; border-radius: 5px; padding: 3px 6px; }
 .swiss-match small { color: #43596f; font-size: 12px; }
+.swiss-match .swiss-method { border: 0; padding: 3px; gap: 2px; border-radius: 9px; }
+.swiss-method button { flex: 1; padding: 5px 3px; text-align: center; border-radius: 7px; }
+.swiss-method button[aria-pressed=true] { color: #15457c; background: white; font-weight: 600; }
 .swiss-page .swiss-radius { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .swiss-page .swiss-radius button { padding: 5px 0; background: white; border: 1px solid #cee0fc; border-radius: 7px; text-align: center; font-size: 12px; }
 .swiss-page .swiss-radius button[aria-pressed=true] { color: white; background: #1961bb; }
@@ -240,8 +243,8 @@
   appearance: none; width: 15px; height: 15px; border: 2px solid white; border-radius: 50%;
   background: #1663c7; box-shadow: 0 0 0 1px #1663c7;
 }
-.swiss-time input[type=month], .swiss-time button:disabled { font: inherit; color: inherit; }
-.swiss-time input[type=month] { min-width: 0; width: min(45%, 140px); border: 1px solid #dde5ee; border-radius: 5px; padding: 2px; }
+.swiss-time select, .swiss-time button:disabled { font: inherit; color: inherit; }
+.swiss-time select { min-width: 0; width: min(45%, 140px); border: 1px solid #dde5ee; border-radius: 5px; padding: 4px; background: white; }
 .swiss-time button:not(.swiss-switch button) { border: none; background: none; color: #175ec2; font: inherit; cursor: pointer; }
 .swiss-time button:disabled { opacity: .5; }
 .swiss-time small { color: #935200; }

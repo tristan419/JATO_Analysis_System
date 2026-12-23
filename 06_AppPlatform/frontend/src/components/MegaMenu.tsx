@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useMatch } from "react-router-dom";
 
 import { useAuth } from "../contexts/AuthContext";
 import { warmPage } from "../pageImports";
@@ -19,6 +19,21 @@ const RoleUpgradeModal = lazy(() =>
 const MEGA_MENU_PANEL_WIDTH = 520;
 const MEGA_MENU_DROPDOWN_WIDTH = 240;
 const MEGA_MENU_VIEWPORT_MARGIN = 16;
+
+function englishSubItem(sub: MegaMenuSubItem): MegaMenuSubItem {
+  const label = sub.to === "/market/msrp-monitor" ? "MSRP Monitor" : sub.label;
+  return { ...sub, label, sublabel: "" };
+}
+
+function englishMenuItem(item: MegaMenuItem): MegaMenuItem {
+  if (item.type === "link") return { ...item, sublabel: "" };
+  if (item.type === "dropdown") return { ...item, sublabel: "", items: item.items.map(englishSubItem) };
+  const groups = item.groups.map(group => ({
+    title: group.title.split(" / ")[0],
+    items: group.items.map(englishSubItem),
+  }));
+  return { ...item, sublabel: "", groups };
+}
 
 function isSubItemActive(to: string, location: { pathname: string; search: string }): boolean {
   const [targetPath, targetSearch = ""] = to.split("?");
@@ -71,7 +86,7 @@ function MegaMenuPanelLink({ sub, onClick }: { sub: MegaMenuSubItem; onClick: ()
     <Link to={sub.to} className={`mega-menu-panel-link${active ? " active" : ""}`} role="menuitem" onClick={onClick}
       onMouseEnter={anticipate} onMouseLeave={cancel} onFocus={anticipate} onBlur={cancel}>
       <span className="mega-menu-panel-link-label">{sub.label}</span>
-      <span className="mega-menu-panel-link-sublabel">{sub.sublabel}</span>
+      {sub.sublabel && <span className="mega-menu-panel-link-sublabel">{sub.sublabel}</span>}
     </Link>
   );
 }
@@ -129,7 +144,7 @@ function MegaMenuDropdown({
       onMouseLeave={() => { if (hoverSupported.current && open) onClose(); }}>
       <button type="button" className={`mega-menu-trigger${isActive ? " active" : ""}`} aria-haspopup="true" aria-expanded={open} onClick={handleTriggerClick}>
         <span className="mega-menu-trigger-label">{item.label}</span>
-        <span className="mega-menu-trigger-sublabel">{item.sublabel}</span>
+        {item.sublabel && <span className="mega-menu-trigger-sublabel">{item.sublabel}</span>}
         <span className="mega-menu-chevron" aria-hidden="true" />
       </button>
       <MegaMenuPanel item={item} open={open} onClose={onClose} />
@@ -139,6 +154,7 @@ function MegaMenuDropdown({
 
 export function MegaMenu() {
   const location = useLocation();
+  const englishOnly = useMatch("/market/swiss-regions") !== null;
   const { user, logout } = useAuth();
   const [openId, setOpenId] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
@@ -148,12 +164,12 @@ export function MegaMenu() {
   const activeId = getActiveMegaMenuId(location.pathname);
   const closeAll = useCallback(() => setOpenId(null), []);
 
-  const filteredItems = useMemo(
-    () => filterMenuByRole(MEGA_MENU_ITEMS, user?.role ?? "viewer", [
+  const filteredItems = useMemo(() => {
+    const items = filterMenuByRole(MEGA_MENU_ITEMS, user?.role ?? "viewer", [
       user?.primaryCountry ?? "", ...(user?.secondaryCountries ?? []),
-    ]),
-    [user],
-  );
+    ]);
+    return englishOnly ? items.map(englishMenuItem) : items;
+  }, [user, englishOnly]);
 
   useEffect(() => { setNavOpen(false); setOpenId(null); }, [location.pathname]);
 
@@ -172,14 +188,15 @@ export function MegaMenu() {
 
   return (
     <>
-      <button type="button" className={`top-bar-menu-toggle${navOpen ? " is-open" : ""}`} aria-expanded={navOpen} aria-controls="primary-navigation" aria-label={navOpen ? "收起主导航" : "展开主导航"} onClick={() => setNavOpen((c) => !c)}>
+      <button type="button" className={`top-bar-menu-toggle${navOpen ? " is-open" : ""}`} aria-expanded={navOpen} aria-controls="primary-navigation"
+        aria-label={englishOnly ? (navOpen ? "Close navigation" : "Open navigation") : (navOpen ? "收起主导航" : "展开主导航")} onClick={() => setNavOpen((c) => !c)}>
         <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
       </button>
 
       <nav className="mega-menu" aria-label="Primary">
         {filteredItems.map((item) => {
           if (item.type === "link") {
-            return <Link key={item.id} to={item.to} className={`mega-menu-link${activeId === item.id ? " active" : ""}`}><span className="mega-menu-link-label">{item.label}</span><span className="mega-menu-link-sublabel">{item.sublabel}</span></Link>;
+            return <Link key={item.id} to={item.to} className={`mega-menu-link${activeId === item.id ? " active" : ""}`}><span className="mega-menu-link-label">{item.label}</span>{item.sublabel && <span className="mega-menu-link-sublabel">{item.sublabel}</span>}</Link>;
           }
           return <MegaMenuDropdown key={item.id} item={item} open={openId === item.id} onToggle={() => toggleDropdown(item.id)} onClose={closeAll} />;
         })}
@@ -248,7 +265,7 @@ export function MegaMenu() {
         <div className="mega-menu-drawer-inner">
           {filteredItems.map((item) => {
             if (item.type === "link") {
-              return <Link key={item.id} to={item.to} className={`mega-menu-drawer-link${activeId === item.id ? " active" : ""}`} onClick={() => setNavOpen(false)}><span className="mega-menu-drawer-link-label">{item.label}</span><span className="mega-menu-drawer-link-sublabel">{item.sublabel}</span></Link>;
+              return <Link key={item.id} to={item.to} className={`mega-menu-drawer-link${activeId === item.id ? " active" : ""}`} onClick={() => setNavOpen(false)}><span className="mega-menu-drawer-link-label">{item.label}</span>{item.sublabel && <span className="mega-menu-drawer-link-sublabel">{item.sublabel}</span>}</Link>;
             }
             return <DrawerAccordion key={item.id} item={item} activeId={activeId} onNavigate={() => setNavOpen(false)} />;
           })}
@@ -262,8 +279,8 @@ export function MegaMenu() {
                 <span className="mega-menu-username">{user.displayName ?? user.username}</span>
                 <span className="mega-menu-role">{user.role}</span>
                 {user.email ? <span style={{ fontSize: 11, color: "#94a3b8" }}>{user.email}</span> : null}
-                <Link to="/account/profile" className="mega-menu-signin" onClick={() => setNavOpen(false)}>国家偏好</Link>
-                <Link to="/route-diagnostics" className="mega-menu-signin" onClick={() => setNavOpen(false)}>路由诊断</Link>
+                <Link to="/account/profile" className="mega-menu-signin" onClick={() => setNavOpen(false)}>{englishOnly ? "Edit Profile" : "国家偏好"}</Link>
+                <Link to="/route-diagnostics" className="mega-menu-signin" onClick={() => setNavOpen(false)}>{englishOnly ? "Route Diagnostics" : "路由诊断"}</Link>
                 <button type="button" className="mega-menu-signout" onClick={() => { logout(); setNavOpen(false); }}>Sign out</button>
               </div>
             ) : (
@@ -275,7 +292,7 @@ export function MegaMenu() {
 
       {showUpgrade && (
         <Suspense fallback={null}>
-          <RoleUpgradeModal currentRole={user?.role ?? "viewer"} onClose={() => setShowUpgrade(false)} />
+          <RoleUpgradeModal currentRole={user?.role ?? "viewer"} englishOnly={englishOnly} onClose={() => setShowUpgrade(false)} />
         </Suspense>
       )}
     </>
@@ -292,7 +309,7 @@ function DrawerAccordion({
     <div className="mega-menu-drawer-accordion">
       <button type="button" className={`mega-menu-drawer-accordion-trigger${activeId === item.id ? " active" : ""}`} aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
         <span className="mega-menu-drawer-accordion-label">{item.label}</span>
-        <span className="mega-menu-drawer-accordion-sublabel">{item.sublabel}</span>
+        {item.sublabel && <span className="mega-menu-drawer-accordion-sublabel">{item.sublabel}</span>}
         <span className={`mega-menu-chevron${expanded ? " is-open" : ""}`} aria-hidden="true" />
       </button>
       <div className={`mega-menu-drawer-accordion-panel${expanded ? " is-open" : ""}`}>
@@ -300,9 +317,9 @@ function DrawerAccordion({
           ? groups.map((group) => (
               <div key={group.title} className="mega-menu-drawer-group">
                 <span className="mega-menu-drawer-group-title">{group.title}</span>
-                {group.items.map((sub) => <Link key={sub.to} to={sub.to} className="mega-menu-drawer-sublink" onClick={onNavigate}>{sub.label} / {sub.sublabel}</Link>)}
+                {group.items.map((sub) => <Link key={sub.to} to={sub.to} className="mega-menu-drawer-sublink" onClick={onNavigate}>{sub.label}{sub.sublabel && ` / ${sub.sublabel}`}</Link>)}
               </div>))
-          : items.map((sub) => <Link key={sub.to} to={sub.to} className="mega-menu-drawer-sublink" onClick={onNavigate}>{sub.label} / {sub.sublabel}</Link>)}
+          : items.map((sub) => <Link key={sub.to} to={sub.to} className="mega-menu-drawer-sublink" onClick={onNavigate}>{sub.label}{sub.sublabel && ` / ${sub.sublabel}`}</Link>)}
       </div>
     </div>
   );

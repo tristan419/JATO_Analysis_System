@@ -10,7 +10,7 @@ afterEach(() => { cleanup(); request.mockReset(); });
 const filters = { model: ["X"], make: ["A"] };
 const model = {
   make: "A", model: "X", units: 15, segments: [{
-    segment: "SUV C", units: 15, market: 50, powertrains: [
+    segment: "SUV C及以上", units: 15, market: 50, powertrains: [
       { name: "BEV", units: 10, market: 20 }, { name: "PHEV", units: 5, market: 30 },
     ],
   }],
@@ -27,14 +27,14 @@ it("requests a single cross-year interval without changing the selected canton",
 it("shows all three market levels, clearing old results on geography, month or BEV changes", async () => {
   request.mockResolvedValueOnce({ market: 100, shares: [model] }).mockResolvedValueOnce({ shares: null });
   const { rerender } = render(<SwissMarketShare period="2026-11" canton="ZH" filters={filters} bev={false} />);
-  fireEvent.click(await screen.findByText(/A X · 总 MS 15.00% · 15 \/ 100/));
-  expect(screen.getByText(/同级 MS 30.00% · 15 \/ 50/)).toBeTruthy();
-  expect(screen.getByText(/BEV · 同级同动力 MS 50.00% · 10 \/ 20/)).toBeTruthy();
-  expect(screen.getByText(/PHEV · 同级同动力 MS 16.67% · 5 \/ 30/)).toBeTruthy();
+  fireEvent.click(await screen.findByText(/A X · Overall 15.00% · 15 \/ 100/));
+  expect(screen.getByText(/SUV C and above · Segment 30.00% · 15 \/ 50/)).toBeTruthy();
+  expect(screen.getByText(/BEV · Within segment and powertrain 50.00% · 10 \/ 20/)).toBeTruthy();
+  expect(screen.getByText(/PHEV · Within segment and powertrain 16.67% · 5 \/ 30/)).toBeTruthy();
   expect(request.mock.calls[0][0]).toContain("share_period=2026-11&share_canton=ZH");
   rerender(<SwissMarketShare period="2026-10" canton="" filters={filters} bev />);
   expect(screen.queryByText(/15.00%/)).toBeNull();
-  expect(await screen.findByText(/本月缺少车型/)).toBeTruthy();
+  expect(await screen.findByText(/Incomplete model/)).toBeTruthy();
   expect(request.mock.calls[1][0]).toMatch(/share_period=2026-10$/);
   expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ ...filters, powertrain: ["BEV"] });
 });
@@ -44,7 +44,7 @@ it("separates explicit zero from zero denominators and incomplete canton coverag
     { segment: "SUV C", units: null, market: 5, powertrains: [{ name: "BEV", units: 0, market: 0 }] },
   ] }] });
   render(<SwissMarketShare period="2026-10" canton="" filters={filters} bev={false} />);
-  expect(await screen.findByText(/总 MS 0.00% · 0 \/ 100/)).toBeTruthy();
-  expect(screen.getByText(/同级 MS — · 记录不全/)).toBeTruthy();
-  expect(screen.getByText(/同级同动力 MS — · 市场为零/)).toBeTruthy();
+  expect(await screen.findByText(/Overall 0.00% · 0 \/ 100/)).toBeTruthy();
+  expect(screen.getByText(/Segment — · Incomplete data/)).toBeTruthy();
+  expect(screen.getByText(/Within segment and powertrain — · No registrations/)).toBeTruthy();
 });

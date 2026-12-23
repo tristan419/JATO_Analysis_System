@@ -65,7 +65,7 @@ export async function nearby(point: Point, signal: AbortSignal, charging = false
     const access = charging && vehicle && vehicle !== "yes" ? vehicle : t.access;
     if (charging && (t.amenity !== "charging_station" || t.access === "private" || t.access === "no"
       || access === "no" || access === "private")) return [];
-    const name = t.name || (charging && (t.operator || t.brand || "未命名充电站"));
+    const name = t.name || (charging && (t.operator || t.brand || "Unnamed charging station"));
     if (!name) return [];
     const street = [t["addr:street"], t["addr:housenumber"]].filter(Boolean).join(" ");
     const city = [t["addr:postcode"], t["addr:city"]].filter(Boolean).join(" ");
@@ -74,7 +74,7 @@ export async function nearby(point: Point, signal: AbortSignal, charging = false
       charging, distanceM: distanceM(point, lat, lon), access,
       accessConditional: t["motorcar:conditional"] || t["motor_vehicle:conditional"] || t["vehicle:conditional"] || t["access:conditional"],
       maxSocketKw: charging ? maxSocketKw(t) : undefined,
-      brand: t.brand, service: charging ? "充电站" : t.shop === "car" ? "汽车销售" : t.shop === "car_repair" ? "汽车维修" : undefined,
+      brand: t.brand, service: charging ? "Charging station" : t.shop === "car" ? "Sales" : t.shop === "car_repair" ? "Repairs" : undefined,
       phone: t.phone || t["contact:phone"], website: /^https?:\/\//i.test(website) ? website : undefined,
       source: `https://www.openstreetmap.org/${shop.type}/${shop.id}` }];
   });

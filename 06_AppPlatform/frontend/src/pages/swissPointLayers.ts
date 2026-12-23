@@ -1,7 +1,7 @@
 import { Popup, type ExpressionSpecification, type GeoJSONSource, type Map as StreetMap, type MapLayerMouseEvent } from "maplibre-gl";
 import type { Business, Point } from "./swissBusinesses";
 
-export const pointModes = { dots: "散点", cluster: "聚合", heat: "热力图", grid: "网格" };
+export const pointModes = { dots: "Points", cluster: "Clusters", heat: "Heatmap", grid: "Grid" };
 export type PointMode = keyof typeof pointModes;
 
 type Cell = { members: number[]; ring: [number, number][] };
@@ -103,7 +103,7 @@ export function drawSiteLayer(view: StreetMap, mode: PointMode, points: Business
     const list = document.createElement("div");
     list.className = "swiss-cell-hits";
     const title = document.createElement("strong");
-    title.textContent = "格内点位 · " + indices.length;
+    title.textContent = "Sites in cell · " + indices.length;
     list.append(title);
     for (const i of indices) {
       const row = document.createElement("button");

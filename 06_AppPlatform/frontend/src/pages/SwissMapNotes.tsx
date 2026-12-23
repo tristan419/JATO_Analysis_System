@@ -35,7 +35,7 @@ export function SwissMapNotes({ view, notes, change, focused }: {
       const rect = canvas.getBoundingClientRect();
       const { lng, lat } = view.unproject([event.clientX - rect.left, event.clientY - rect.top]);
       if (lng < 5.9 || lng > 10.5 || lat < 45.8 || lat > 47.9) {
-        setError("请在瑞士地图范围内选点。");
+        setError("Choose a location in Switzerland.");
         return;
       }
       edit({ id: "", text: "", lon: lng, lat });
@@ -60,7 +60,7 @@ export function SwissMapNotes({ view, notes, change, focused }: {
       button.disabled = editing || placing;
       button.onclick = event => { event.stopPropagation(); edit(note); };
       const marker = new Marker({ element: button, anchor: "bottom" }).setLngLat([note.lon, note.lat]).addTo(view);
-      button.setAttribute("aria-label", "地图备注：" + note.text);
+      button.setAttribute("aria-label", "Map note: " + note.text);
       return marker;
     });
     return () => pins.forEach(pin => pin.remove());
@@ -74,7 +74,7 @@ export function SwissMapNotes({ view, notes, change, focused }: {
   }, [view, lat, lon]);
 
   async function save(remove = false): Promise<void> {
-    if (!draft || busy || (remove && !window.confirm("删除这条地图备注？"))) return;
+    if (!draft || busy || (remove && !window.confirm("Delete this map note?"))) return;
     setBusy(true);
     setError("");
     try {
@@ -86,30 +86,30 @@ export function SwissMapNotes({ view, notes, change, focused }: {
       if (!remove) setVisible(true);
       edit();
     } catch (err) {
-      setError(err instanceof Error && err.message.startsWith("409 ") ? err.message.slice(4) : "未能保存更改，请重试。");
+      setError(err instanceof Error && err.message.startsWith("409 ") ? "Note limit reached. Delete a note first." : "Could not save changes. Try again.");
     } finally { setBusy(false); }
   }
 
   return <details ref={panel} className="swiss-more swiss-notes" onToggle={e => {
     if (!e.currentTarget.open && placing) edit();
   }}>
-    <summary>地图备注 · {notes.length}{draft && " · 编辑中"}</summary>
-    <small>仅自己可见 · 随账号保存，不计入网点和覆盖率</small>
+    <summary>Map notes · {notes.length}{draft && " · Editing"}</summary>
+    <small>Private · Saved to your account</small>
     {draft ? <>
       <small>{draft.lat.toFixed(5)}, {draft.lon.toFixed(5)}</small>
-      <textarea autoFocus aria-label="备注内容" placeholder="记录选址理由、待核实信息…" rows={3} maxLength={500}
+      <textarea autoFocus aria-label="Note text" placeholder="Add a note…" rows={3} maxLength={500}
         value={draft.text} disabled={busy} onChange={e => setDraft({ ...draft, text: e.target.value })} />
       <div className="swiss-brands">
-        <button disabled={busy || !draft.text.trim()} onClick={() => void save()}>保存备注</button>
-        <button disabled={busy} onClick={() => edit()}>取消</button>
-        {draft.id && <button disabled={busy} onClick={() => void save(true)}>删除备注</button>}
+        <button disabled={busy || !draft.text.trim()} onClick={() => void save()}>Save note</button>
+        <button disabled={busy} onClick={() => edit()}>Cancel</button>
+        {draft.id && <button disabled={busy} onClick={() => void save(true)}>Delete note</button>}
       </div>
     </> : <>
       <div className="swiss-brands">
         <button disabled={!view} aria-pressed={placing} onClick={() => { setError(""); setPlacing(!placing); }}>
-          {placing ? "点击地图选点 · 取消" : "＋ 在地图上标注"}</button>
-        {focused && <button onClick={() => edit({ lat: focused.lat, lon: focused.lon, id: "", text: focused.name + " · " })}>备注所选门店</button>}
-        {!!notes.length && <button onClick={() => setVisible(!visible)}>{visible ? "隐藏标记" : "显示标记"}</button>}
+          {placing ? "Pick a point · Cancel" : "+ Add map note"}</button>
+        {focused && <button onClick={() => edit({ lat: focused.lat, lon: focused.lon, id: "", text: focused.name + " · " })}>Note selected site</button>}
+        {!!notes.length && <button onClick={() => setVisible(!visible)}>{visible ? "Hide pins" : "Show pins"}</button>}
       </div>
       <div className="swiss-note-list">{notes.map(note => <button key={note.id} onClick={() => {
         edit(note);

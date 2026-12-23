@@ -48,10 +48,10 @@ export function populationReach(grid: Grid, dealers: Point[], km: number, compar
 export type Candidate = { place: Business; included: boolean };
 
 export function RadiusControl({ km, setKm }: { km: number; setKm: (value: number) => void }): ReactElement {
-  return <div role="group" aria-label="直线半径" className="swiss-radius">
+  return <div role="group" aria-label="Radius" className="swiss-radius">
     {[10, 15, 20, 25, 28, 30, 40, 50].map(r => <button key={r} type="button" aria-pressed={km === r}
       onClick={() => setKm(r)}>{r} km</button>)}
-    <label>自定义 <input type="number" min="1" max="400" step="any" key={km} defaultValue={km}
+    <label>Custom <input type="number" min="1" max="400" step="any" key={km} defaultValue={km}
       onBlur={event => {
         const input = event.currentTarget;
         if (input.validity.valid && input.value) setKm(input.valueAsNumber);
@@ -91,52 +91,50 @@ export function SwissPopulation({ dealers, trial, brand, candidates, onChange, l
   const plan = useMemo(() => grid && candidates.length ? compareSites(grid, dealers, candidates, km) : null,
     [grid, dealers, candidates, km]);
   const showBaseline = Boolean(dealers.length || trial);
-  const people = (n: number): string => n.toLocaleString("en-US") + " 人";
-  return <section className="swiss-detail swiss-reach" aria-label="门店人口覆盖">
-    <strong>{trial ? "选址试算 · " + trial.name : dealers.length ? "本页网点 · 瑞士人口覆盖估算" : "候选选址 · 人口覆盖估算"}</strong>
+  const people = (n: number): string => n.toLocaleString("en-US") + " people";
+  return <section className="swiss-detail swiss-reach" aria-label="Population reach">
+    <strong>{trial ? "Trial · " + trial.name : dealers.length ? "Residents within radius" : "Candidate reach"}</strong>
     <RadiusControl km={km} setKm={setKm} />
     <p aria-live="polite">{reach && reach.total > 0
       ? showBaseline && <>
-        {trial && <>{dealers.length ? "合并后 " : "仅此地点 "}</>}
-        <strong>{combined.toLocaleString("en-US")} 人 · {(100 * combined / reach.total).toFixed(2)}%</strong>
-        {trial && dealers.length > 0 && <><br />新增 {reach.extra.toLocaleString("en-US")} 人 · 重叠 {reach.overlap.toLocaleString("en-US")} 人</>}
+        {trial && <>{dealers.length ? "Combined " : "This site "}</>}
+        <strong>{people(combined)} · {(100 * combined / reach.total).toFixed(2)}%</strong>
+        {trial && dealers.length > 0 && <><br />New {people(reach.extra)} · Overlap {people(reach.overlap)}</>}
       </>
-      : failed || reach ? "人口网格暂不可用，请刷新重试。" : "加载瑞士人口网格…"}</p>
-    {brand && reach && reach.total > 0 && <details className="swiss-tools" aria-label="品牌样本人口对比">
-      <summary>{brand.label} · 仅样本覆盖 {reach.extra.toLocaleString("en-US")} 人</summary>
-      <p>{brand.label} · {brand.places.length} 条销售记录 · 样本覆盖 {sampleTotal.toLocaleString("en-US")} 人
-        <br />双方重叠 {reach.overlap.toLocaleString("en-US")} 人
-        {sampleTotal > 0 && <> · 占样本 {(100 * reach.overlap / sampleTotal).toFixed(1)}%</>}</p>
-      <small>仅取本次 3 km 搜索中 OSM 标注的销售点。按相同 {km} km 半径去重，扣除本页网点已覆盖人口。非品牌全国覆盖率。</small>
+      : failed || reach ? "Population unavailable. Refresh to retry." : "Loading population…"}</p>
+    {brand && reach && reach.total > 0 && <details className="swiss-tools" aria-label="Brand sample reach">
+      <summary>{brand.label} · Sample only: {people(reach.extra)}</summary>
+      <p>{brand.places.length} sales listings · {people(sampleTotal)}
+        <br />Overlap {people(reach.overlap)}
+        {sampleTotal > 0 && <> · {(100 * reach.overlap / sampleTotal).toFixed(1)}%</>}</p>
+      <small>OSM sites found within 3 km of the search point, not a national network.</small>
     </details>}
     {plan && plan.total > 0 && <details className="swiss-plan" open>
-      <summary>选址对比 · 已选 {plan.count}/{plan.rows.length} · {km} km</summary>
+      <summary>Candidate sites · {plan.count}/{plan.rows.length} · {km} km</summary>
       <p aria-live="polite">
-        {dealers.length ? "合并后" : "候选组合"} <b>{people(plan.reached + plan.extra)} · {((plan.reached + plan.extra) * 100 / plan.total).toFixed(2)}%</b>
-        <br />{dealers.length ? "较本页网点新增 " + people(plan.extra) + " · 重叠 " + people(plan.overlap) : "未提供基线，仅比较候选点。"}
-        <br />尚未覆盖 {people(plan.total - plan.reached - plan.extra)}
+        {dealers.length ? "Combined" : "Selected"} <b>{people(plan.reached + plan.extra)} · {((plan.reached + plan.extra) * 100 / plan.total).toFixed(2)}%</b>
+        <br />{dealers.length ? "New " + people(plan.extra) + " · Overlap " + people(plan.overlap) : "Candidates only."}
+        <br />Outside radius {people(plan.total - plan.reached - plan.extra)}
       </p>
       {plan.next && <p>{plan.next.extra
-        ? "未勾选中，" + plan.next.candidate.place.name + " 可再覆盖 " + people(plan.next.extra) + "，增量最高。"
-        : "未勾选地点均无新增覆盖。"}</p>}
+        ? "Best addition: " + plan.next.candidate.place.name + " · +" + people(plan.next.extra)
+        : "No incremental reach."}</p>}
       <ul>{plan.rows.map(({ candidate, extra, overlap }) => {
         const { place, included } = candidate;
         return <li key={place.source}>
           <label><input type="checkbox" checked={included} onChange={() => onChange(candidates.map(c =>
             c === candidate ? { ...c, included: !included } : c))} /> {place.name}</label>
           <span>{place.address}</span>
-          <b>{included ? "独有" : "可新增"} {people(extra)} · 重叠 {people(overlap)}</b>
-          {locate && <button type="button" onClick={() => locate(place)}>定位</button>}
-          <button type="button" onClick={() => onChange(candidates.filter(c => c !== candidate))}>移除</button>
+          <b>{included ? "Unique" : "New"} {people(extra)} · Overlap {people(overlap)}</b>
+          {locate && <button type="button" onClick={() => locate(place)}>Locate</button>}
+          <button type="button" onClick={() => onChange(candidates.filter(c => c !== candidate))}>Remove</button>
         </li>;
       })}</ul>
-      <small>紫色为候选点。相对本页网点及其他已选点计算，组合按人口网格去重。仅本页试算，不代表授权门店或实际客流。</small>
     </details>}
     <details className="swiss-tools">
-      <summary>2025 年底常住人口 · 直线半径去重</summary>
-      <p>{trial && "该地点仅供试算，不加入门店名单。"}按 1 km 网格中心估算，分母为瑞士常住人口 {reach?.total.toLocaleString("en-US") ?? "—"}。
-        官方将 1–3 人的小格统一计为 3，汇总后对这部分按全国总量校准。结果不代表车程或客流。</p>
-      <a href="https://statistik.admin.ch/en/asset/36856441" target="_blank" rel="noopener noreferrer">© 瑞士联邦统计局 · STATPOP 2025 · 2026-09-17 发布</a>
+      <summary>Within radius · Method</summary>
+      <p>Swiss residents: {reach?.total.toLocaleString("en-US") ?? "—"}. Count each 1 km cell once by its centre. Candidate gains exclude other selected sites.</p>
+      <a href="https://statistik.admin.ch/en/asset/36856441" target="_blank" rel="noopener noreferrer">FSO · STATPOP 2025</a>
     </details>
   </section>;
 }
