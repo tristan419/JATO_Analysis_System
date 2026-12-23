@@ -1,0 +1,52 @@
+import type { Point } from "./swissBusinesses";
+
+// Swiss ARE, NPVM 2023, car travel times (TTC_PW), CC BY 4.0:
+// https://doi.org/10.5281/zenodo.15755932. Zone centres in lookup/NO order.
+// For each destination pack four origins per byte (low bits first):
+// 0 ≤ 15, 1 ≤ 30, 2 ≤ 45, 3 > 45 minutes. Not real-time routing.
+export type Minutes = 15 | 30 | 45;
+export type DriveTime = (sites: Point[], minutes: Minutes) => (cell: number[]) => number;
+export type ReachMethod = "weighted" | "radius" | { drive: DriveTime; minutes: Minutes };
+
+export function readDriveTime(buffer: ArrayBuffer): DriveTime {
+  const size = new DataView(buffer).getUint32(0, true);
+  const stride = Math.ceil(size / 4);
+  if (!size || buffer.byteLength !== 4 + size * (8 + stride)) throw new Error("Invalid travel matrix");
+  const centres = new Float32Array(buffer, 4, size * 2);
+  const bands = new Uint8Array(buffer, 4 + size * 8);
+  const origins = new WeakMap<number[], number>();
+  function closest(lon: number, lat: number): number {
+    const scale = Math.cos(lat * Math.PI / 180);
+    let best = Infinity, zone = 0;
+    for (let i = 0; i < size; i++) {
+      const dy = centres[i * 2 + 1] - lat;
+      if (dy * dy >= best) continue;
+      const dx = (centres[i * 2] - lon) * scale;
+      const d = dx * dx + dy * dy;
+      if (d < best) { best = d; zone = i; }
+    }
+    return zone;
+  }
+  return (sites, minutes) => {
+    const offsets = sites.map(site => closest(site.lon, site.lat) * stride);
+    const limit = minutes / 15;
+    return cell => {
+      let i = origins.get(cell);
+      if (i === undefined) {
+        i = closest(cell[0], cell[1]);
+        origins.set(cell, i);
+      }
+      for (const offset of offsets) {
+        if (((bands[offset + (i >> 2)] >> ((i % 4) * 2)) & 3) < limit) return 1;
+      }
+      return 0;
+    };
+  };
+}
+
+export async function loadDriveTime(): Promise<DriveTime> {
+  const response = await fetch(new URL("../assets/swiss-npvm-2023.bin", import.meta.url));
+  if (!response.ok || !response.body) throw new Error("Travel matrix unavailable");
+  const data = response.body.pipeThrough(new DecompressionStream("gzip"));
+  return readDriveTime(await new Response(data).arrayBuffer());
+}

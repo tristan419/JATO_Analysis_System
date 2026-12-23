@@ -10,7 +10,7 @@ type Entry = { code: string; position: [number, number]; label: string; weight: 
 function sample(rows: (string | number)[][], prefix = ""): Entry[] {
   return rows.map(([x, y, title, code]) => ({
     position: [Number(x), Number(y)], code: String(code), weight: 1,
-    label: typeof title === "string" ? prefix + title : "Charging station sample",
+    label: typeof title === "string" ? prefix + title : "Public charging location",
   }));
 }
 

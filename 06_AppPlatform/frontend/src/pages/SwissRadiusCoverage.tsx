@@ -1,15 +1,17 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import cantonWeights from "../assets/swiss-canton-weights-2025.json";
 import residents from "../assets/swiss-residents-2025.json";
 import income from "../assets/swiss-income.json";
 import { contextPoints, districts, malls, samples } from "./swissContext";
 import { RadiusControl } from "./SwissPopulation";
 import { salesSites } from "./swissSales";
+import { loadDriveTime, type ReachMethod } from "./swissDriveTime";
 import type { Point } from "./swissBusinesses";
 
 // Straight-line planning scenario, not measured travel behaviour. Each cell
 // receives the strongest site's weight, never the sum of overlapping radii.
-export function proximity(sites: Point[], km: number, weighted = false) {
+export function proximity(sites: Point[], km: number, method: ReachMethod = "radius") {
+  if (typeof method === "object") return method.drive(sites, method.minutes);
   const rad = Math.PI / 180;
   const limit = Math.sin(km / 12742) ** 2;
   const inner = Math.sin(km / 25484) ** 2;
@@ -20,16 +22,16 @@ export function proximity(sites: Point[], km: number, weighted = false) {
       const d = Math.sin((y - lat) * rad / 2) ** 2
         + Math.cos(y * rad) * Math.cos(lat * rad) * Math.sin((x - lon) * rad / 2) ** 2;
       if (d > limit) continue;
-      if (!weighted || d <= inner) return 1;
+      if (method !== "weighted" || d <= inner) return 1;
       nearest = Math.min(nearest, d);
     }
     return nearest === Infinity ? 0 : Math.max(0, 2 * (1 - 12742 * Math.asin(Math.sqrt(nearest)) / km));
   };
 }
 
-export function cantonReach(sites: Point[], km: number, planned: Point[] = [], weighted = false) {
-  const hit = proximity(sites, km, weighted);
-  const baseline = proximity(planned, km, weighted);
+export function cantonReach(sites: Point[], km: number, planned: Point[] = [], method: ReachMethod = "radius") {
+  const hit = proximity(sites, km, method);
+  const baseline = proximity(planned, km, method);
   return Object.entries(cantonWeights).map(([code, cells]) => {
     let total = 0, covered = 0, gap = 0;
     for (const cell of cells) {
@@ -47,8 +49,8 @@ const inhabitants: Record<string, number> = residents;
 const medians: Record<string, number> = income.values;
 const number = (n: number): string => Math.round(n).toLocaleString("en-US");
 
-export function sampleReach(points: typeof contextPoints.retail, sites: Point[], km: number) {
-  const hit = proximity(sites, km);
+export function sampleReach(points: typeof contextPoints.retail, sites: Point[], km: number, method: ReachMethod = "radius") {
+  const hit = proximity(sites, km, method);
   const byCode: Record<string, { total: number; reached: number }> = {};
   for (const { code, position } of points) {
     const row = byCode[code] ??= { total: 0, reached: 0 };
@@ -67,8 +69,8 @@ export function sampleReach(points: typeof contextPoints.retail, sites: Point[],
 
 // Allocate each populated cell once across the O&J sites in range. Keep the
 // full Swiss load on each site even when reporting one canton at a time.
-export function catchmentLoads(sites: Point[], km: number, weighted = false) {
-  const reach = sites.map(site => proximity([site], km, weighted));
+export function catchmentLoads(sites: Point[], km: number, method: ReachMethod = "radius") {
+  const reach = sites.map(site => proximity([site], km, method));
   const loads = sites.map((): Record<string, number> => ({}));
   for (const [code, cells] of Object.entries(cantonWeights)) {
     const scale = inhabitants[code] / cells.reduce((sum, cell) => sum + cell[2], 0);
@@ -117,25 +119,36 @@ function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => 
 type Brand = { make: string; name: string };
 const noPlan: Point[] = [];
 
-export default function SwissRadiusCoverage({ weighted, setWeighted, model, brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
+export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, model, brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
   model?: string; names: Record<string, string>; setExcludeAI: (value: boolean) => void;
-  weighted: boolean; setWeighted: (value: boolean) => void;
+  matchedOnly: boolean; method: ReachMethod; setMethod: (value: ReachMethod) => void;
   km: number; setKm: (km: number) => void;
   brands: Brand[]; planned?: Point[]; region?: string; excludeAI: boolean;
   units: (code: string, make?: string, bev?: boolean) => number | undefined;
   select: (make: string, code: string) => void;
 }): ReactElement {
+  const [travel, setTravel] = useState<"idle" | "loading" | "failed">("idle");
+  const driving = typeof method === "object";
+  const showDriveTime = async (): Promise<void> => {
+    if (driving || travel === "loading") return;
+    setTravel("loading");
+    try {
+      const drive = await loadDriveTime();
+      setMethod({ drive, minutes: 30 });
+      setTravel("idle");
+    } catch { setTravel("failed"); }
+  };
   const networks = useMemo(() => {
-    const groups: (Brand & { sites: Point[] })[] = brands.map(({ make, name }) => ({ make, name, sites: salesSites([make], "", "", false) }));
+    const groups: (Brand & { sites: Point[] })[] = brands.map(({ make, name }) => ({ make, name, sites: salesSites([make], "", "", false, matchedOnly) }));
     if (planned.length) groups.unshift({ make: "", name: "O&J plan", sites: planned });
     return groups.map(({ make, name, sites }) => {
-      const rows = cantonReach(sites, km, make ? planned : [], weighted);
+      const rows = cantonReach(sites, km, make ? planned : [], method);
       const reachedResidents = rows.reduce((sum, row) => sum + inhabitants[row.code] * row.share, 0);
       return { make, name, sites, count: sites.length, rows, perStore: sites.length ? reachedResidents / sites.length : 0,
-        charging: sampleReach(contextPoints.charging, sites, km),
-        malls: sampleReach(malls, sites, km), streets: sampleReach(districts, sites, km) };
+        charging: sampleReach(contextPoints.charging, sites, km, method),
+        malls: sampleReach(malls, sites, km, method), streets: sampleReach(districts, sites, km, method) };
     });
-  }, [brands, planned, km, weighted]);
+  }, [brands, planned, km, method, matchedOnly]);
   const scores = networks.map(network => {
     const { make } = network;
     const rows = network.rows.filter(({ code }) => (!region || code === region) && (!excludeAI || code !== "AI"));
@@ -151,7 +164,7 @@ export default function SwissRadiusCoverage({ weighted, setWeighted, model, bran
       market: covered(rows, units), bev: covered(rows, code => units(code, undefined, true)) };
   });
   const plan = scores.find(item => !item.make);
-  const loads = useMemo(() => catchmentLoads(planned, km, weighted), [planned, km, weighted]);
+  const loads = useMemo(() => catchmentLoads(planned, km, method), [planned, km, method]);
   const peers = scores.filter(s => s.make && s.count > 0);
   const perStore = middle(peers.map(s => s.perStore).filter(n => n > 0));
   const codes = plan?.rows.map(row => row.code) ?? [];
@@ -172,13 +185,13 @@ export default function SwissRadiusCoverage({ weighted, setWeighted, model, bran
   const second = ranked.find(g => g.code !== top?.code);
   const opportunities = useMemo(() => {
     if (!plan || !comparison || !top) return [];
-    const oj = proximity(plan.sites, km, weighted), rival = proximity(comparison.sites, km, weighted);
+    const oj = proximity(plan.sites, km, method), rival = proximity(comparison.sites, km, method);
     return contextPoints.retail.filter(p => p.code === top.code && rival(p.position) > oj(p.position)).map(p => {
       const [lon, lat] = p.position;
       const near = proximity([{ lon, lat }], 3);
       return { ...p, nearby: contextPoints.charging.filter(s => near(s.position)).length };
     }).sort((a, b) => b.nearby - a.nearby);
-  }, [plan?.sites, comparison?.sites, km, top?.code, weighted]);
+  }, [plan?.sites, comparison?.sites, km, top?.code, method]);
   const best = opportunities[0];
   const localTarget = top ? middle(peers.map(p => (p.rows.find(r => r.code === top.code)?.share ?? 0) * inhabitants[top.code])) : 0;
   const shortfall = top ? localTarget - storeCapacity(loads, [top.code], perStore).served : 0;
@@ -197,7 +210,7 @@ export default function SwissRadiusCoverage({ weighted, setWeighted, model, bran
       {oj && delta != null && <span>O&amp;J reach of the same demand · {oj.percent} · Rival gap {delta > 0 ? "+" : ""}{delta.toFixed(1)} pp</span>}
       <span>BEV cars · {bev ? bev.percent + " · " + bev.amount : "—"}</span>
       <span>Population · {pop ?? "—"}</span>
-      <small>Mapped samples within {km} km</small>
+      <small>Mapped sites within {driving ? method.minutes + " min" : km + " km"}</small>
       <span>Charging stations · {charging}</span>
       <span>Shopping centres · {retail}</span>
       <span>Retail streets · {streets}</span>
@@ -225,13 +238,20 @@ export default function SwissRadiusCoverage({ weighted, setWeighted, model, bran
     </details>}
     {excludeAI && <button type="button" onClick={() => setExcludeAI(false)}>AI excluded · Restore</button>}
     <div role="group" aria-label="Reach method" className="swiss-switch swiss-method">
-      <button type="button" aria-pressed={weighted} onClick={() => setWeighted(true)}>Distance weighted</button>
-      <button type="button" aria-pressed={!weighted} onClick={() => setWeighted(false)}>Within radius</button>
+      <button type="button" aria-pressed={method === "weighted"} disabled={travel === "loading"} onClick={() => setMethod("weighted")}>Distance weighted</button>
+      <button type="button" aria-pressed={method === "radius"} disabled={travel === "loading"} onClick={() => setMethod("radius")}>Within radius</button>
+      <button type="button" aria-pressed={driving} disabled={travel === "loading"} onClick={() => void showDriveTime()}>
+        {travel === "loading" ? "Loading…" : "Drive time"}
+      </button>
     </div>
-    <details>
+    {travel === "failed" && <small role="alert">Drive times unavailable. Distance estimates remain selected. Try again.</small>}
+    {driving ? <div role="group" aria-label="Drive time limit" className="swiss-switch swiss-method">
+      {([15, 30, 45] as const).map(minutes => <button type="button" key={minutes} aria-pressed={method.minutes === minutes}
+        onClick={() => setMethod({ ...method, minutes })}>{minutes} min</button>)}
+    </div> : <details>
       <summary>Radius · {km} km</summary>
       <RadiusControl km={km} setKm={setKm} />
-    </details>
+    </details>}
     {primary.map(renderNetwork)}
     {!!more.length && <details>
       <summary>{more.length} more networks</summary>
@@ -255,11 +275,12 @@ export default function SwissRadiusCoverage({ weighted, setWeighted, model, bran
       {locations[market] != null && !(excludeAI && (!region || region === "AI")) && <span>
         {market} · {official.month} · {number(locations[market])} public charging locations (monthly average)
       </span>}
-      <small>{weighted ? `Full weight to ${km / 2} km, falling linearly to zero at ${km} km.` : `Full weight within ${km} km.`} Nearest site only. Straight-line estimate, not drive time.</small>
+      {driving ? <small><a target="_blank" rel="noreferrer" href="https://doi.org/10.5281/zenodo.15755932">ARE · NPVM 2023 · CC BY 4.0</a> · Car travel from the nearest zone centres to sites, grouped by time. Not live traffic.</small>
+        : <small>{method === "weighted" ? `Full weight to ${km / 2} km, falling linearly to zero at ${km} km.` : `Full weight within ${km} km.`} Nearest site only. Straight-line estimate, not drive time.</small>}
       <small>Registrations follow the population distribution within each canton (2 km grid). Market totals ignore brand, model and trim filters. The period applies to registrations only.</small>
       <small>Ranks positive competitor advantages by estimated registrations. Priority requires a local shortfall of at least one site equivalent. O&amp;J sites are planned.</small>
-      <small><a href="https://statistik.admin.ch/fr/asset/36681834" target="_blank" rel="noreferrer">FSO · STATPOP 2025</a> · <a href={income.url} target="_blank" rel="noreferrer">Income · {income.year}</a></small>
-      <small><a href={official.url} target="_blank" rel="noreferrer">BFE · {official.month}</a> · Mapped charging sample · {samples.charging.asOf}</small>
+      <small><a href="https://statistik.admin.ch/en/asset/36856441" target="_blank" rel="noreferrer">FSO · STATPOP 2025</a> · <a href={income.url} target="_blank" rel="noreferrer">Income · {income.year}</a></small>
+      <small><a href={official.url} target="_blank" rel="noreferrer">BFE · {official.month}</a> · <a href={samples.charging.url} target="_blank" rel="noreferrer">Mapped BFE sites · {samples.charging.asOf}</a></small>
       <small><a href={samples.retail.url} target="_blank" rel="noreferrer">Retail sample · {samples.retail.asOf}</a></small>
     </details>
   </>;

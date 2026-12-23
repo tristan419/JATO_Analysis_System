@@ -71,6 +71,7 @@ type CantonLayer = {
   counts: Record<string, number>; selected: string; name: string;
   select: (code: string) => void; showShops: () => void;
   network?: {
+    matchedOnly: boolean; setMatchedOnly: (value: boolean) => void;
     makes?: string[]; setMakes: (makes: string[]) => void; cantons: Record<string, string>;
     models?: string[]; model?: string; setModel: (model: string) => void;
     plan?: { search: string; setSearch: (value: string) => void };
@@ -199,6 +200,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
   const nationwide = Boolean(network);
   const makes = network?.makes;
   const region = layer?.selected;
+  const matchedOnly = network?.matchedOnly ?? false;
   const [sharedOnly, setSharedOnly] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const { shade, rivals, planned, population, charging: power, retail } = network?.layers ?? {};
@@ -213,8 +215,8 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
   const gridSize = network ? gridMetres : metres;
   const plan = network?.plan;
   const selectedBrands = sales.brands.filter(b => !makes?.length || makes.includes(b.make));
-  const competitors = useMemo(() => rivals ? salesSites(makes, region, term, sharedOnly) : [],
-    [rivals, region, makes, term, sharedOnly]);
+  const competitors = useMemo(() => rivals ? salesSites(makes, region, term, sharedOnly, matchedOnly) : [],
+    [rivals, region, makes, term, sharedOnly, matchedOnly]);
   const matching = plan ? dealers : competitors;
   const visible = overlay ? [...dealers, ...competitors] : matching;
   const focused = visible.find(site => site.address === focus?.address && site.name === focus.name);
@@ -378,7 +380,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         const totals: Record<string, number> = locations;
         const count = contextPoints.charging.filter(point => !region || point.code === region).length;
         const scope = region || "CH";
-        setStationSummary(`BFE ${month} · ${scope}: ${totals[scope].toLocaleString("en-US")} locations · ${count.toLocaleString("en-US")} mapped samples`);
+        setStationSummary(`BFE ${month} · ${scope}: ${totals[scope].toLocaleString("en-US")} monthly avg · ${count.toLocaleString("en-US")} mapped sites (${samples.charging.asOf})`);
       }
       if (retail) removers.push(drawContext(view, "retail", region));
     }).catch(() => { if (current) setContextError(true); });
@@ -528,7 +530,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         <button type="button" onClick={() => {
           layer.select(""); setFocus(undefined); setPicking(false); setShowAll(false);
           if (plan) plan.setSearch("");
-          else { network.setMakes([]); setSharedOnly(false); setTerm(""); }
+          else { network.setMakes([]); setSharedOnly(false); network.setMatchedOnly(false); setTerm(""); }
           map.current?.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 300 });
         }}>Reset view</button>
       </div>
@@ -545,7 +547,8 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
       {(population || power || retail) && <small>
         {population && "Population · STATPOP 2025. "}
         {power && stationSummary}
-        {(power || retail) && <>Sample only. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a></>}
+        {power && <> <a href="https://opendata.swiss/en/dataset/ladestationen-fuer-elektroautos" target="_blank" rel="noreferrer">BFE · DIEMO ↗</a> </>}
+        {retail && <>Retail sample ·  <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors · ODbL</a></>}
         {contextError && <span role="alert">Layer unavailable. Toggle it to retry.</span>}
       </small>}
       {rivals && <div className="swiss-brands" role="group" aria-label="Competitor brands">
@@ -562,15 +565,16 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         {network.models.map(model => <option key={model} value={model}>{model}</option>)}
       </select>}
       {rivals && !!makes?.length && selectedBrands.filter(b => b.partial).map(b => <small key={b.make}>
-        {b.name} · {Object.values(b.sites).reduce((sum, count) => sum + count, 0)} verified sites in {Object.keys(b.sites).length} cantons
-        {region && !b.sites[region] ? " · None verified here" : " · Partial sample"}
+        {b.name} · {Object.values(b.sites).reduce((sum, count) => sum + count, 0)} listed sites in {Object.keys(b.sites).length} cantons
+        {region && !b.sites[region] ? " · None listed here" : " · Partial sample"}
       </small>)}
-      {rivals && makes?.includes("BYD") && <small>BYD includes soft launches.</small>}
+      {rivals && !matchedOnly && makes?.includes("BYD") && <small>BYD includes soft launches.</small>}
       <select aria-label="Canton" value={region} onChange={e => layer.select(e.target.value)}>
         <option value="">Switzerland · All cantons</option>
         {Object.entries(network.cantons).sort().map(([code, name]) =>
           <option key={code} value={code}>{code} · {name}</option>)}
       </select>
+      {rivals && <label><input type="checkbox" checked={matchedOnly} onChange={e => network.setMatchedOnly(e.target.checked)} /> Matched sites only · Hide soft launches</label>}
       {rivals && <label><input type="checkbox" checked={sharedOnly} onChange={e => setSharedOnly(e.target.checked)} /> Co-located sites only</label>}
       {showSites && <div className="swiss-search"><input type="search" value={plan?.search ?? term}
         onChange={e => (plan?.setSearch ?? setTerm)(e.target.value)}
@@ -580,6 +584,12 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         <span>Addresses<b>{competitors.length}</b></span>
         <span>{makes && makes.length > 1 ? "Shared (selection)" : "Shared"}<b>{competitors.filter(s => s.shared).length}</b></span>
       </div>}
+      {rivals && selectedBrands.length > 0 && <details className="swiss-sources">
+        <summary>Dealer sources · {selectedBrands[0].evidence.checkedAt}</summary>
+        {selectedBrands.map(({ make, name, url, sites, evidence }) =>
+          <small key={make}><a href={url} target="_blank" rel="noreferrer">{name} ↗</a>
+            {" · "}{evidence.matched} / {Object.values(sites).reduce((sum, n) => sum + n, 0)} matched · {evidence.note}</small>)}
+      </details>}
       <div className="swiss-legend">
         {region && <button onClick={() => layer.select("")}>Clear {region} ×</button>}
       </div>
@@ -587,7 +597,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         <h2>{focused.name}</h2><p>{focused.address}</p>
         {"listings" in focused && focused.listings.map(item => {
           const make = sales.brands.find(b => b.make === item.make);
-          return <p key={item.make}><a target="_blank" rel="noreferrer" href={item.url ?? make?.url}>{make?.name} ↗</a> · {item.name}{item.softLaunch && " · Soft launch"}
+          return <p key={item.make}><a target="_blank" rel="noreferrer" href={item.url ?? make?.url}>{make?.name} ↗</a> · {item.name}{item.matched === false && " · Check address"}{item.softLaunch && " · Soft launch"}
             {make?.partial && item.url && (/\.kia\.ch\//.test(item.url) ? " · Brand website" : " · Dealer website")}</p>;
         })}
         {"multiplePins" in focused && focused.multiplePins && <small>Pins differ. Select one brand for its exact location.</small>}

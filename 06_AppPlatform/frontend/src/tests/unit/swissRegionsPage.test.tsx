@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
 import { distanceM, nearbyBoundary } from "../../pages/swissBusinesses";
 import { siteGrid } from "../../pages/swissPointLayers";
+import { readDriveTime } from "../../pages/swissDriveTime";
 import { cantonReach, catchmentLoads, proximity, sampleReach, storeCapacity } from "../../pages/SwissRadiusCoverage";
 import { contextPoints, districts, malls, samples } from "../../pages/swissContext";
 import residents from "../../assets/swiss-residents-2025.json";
@@ -70,7 +71,7 @@ it("opens the verified national network, deduplicates addresses and links canton
   await screen.findByText("461 sites");
   expect(screen.getByText("Clusters").getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByLabelText("Co-located sites only"));
-  expect(screen.getByText("85 sites")).toBeTruthy();
+  expect(screen.getByText("84 sites")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Co-located sites only"));
   fireEvent.click(screen.getByText("Tesla"));
   expect(screen.getByText("13 sites")).toBeTruthy();
@@ -128,8 +129,8 @@ it("saves a personal note on a selected dealership, retains failed edits and del
 it("distinguishes verified sales addresses from brand listings and preserves each brand's pin", () => {
   const sites = salesSites([], "", "", false);
   expect(sites).toHaveLength(461);
-  expect(sites.reduce((n, site) => n + site.points, 0)).toBe(570);
-  expect(sites.filter(site => site.shared)).toHaveLength(85);
+  expect(sites.reduce((n, site) => n + site.points, 0)).toBe(569);
+  expect(sites.filter(site => site.shared)).toHaveLength(84);
   expect(salesSites(["SKODA"], "", "", true)).toHaveLength(48);
   expect(salesSites(["SKODA", "VOLKSWAGEN"], "", "", true)).toHaveLength(34);
   expect(salesSites(["AUDI"], "ZG", "Alte Steinhauserstrasse 1", false)).toMatchObject([
@@ -249,8 +250,9 @@ it("matches swisstopo's LV95 example and counts overlapping circles just once", 
 
 it("uses the same STATPOP denominator and grid for every brand and the map", () => {
   expect(network.population).toBe(9_127_125);
-  for (const brand of network.brands) {
-    const sites = salesSites([brand.make], undefined, "", false);
+  for (const brand of [...network.brands, ...network.matchedBrands]) {
+    const sites = salesSites([brand.make], undefined, "", false, network.matchedBrands.includes(brand));
+    expect(sites.length).toBe(Object.values(brand.sites).reduce((a, b) => a + b, 0));
     expect(populationReach(population, sites, 20)).toMatchObject({
       reached: brand.residents20km, total: network.population,
     });
@@ -603,19 +605,38 @@ it("overlays plans without inflating rival counts, hides the top banner and keep
   expect(screen.getByLabelText("Map views").closest("aside")).toBeTruthy();
 });
 
+it("routes from residents to a site and decodes all three time limits without overlap", () => {
+  const buffer = new ArrayBuffer(4 + 4 * 8 + 4);
+  new DataView(buffer).setUint32(0, 4, true);
+  const cells = [6, 7, 8, 9].map(lon => [lon, 47]);
+  new Float32Array(buffer, 4, 8).set(cells.flat());
+  new Uint8Array(buffer, 36).set([0b11100100, 0, 0, 0]);
+  const drive = readDriveTime(buffer);
+  const store = { lon: 6, lat: 47 };
+  expect(cells.map(drive([store], 15))).toEqual([1, 0, 0, 0]);
+  expect(cells.map(drive([store, store], 30))).toEqual([1, 1, 0, 0]);
+  expect(cells.map(drive([store], 45))).toEqual([1, 1, 1, 0]);
+  expect(drive([], 45)(cells[0])).toBe(0);
+  expect(() => readDriveTime(buffer.slice(0, 39))).toThrow();
+  const method = { drive, minutes: 30 } as const;
+  expect(proximity([store], 1, method)(cells[1])).toBe(1);
+  expect(sampleReach(cells.map(position => ({ code: "ZH", position: [position[0], position[1]], label: "", weight: 1 })),
+    [store], 1, method)(["ZH"])).toBe("2 / 4 · 50.0%");
+});
+
 it("tapers only the outer half and never adds overlapping site weights", () => {
   const origin = { lon: 0, lat: 0 };
   const north = (km: number) => [0, km * 180 / (Math.PI * 6371)];
-  const score = proximity([origin, origin], 28, true);
+  const score = proximity([origin, origin], 28, "weighted");
   expect([0, 1, 14, 21, 28, 35].map(d => score(north(d)))).toEqual([1, 1, 1, expect.closeTo(0.5), expect.closeTo(0), 0]);
   expect(proximity([origin], 28)(north(21))).toBe(1);
-  expect(proximity([], 28, true)(north(0))).toBe(0);
+  expect(proximity([], 28, "weighted")(north(0))).toBe(0);
   const sites = [{ lat: 47.38, lon: 8.54 }, { lat: 47.5, lon: 8.7 }];
-  const rows = cantonReach(sites, 28, sites, true);
+  const rows = cantonReach(sites, 28, sites, "weighted");
   const hard = cantonReach(sites, 28);
   expect(rows.every((row, i) => row.gap === 0 && row.share <= hard[i].share)).toBe(true);
   expect(rows.some((row, i) => row.share < hard[i].share)).toBe(true);
-  const loads = catchmentLoads(sites, 28, true);
+  const loads = catchmentLoads(sites, 28, "weighted");
   for (const { code, share } of rows) {
     expect(storeCapacity(loads, [code], Infinity).reachable).toBeCloseTo(share * residents[code as keyof typeof residents]);
   }
@@ -628,7 +649,8 @@ it("deduplicates overlapping catchments, distinguishes an empty sample and verif
   expect(Object.keys(samples.charging.official.locations).sort()).toEqual([...Object.keys(zeros), "CH"].sort());
   expect(samples.charging.official.locations.CH).toBe(9097);
   expect(malls).toHaveLength(292);
-  expect(districts).toHaveLength(4);
+  expect(districts).toHaveLength(18);
+  expect(contextPoints.charging).toHaveLength(6080);
   expect(new Set(contextPoints.retail.map(p => p.code)).size).toBe(26);
   for (const points of [contextPoints.charging, contextPoints.retail]) {
     expect(points.every(p => p.code in residents && p.position.every(Number.isFinite))).toBe(true);
@@ -731,10 +753,16 @@ it("identifies partial networks and soft launches without mixing them into confi
   request.mockResolvedValue({ months, options: { make: ["KIA"] } });
   render(<SwissRegionsPage />);
   fireEvent.click(await screen.findByText("Kia"));
-  expect(screen.getByText("85 sites")).toBeTruthy();
-  expect(screen.getByText(/85 verified sites in 25 cantons/)).toBeTruthy();
+  expect(screen.getByText("84 sites")).toBeTruthy();
+  expect(screen.getByText(/84 listed sites in 25 cantons/)).toBeTruthy();
   expect(screen.queryByText(/Map notes/)).toBeNull();
   const kia = salesSites(["KIA"], "", "", false);
+  expect(kia.some(site => site.name.includes("Keigel") && site.address.includes("Pratteln"))).toBe(false);
+  expect(salesSites(["BYD"], "", "Pratteln", false)).toHaveLength(1);
+  expect(screen.getByText(/83 \/ 84 matched/)).toBeTruthy();
+  fireEvent.click(screen.getByLabelText(/Matched sites only/));
+  expect(screen.getByText("83 sites")).toBeTruthy();
+  expect(salesSites(["BYD"], "", "", false, true)).toHaveLength(19);
   expect(populationReach(population, kia, 20).reached).toBe(network.brands.find(b => b.make === "KIA")?.residents20km);
   expect(salesSites(["KIA", "BYD"], "VD", "Saint-Sulpice", true)).toHaveLength(1);
   expect(await screen.findByText(/Excluded from reach and rankings/)).toBeTruthy();

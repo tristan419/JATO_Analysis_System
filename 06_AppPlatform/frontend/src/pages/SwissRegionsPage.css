@@ -45,6 +45,8 @@
 }
 .swiss-live[data-network="true"] .swiss-list { grid-area: 1 / 3; box-shadow: -2px 0 10px #0d263315; }
 .swiss-network { gap: 10px; }
+.swiss-sources summary { cursor: pointer; color: #315579; font-size: 12px; }
+.swiss-sources small { display: block; margin-top: 6px; }
 .swiss-network small { color: #53708d; line-height: 1.55; }
 .swiss-network-heading { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
 .swiss-network-heading small { font-size: 10px; letter-spacing: 0.04em; }
