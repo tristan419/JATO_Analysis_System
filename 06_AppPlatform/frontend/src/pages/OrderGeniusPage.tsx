@@ -4032,6 +4032,10 @@ export function BomAdminPanel({
   const [bulkFobEditors, setBulkFobEditors] = useState<Record<string, BomBulkFobEditor>>(cachedBomAdmin?.bulkFobEditors ?? {});
   const [bulkFobErrors, setBulkFobErrors] = useState<Record<string, string>>({});
   const [bulkFobSavingKey, setBulkFobSavingKey] = useState<string | null>(null);
+  const [phasePreview, setPhasePreview] = useState<{
+    request: Parameters<typeof api.adjustBomTemplatePhases>[0];
+    changes: Awaited<ReturnType<typeof api.adjustBomTemplatePhases>>["changes"];
+  }>();
   const [optimisticColourTiers, setOptimisticColourTiers] = useState<Record<string, BomAdminColourTier>>({});
   const [colourSurchargeRules, setColourSurchargeRules] = useState<ColourSurchargeRule[]>([]);
   const [bomBrands, setBomBrands] = useState<string[]>([]);
@@ -5327,6 +5331,7 @@ export function BomAdminPanel({
     bomKey: string,
     allSkus: any[],
     quickDelta?: number,
+    phaseMonth?: string,
   ) => {
     const editor = getBulkFobEditor(bomKey, allSkus);
     const numericDelta = quickDelta ?? Number(editor.deltaEur.trim());
@@ -5345,6 +5350,21 @@ export function BomAdminPanel({
       return;
     }
 
+    if (phaseMonth !== undefined) {
+      const request = { bomTemplate: bomKey, materialCodes: allSkus.map(sku => String(sku.materialCode)),
+        countryCodes: editor.selectedCountries, deltaEur: numericDelta, validFrom: phaseMonth + "-01" };
+      setBulkFobSavingKey(bomKey);
+      setBulkFobErrors(prev => ({ ...prev, [bomKey]: "" }));
+      try {
+        const { changes, fingerprint } = await api.adjustBomTemplatePhases(request);
+        setPhasePreview({ request: { ...request, fingerprint }, changes });
+      } catch (err) {
+        setBulkFobErrors(prev => ({ ...prev, [bomKey]: getErrorMessage(err) }));
+      } finally {
+        setBulkFobSavingKey(null);
+      }
+      return;
+    }
     if (bomKey.includes("**")) {
       const filled = getFilledBomCountryCodes(allSkus);
       const countryCodes = editor.selectedCountries.filter(code => filled.includes(code));
@@ -5438,6 +5458,22 @@ export function BomAdminPanel({
       }));
     } finally {
       setBulkFobSavingKey((current) => (current === bomKey ? null : current));
+    }
+  };
+
+  const confirmBulkPhase = async (): Promise<void> => {
+    if (!phasePreview || bulkFobSavingKey) return;
+    const { request } = phasePreview;
+    setBulkFobSavingKey(request.bomTemplate);
+    try {
+      await api.adjustBomTemplatePhases(request);
+      onFobChanged?.();
+      if (!await load()) throw new Error("Phases saved. Refresh to verify prices.");
+    } catch (err) {
+      setBulkFobErrors(prev => ({ ...prev, [request.bomTemplate]: getErrorMessage(err) }));
+    } finally {
+      setPhasePreview(undefined);
+      setBulkFobSavingKey(null);
     }
   };
 
@@ -5674,7 +5710,7 @@ export function BomAdminPanel({
             materialCodes: createdSkus.map((sku) => String(sku.materialCode || "")),
             countryCode,
             baseFobEur: Number(baseFob),
-            remark: draft.remark || null,
+            remark: draft.fobByCountry[countryCode]?.remark ?? null,
           });
           const detailsByMaterial = new Map(
             result.details.map((detail) => [String(detail.materialCode || ""), detail]),
@@ -7341,6 +7377,20 @@ export function BomAdminPanel({
           </div>
         </div>
       ) : null}
+      {phasePreview && <ConfirmDialog title={`New FOB phase · ${phasePreview.request.bomTemplate}`}
+        description={`From ${phasePreview.request.validFrom} · EUR per country. Earlier prices, later phases and saved PIs stay unchanged.`}
+        cancelLabel="Cancel" confirmLabel="Confirm phases" loadingLabel="Saving phases…" error={null}
+        submitting={!!bulkFobSavingKey} onCancel={() => setPhasePreview(undefined)} onConfirm={() => void confirmBulkPhase()}>
+        <table style={{ width: "100%", textAlign: "left" }}>
+          <thead><tr><th>Country</th><th>Current base</th><th>New base</th><th>Through</th></tr></thead>
+          <tbody>{phasePreview.changes.map(row => <tr key={row.countryCode}>
+            <td>{row.countryCode}</td><td>{row.oldBaseEur.toLocaleString("en-GB")}</td>
+            <td><strong>{row.newBaseEur.toLocaleString("en-GB")}</strong></td><td>{row.validTo ?? "Open"}</td>
+          </tr>)}</tbody>
+        </table>
+        {phasePreview.changes.some(row => !row.periodId && row.previousFrom < row.validFrom) &&
+          <p>First phase: the original base is retained from the material start date to the day before the new price.</p>}
+      </ConfirmDialog>}
       {colourCodeEditor ? (
         <ConfirmDialog
           className="bom-colour-confirmation"
@@ -8474,8 +8524,7 @@ export function BomAdminPanel({
                                           deltaEur: value,
                                         }));
                                       }}
-                                      onApplyFobDelta={() => void applyBulkFobDelta(bomTemplate, allSkus)}
-                                      onApplyQuickFobDelta={(deltaEur) => void applyBulkFobDelta(bomTemplate, allSkus, deltaEur)}
+                                      onApplyFobDelta={(deltaEur, phaseMonth) => void applyBulkFobDelta(bomTemplate, allSkus, deltaEur, phaseMonth)}
                                       onSelectFilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, [...filled])}
                                       onSelectUnfilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, getUnfilledBomCountryCodes(allSkus))}
                                       onSelectAllCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, sortedCountries)}

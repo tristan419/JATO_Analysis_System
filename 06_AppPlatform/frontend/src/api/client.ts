@@ -5631,6 +5631,15 @@ export const api = {
       method: "POST", body: JSON.stringify(body),
     }),
 
+  adjustBomTemplatePhases: (body: {
+    bomTemplate: string; materialCodes: string[]; countryCodes: string[]; deltaEur: number;
+    validFrom: string; fingerprint?: string;
+  }) => request<{
+    fingerprint: string;
+    changes: Array<{ countryCode: string; oldBaseEur: number; newBaseEur: number; previousFrom: string;
+      validFrom: string; validTo: string | null; periodId: string | null }>;
+  }>("/order-genius/bom-templates/adjust-fob-phases", { method: "POST", body: JSON.stringify(body) }),
+
   listBomTemplateFobPeriods: (params: { bomTemplate: string; countryCode: string }) => {
     const qs = new URLSearchParams({
       bomTemplate: params.bomTemplate,

@@ -354,6 +354,94 @@ def test_bom_group_delta_is_atomic_preserves_surcharge_and_only_moves_priced_def
     assert db.query(models.FobResolvedHistory).count() == 3
 
 
+def test_copied_template_note_survives_reload_without_becoming_a_country_remark(db):
+    admin = SimpleNamespace(name="test", role="admin")
+    routes.create_material_sku({"materialCode": "TCL001", "bomTemplate": "T**001", "brand": "JAECOO",
+        "modelName": "J7", "version": "Premium", "powertrain": "HEV", "colour": "Black",
+        "colourCode": "CL", "colourTier": "single", "remark": "Updated interior"}, db, admin)
+    db.expire_all()
+    assert repo.get_sku_by_material_code_any_status(db, "TCL001").remark == "Updated interior"
+
+
+def test_bulk_phase_preview_splits_only_the_effective_price_and_preserves_defaults(db):
+    sku(db, "S", "single").effective_from_date = date(2026, 2, 10)
+    default = fob(db, "S", 15000)
+    default.remark = "CH specific"
+    fob(db, "S", 13000, country="GR")
+    for start, end, price in [(date(2026, 3, 1), date(2026, 9, 30), 14800), (date(2026, 10, 1), None, 16000)]:
+        repo.save_country_template_fob_period(db, country_code="GR", bom_template="T**001",
+            valid_from=start, valid_to=end, base_fob_eur=price, remark="regional", changed_by="test",
+            allowed_colour_codes=["S"])
+    db.commit()
+    admin = SimpleNamespace(name="tester", role="admin")
+    body = routes.BomTemplatePhaseAdjustment(bomTemplate="T**001", materialCodes=["S"], countryCodes=["GR", "CH", "ch"],
+                                             validFrom=date(2026, 7, 1), deltaEur=-250)
+    preview = routes.adjust_bom_template_phases(body, db, admin)
+    assert [(r["countryCode"], r["newBaseEur"]) for r in preview["changes"]] == [("CH", 14750), ("GR", 14550)]
+    assert not repo.list_country_template_fob_periods(db, "CH")
+    body.fingerprint = preview["fingerprint"]
+    routes.adjust_bom_template_phases(body, db, admin)
+    ch = repo.list_country_template_fob_periods(db, "CH")
+    assert [(p.valid_from, p.valid_to, p.base_fob_eur) for p in ch] == [
+        (date(2026, 2, 10), date(2026, 6, 30), 15000), (date(2026, 7, 1), None, 14750)]
+    gr = repo.list_country_template_fob_periods(db, "GR")
+    assert [(p.valid_to, p.base_fob_eur) for p in gr] == [
+        (date(2026, 6, 30), 14800), (date(2026, 9, 30), 14550), (None, 16000)]
+    assert gr[1].remark == "regional" and gr[1].allowed_colour_codes == ["S"]
+    assert default.final_fob_eur == 15000 and default.remark == "CH specific"
+    with pytest.raises(HTTPException, match="already starts"):
+        routes.adjust_bom_template_phases(body, db, admin)
+
+
+def test_bulk_phase_rejects_stale_preview_invalid_dates_and_failed_country_atomically(db, monkeypatch):
+    sku(db, "S", "single").effective_from_date = date(2025, 1, 1)
+    fob(db, "S", 12000)
+    gr = fob(db, "S", 14300, country="GR")
+    db.commit()
+    admin = SimpleNamespace(name="tester", role="admin")
+    body = routes.BomTemplatePhaseAdjustment(bomTemplate="T**001", materialCodes=["S"], countryCodes=["CH", "GR"],
+                                             validFrom=date(2026, 5, 2), deltaEur=150)
+    with pytest.raises(HTTPException, match="first day"):
+        routes.adjust_bom_template_phases(body, db, admin)
+    body.validFrom = date(2026, 5, 1)
+    body.fingerprint = routes.adjust_bom_template_phases(body, db, admin)["fingerprint"]
+    gr.final_fob_eur = 14500
+    db.commit()
+    with pytest.raises(HTTPException, match="Preview again"):
+        routes.adjust_bom_template_phases(body, db, admin)
+    body.fingerprint = None
+    body.fingerprint = routes.adjust_bom_template_phases(body, db, admin)["fingerprint"]
+    save = repo.save_country_template_fob_period
+    def fail_on_second_country(*args, **kwargs):
+        if kwargs["country_code"] == "GR":
+            raise ValueError("GR blocked")
+        return save(*args, **kwargs)
+    monkeypatch.setattr(repo, "save_country_template_fob_period", fail_on_second_country)
+    with pytest.raises(HTTPException, match="GR blocked"):
+        routes.adjust_bom_template_phases(body, db, admin)
+    assert not repo.list_country_template_fob_periods(db, "CH")
+
+
+def test_bulk_phase_never_fills_a_gap_or_reopens_a_stopped_period(db):
+    item = sku(db, "S", "single")
+    fob(db, "S", 12000)
+    db.commit()
+    admin = SimpleNamespace(name="tester", role="admin")
+    body = routes.BomTemplatePhaseAdjustment(bomTemplate="T**001", materialCodes=["S"], countryCodes=["CH"],
+                                             validFrom=date(2026, 5, 1), deltaEur=150)
+    with pytest.raises(HTTPException, match="lifecycle start"):
+        routes.adjust_bom_template_phases(body, db, admin)
+    item.effective_from_date = date(2026, 1, 1)
+    repo.save_country_template_fob_period(db, country_code="CH", bom_template="T**001",
+        valid_from=date(2026, 6, 1), valid_to=None, base_fob_eur=0, remark="hold", changed_by="test")
+    db.commit()
+    for month in [5, 7]:
+        body.validFrom = date(2026, month, 1)
+        with pytest.raises(HTTPException, match="no active price"):
+            routes.adjust_bom_template_phases(body, db, admin)
+    assert len(repo.list_country_template_fob_periods(db, "CH")) == 1
+
+
 def test_bom_group_checks_every_country_before_adjusting(db, monkeypatch):
     sku(db, "S", "single")
     ch = fob(db, "S", 10000, base=10000)
@@ -367,6 +455,10 @@ def test_bom_group_checks_every_country_before_adjusting(db, monkeypatch):
     with pytest.raises(HTTPException) as denied:
         routes.adjust_bom_template_fobs(request, db, SimpleNamespace(role="admin", name="test"))
     assert denied.value.status_code == 403 and ch.final_fob_eur == 10000
+    phase = routes.BomTemplatePhaseAdjustment(**request.model_dump(), validFrom=date(2026, 10, 1))
+    with pytest.raises(HTTPException) as denied:
+        routes.adjust_bom_template_phases(phase, db, SimpleNamespace(role="admin", name="test"))
+    assert denied.value.status_code == 403 and not repo.list_country_template_fob_periods(db, "CH")
 
 
 def test_list_loading_query_count_does_not_grow_with_materials(db):
