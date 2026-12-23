@@ -42,14 +42,17 @@ def swiss_regions(
     share_period: str | None = None,
     share_start: str | None = None,
     share_canton: str | None = None,
+    mix_canton: str | None = None,
+    mix_models: bool = False,
     user: UserContext = Depends(get_authenticated_user),
     session: Session = Depends(get_db_session),
 ) -> dict:
     validate_country_access(session, user.name, user.role, "CH")
     response.headers["Cache-Control"] = "private, no-store"
     data = read_swiss_regions(filters, by_make=by_make, share_period=share_period,
-                              share_start=share_start, share_canton=share_canton)
-    if filters is None and not by_make and share_period is None and (is_admin(user.role) or user.role == "editor"):
+                              share_start=share_start, share_canton=share_canton,
+                              mix_canton=mix_canton, mix_models=mix_models)
+    if filters is None and not by_make and share_period is None and mix_canton is None and (is_admin(user.role) or user.role == "editor"):
         data["mapNotes"] = read_map_notes(user.name)
         sites = read_planned_dealers()
         if sites:

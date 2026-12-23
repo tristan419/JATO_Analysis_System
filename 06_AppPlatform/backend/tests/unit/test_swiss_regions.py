@@ -133,6 +133,34 @@ def test_deck_scope_crosses_volume_types_and_market_excludes_product_filters(tmp
     assert swiss.read_swiss_regions(focus)["months"][period]["deck"] == {"ZH": 16}
 
 
+def test_canton_mix_keeps_month_vehicle_and_filter_scope(tmp_path, monkeypatch):
+    monkeypatch.setattr(swiss, "ROOT", tmp_path)
+    columns = [*COLUMNS[:4], "Make", "动总规整", "细分市场（按车长）", "车型类别", "2026 Oct"]
+    rows = [
+        ["Zuerich", CARS, 10, "A", "BEV", "SUV C", "SUV", 0],
+        ["Zuerich", CARS, 5, "A", "PHEV", "SUV C", "SUV", 3],
+        ["Zuerich", CARS, 7, "A", "BEV", None, "Car", None],
+        ["Zuerich", CARS, 20, "B", "ICE", "Car A", "Car", 2],
+        ["Zuerich", LCV, 8, "A", "BEV", "Pickup", "Pickup", 1],
+        ["Berne", CARS, 900, "A", "BEV", "SUV C", "SUV", 400],
+    ]
+    months = swiss._aggregate(iter([columns, *[["Switzerland", *row] for row in rows]]), tmp_path / "mix.parquet")
+    monkeypatch.setattr(swiss, "_published", lambda: {"months": months, "sources": {"mix": list(months)}})
+    mix = swiss.read_swiss_regions({"make": ["A"]}, mix_canton="ZH")["mix"]
+    assert mix["powertrain"]["2026-11"] == {
+        "cars": {"BEV": 17, "PHEV": 5}, "bev": {"BEV": 17}, "lcv": {"BEV": 8},
+        "deck": {"BEV": 25, "PHEV": 5},
+    }
+    assert mix["segment"]["2026-11"]["cars"] == {"SUV C": 15, "Unclassified": 7}
+    assert mix["powertrain"]["2026-10"]["cars"] == {"BEV": 0, "PHEV": 3}
+    assert mix["segment"]["2026-10"]["cars"] == {"SUV C": 3}
+    assert swiss.read_swiss_regions(mix_canton="ZH")["mix"]["powertrain"]["2026-11"]["cars"]["ICE"] == 20
+    assert swiss.read_swiss_regions({"origin": ["EU"]}, mix_canton="ZH")["mix"]["segment"] == {}
+    for code in ("FL", "unknown", "", "NA"):
+        with pytest.raises(HTTPException, match="422"):
+            swiss.read_swiss_regions(mix_canton=code)
+
+
 def test_model_shares_keep_all_competitors_and_split_powertrains_without_double_counting(tmp_path, monkeypatch):
     monkeypatch.setattr(swiss, "ROOT", tmp_path)
     period = "2026-11"
@@ -152,6 +180,13 @@ def test_model_shares_keep_all_competitors_and_split_powertrains_without_double_
     months = swiss._aggregate(iter([columns, *[["Switzerland", *row] for row in rows]]), tmp_path / "batch.parquet")
     monkeypatch.setattr(swiss, "_published", lambda: {"months": months, "sources": {"batch": [period]}})
     selected = {"make": ["A"], "model": ["X"]}
+    mix = swiss.read_swiss_regions({"powertrain": ["BEV"]}, mix_canton="ZH", mix_models=True)["mix"]
+    assert mix["model"][period]["cars"] == {"A · X": 10, "B · X": 10, "C · Z": 50}
+    mix = swiss.read_swiss_regions({"make": ["A"], "segment": ["SUV C"]},
+                                  mix_canton="ZH", mix_models=True)["mix"]
+    assert mix["model"][period]["cars"] == {"A · X": 15}
+    with pytest.raises(HTTPException, match="422"):
+        swiss.read_swiss_regions({}, mix_canton="ZH", mix_models=True)
     result = swiss.read_swiss_regions(selected, share_period=period, share_canton="ZH")
     assert result["market"] == 100
     model, = result["shares"]
@@ -269,8 +304,10 @@ def test_planning_is_private_idempotent_and_separate_from_registrations(tmp_path
     user = UserContext("editor", "tester")
     assert client.post(write, json=[site]).status_code == 403
     assert client.get(read).json()["plannedDealers"][0]["name"] == "B"
+    assert client.post(read + "/query?mix_canton=ZH", json={}).json() == {"mix": {"powertrain": {}, "segment": {}}}
     account.primary_country_code = "DE"
     assert client.get(read).status_code == 403
+    assert client.post(read + "/query?mix_canton=ZH", json={}).status_code == 403
 
 
 def test_map_notes_are_private_to_authenticated_ch_editors(tmp_path, monkeypatch):

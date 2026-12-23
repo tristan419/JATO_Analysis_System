@@ -352,8 +352,13 @@ it("filters the CH map, keeps the selected canton and resets without reloading t
     make: ["A", "B"], powertrain: ["BEV", "HEV"], origin: ["中系", "欧系"],
     segment: ["Car C及以上", "SUV C及以上"],
   };
-  request.mockResolvedValueOnce({ months: { "2026-11": { cars: { ZH: 105 } } }, options })
-    .mockResolvedValueOnce({ months: { "2026-11": { cars: { ZH: 42 } } }, options });
+  request.mockImplementation(async (path: string, init: RequestInit) => {
+    const count = init.body ? 42 : 105;
+    if (path.endsWith("?mix_canton=ZH")) return { mix: {
+      powertrain: { "2026-11": { cars: { BEV: init.body === "{}" ? 105 : 42 } } }, segment: {},
+    } };
+    return { months: { "2026-11": { cars: { ZH: count } } }, options };
+  });
   render(<SwissRegionsPage />);
   fireEvent.click(screen.getByText("Canton registrations"));
   const canton = await screen.findByRole("button", { name: "Zürich · 105" });
@@ -372,14 +377,124 @@ it("filters the CH map, keeps the selected canton and resets without reloading t
   fireEvent.click(screen.getByLabelText("BEV"));
   fireEvent.click(screen.getByLabelText("HEV"));
   expect((await screen.findByRole("button", { name: "Zürich · 42" })).getAttribute("aria-pressed")).toBe("true");
-  expect(request).toHaveBeenCalledTimes(2);
-  expect(request.mock.calls[1][0]).toBe("/market-scan/swiss-regions/query");
-  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+  const calls = () => request.mock.calls.filter(([url]) => !url.includes("mix_canton"));
+  expect(calls()).toHaveLength(2);
+  expect(calls()[1][0]).toBe("/market-scan/swiss-regions/query");
+  expect(JSON.parse(calls()[1][1].body)).toEqual({
     origin: ["中系"], make: ["A"], powertrain: ["BEV", "HEV"], segment: ["SUV C及以上", "Car C及以上"],
   });
+  expect(request.mock.calls.at(-1)?.[0]).toContain("mix_canton=ZH");
+  expect(request.mock.calls.at(-1)?.[1].body).toBe(calls()[1][1].body);
   fireEvent.click(screen.getByText("Reset filters"));
   expect(screen.getByRole("button", { name: "Zürich · 105" })).toBeTruthy();
+  expect(calls()).toHaveLength(2);
+});
+
+it("compares canton bars, switches dimensions and cumulatively adds only the selected months across years", async () => {
+  const months = {
+    "2025-12": { cars: { TI: 6 } },
+    "2026-01": { cars: { TI: 4 } },
+    "2026-02": { cars: { TI: 10 } },
+  };
+  const mix = {
+    powertrain: {
+      "2025-12": { cars: { BEV: 6 } }, "2026-01": { cars: { ICE: 4, BEV: 0 } },
+      "2026-02": { cars: { BEV: 3, ICE: 7 } },
+    },
+    segment: {
+      "2025-12": { cars: { "SUV C及以上": 6 } }, "2026-01": { cars: { "SUV A": 4 } },
+      "2026-02": { cars: { "SUV C及以上": 10 } },
+    },
+  };
+  request.mockResolvedValueOnce({ months, options: { powertrain: ["BEV", "ICE"], segment: ["SUV A", "SUV C及以上"] } })
+    .mockResolvedValueOnce({ mix });
+  render(<SwissRegionsPage />);
+  await screen.findByLabelText("Registration end");
+  expect(request).toHaveBeenCalledTimes(1);
+  fireEvent.change(screen.getByLabelText("First registration month"), { target: { value: "2025-12" } });
+  fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "TI" } });
+  await screen.findByLabelText("Monthly registrations");
+  const section = screen.getByLabelText("Canton registration mix");
+  expect(section.querySelector(".swiss-mix-row")?.textContent).toBe("ICE1155.0%");
+  const points = () => Array.from(section.querySelectorAll("circle title"), el => el.textContent);
+  expect(points().slice(3)).toEqual(["BEV · 2025-12 · 6", "BEV · 2026-01 · 0", "BEV · 2026-02 · 3"]);
+  fireEvent.click(screen.getByRole("button", { name: "Cumulative" }));
+  expect(points()).toEqual(["ICE · 2025-12 · 0", "ICE · 2026-01 · 4", "ICE · 2026-02 · 11",
+    "BEV · 2025-12 · 6", "BEV · 2026-01 · 6", "BEV · 2026-02 · 9"]);
+  fireEvent.change(screen.getByLabelText("Trend series"), { target: { value: "BEV" } });
+  expect(points()).toHaveLength(3);
+  fireEvent.click(screen.getByRole("button", { name: "Segment" }));
+  expect(section.querySelector(".swiss-mix-row")?.textContent).toBe("SUV C and above1680.0%");
+  fireEvent.change(screen.getByLabelText("First registration month"), { target: { value: "2026-01" } });
+  expect(points()[0]).toBe("SUV C and above · 2026-01 · 0");
+  expect(points()[1]).toBe("SUV C and above · 2026-02 · 10");
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it("aligns upward and downward pulses with both timeline handles, using prior history only as a baseline", async () => {
+  const points = [10, 10, 10, 15, 0, 2].map((value, i) => ["2026-0" + (i + 1), value] as const);
+  const months = Object.fromEntries(points.map(([key, n]) => [key, { cars: { TI: n + 3 } }]));
+  const powertrain = Object.fromEntries(points.map(([key, BEV]) => [key, { cars: { BEV, ICE: 3 } }]));
+  const model = Object.fromEntries(points.map(([key, n], i) => {
+    const a = [9, 9, 9, 8, 0, 2][i];
+    return [key, { cars: { "A · Main": a, "B · Growth": n - a } }];
+  }));
+  request.mockResolvedValueOnce({ months, options: { powertrain: ["BEV"] } })
+    .mockResolvedValueOnce({ mix: { powertrain } })
+    .mockResolvedValueOnce({ mix: { model } });
+  render(<SwissRegionsPage />);
+  await screen.findByLabelText("Registration start");
+  fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "TI" } });
+  await screen.findByLabelText("Monthly registrations");
+  const first = screen.getByLabelText("Registration start");
+  const last = screen.getByLabelText("Registration end");
+  fireEvent.change(first, { target: { value: "3" } });
+  fireEvent.change(last, { target: { value: "4" } });
+  const trend = screen.getByLabelText("Monthly registrations");
+  expect(trend.querySelectorAll("circle")).toHaveLength(4);
+  expect(trend.querySelectorAll("path")).toHaveLength(2);
+  expect(screen.getByText("2026-05 · BEV -100% · 0 vs 11.7 avg")).toBeTruthy();
+  const april = trend.querySelector("rect")!;
+  vi.spyOn(april, "getBoundingClientRect").mockReturnValue({ top: 4, height: 185 } as DOMRect);
+  fireEvent.mouseMove(april, { clientY: 106 });
+  expect(screen.getByRole("tooltip").textContent).toContain("ICE · 3");
+  expect(screen.getByText("2026-04 · ICE 3")).toBeTruthy();
+  fireEvent.mouseMove(april, { clientY: 162 });
+  expect(screen.getByRole("tooltip").textContent).toContain("2026-04 · BEV +50% · 15 vs 10 avg");
+  expect(await screen.findByText("B · Growth")).toBeTruthy();
+  expect(screen.getByRole("tooltip").textContent).toContain("1 → 7+6");
+  expect(screen.queryByText("A · Main")).toBeNull();
+  expect(request.mock.calls[2][0]).toContain("mix_canton=TI&mix_models=true");
+  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ powertrain: ["BEV"] });
+  fireEvent.mouseEnter(trend.querySelectorAll("rect")[1]);
+  expect(screen.getByRole("tooltip").textContent).toContain("Top declines");
+  expect(screen.getByRole("tooltip").querySelector("div")?.textContent).toContain("A · Main");
+  fireEvent.mouseLeave(trend);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.change(last, { target: { value: "3" } });
+  expect(trend.querySelectorAll("circle")).toHaveLength(2);
+  expect(screen.queryByText(/2026-05 · BEV -100%/)).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it("distinguishes true zero from missing mix data and discards stale canton requests", async () => {
+  const months = { "2026-11": { cars: { TI: 0, ZH: 1, BE: 12 } } };
+  let finish: (data: unknown) => void = () => {};
+  request.mockResolvedValueOnce({ months, options: { powertrain: ["BEV"] } })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ mix: { powertrain: { "2026-11": { cars: { BEV: 0 } } } } })
+    .mockResolvedValueOnce({ mix: { powertrain: { "2026-11": { cars: { BEV: 11 } } } } });
+  render(<SwissRegionsPage />);
+  const select = await screen.findByLabelText("Canton");
+  fireEvent.change(select, { target: { value: "ZH" } });
+  fireEvent.change(select, { target: { value: "TI" } });
+  await screen.findByText("No registrations in this period.");
+  await act(async () => finish({ mix: { powertrain: { "2026-11": { cars: { ICE: 1 } } } } }));
+  expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+  expect(screen.getByText("No registrations in this period.")).toBeTruthy();
+  fireEvent.change(select, { target: { value: "BE" } });
+  await screen.findByText("Incomplete powertrain data for this period.");
+  expect(screen.queryByLabelText("Cumulative registrations by month")).toBeNull();
 });
 
 it("shows 26 real cantons, keeps non-canton volumes separate, and updates locally", async () => {
