@@ -14,7 +14,7 @@ export function useOrderingBrands(enabled: boolean): { options: string[]; error:
     }).catch(() => {
       if (!controller.signal.aborted) {
         setOptions([]);
-        setError("Unable to load brands. Refresh and try again. / 品牌加载失败，请刷新重试。");
+        setError("Unable to load brands. Refresh and try again.");
       }
     });
     return () => controller.abort();

@@ -480,7 +480,7 @@ describe("BOM Admin A load continuity", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /OMODA Release sample/ })); });
     await act(async () => { fireEvent.click(screen.getByText("13,600")); });
     const dialog = screen.getByRole("dialog", { name: "Country template FOB periods" });
-    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "New phase / 新增阶段" })); });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "New phase" })); });
     fireEvent.change(within(dialog).getByLabelText("From"), { target: { value: "2026-10-01" } });
     fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "2026-10-31" } });
     fireEvent.change(within(dialog).getByLabelText("Single base EUR"), { target: { value: "14000" } });
@@ -490,7 +490,7 @@ describe("BOM Admin A load continuity", () => {
         if (!codes.includes(code)) fireEvent.click(within(dialog).getByLabelText(`Release ${code}`));
       }
     }
-    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Add phase / 添加阶段" })); });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Add phase" })); });
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ allowedColourCodes: codes }));
     await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: /^P1/ })); });
     expect((within(dialog).getByLabelText(/All colours, including future additions/) as HTMLInputElement).checked).toBe(codes === null);
@@ -519,10 +519,10 @@ describe("BOM Admin A load continuity", () => {
     const dialog = screen.getByRole("dialog", { name: "Country template FOB periods" });
     expect(within(dialog).getAllByLabelText("Release C0")).toHaveLength(1);
     expect(within(dialog).queryByLabelText("From")).toBeNull();
-    expect(within(dialog).getByText(/释放 8\/8/)).toBeTruthy();
-    expect(within(dialog).getByText(/释放 4\/8/)).toBeTruthy();
+    expect(within(dialog).getByText(/Released 8\/8/)).toBeTruthy();
+    expect(within(dialog).getByText(/Released 4\/8/)).toBeTruthy();
     await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: /^P1/ })); });
-    const firstEditor = within(dialog).getByRole("group", { name: "Editing P1 / 正在编辑P1" });
+    const firstEditor = within(dialog).getByRole("group", { name: "Editing P1" });
     expect(firstEditor.closest(".bom-fob-period-item")).toBeNull();
     expect(within(dialog).queryByRole("button", { name: /Save global default/ })).toBeNull();
     fireEvent.click(within(firstEditor).getByLabelText("Release C7"));
@@ -532,15 +532,15 @@ describe("BOM Admin A load continuity", () => {
     expect(periods[1].allowedColourCodes).toEqual(["C0", "C1", "C2", "C3"]);
     expect(within(dialog).getAllByRole("group", { name: /Editing P1/ })).toHaveLength(1);
     await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: /^P2/ })); });
-    const secondEditor = within(dialog).getByRole("group", { name: "Editing P2 / 正在编辑P2" });
+    const secondEditor = within(dialog).getByRole("group", { name: "Editing P2" });
     expect(secondEditor.parentElement).toBe(firstEditor.parentElement);
     fireEvent.click(within(secondEditor).getByLabelText("Release C3"));
     await act(async () => { fireEvent.click(within(secondEditor).getByRole("button", { name: /^Save P2/ })); });
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ periodId: "second", allowedColourCodes: ["C0", "C1", "C2"] }));
     expect(periods[0].allowedColourCodes).toHaveLength(7);
-    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "New phase / 新增阶段" })); });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "New phase" })); });
     fireEvent.click(within(dialog).getByLabelText("Release C0"));
-    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Cancel changes / 取消修改" })); });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Cancel changes" })); });
     expect(save).toHaveBeenCalledTimes(2);
     expect(within(dialog).getByRole("button", { name: /Save global default/ })).toBeTruthy();
     expect(within(dialog).queryByLabelText("From")).toBeNull();
@@ -581,12 +581,12 @@ describe("BOM Admin A load continuity", () => {
     expect(dialog.closest(".bom-admin-panel")).toBeNull();
     expect(dialog.parentElement?.classList.contains("bom-fob-period-backdrop")).toBe(true);
     expect(api.listBomTemplateFobPeriods).toHaveBeenCalledWith({ bomTemplate: "T-Period sample-**", countryCode: "SE" });
-    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "New phase / 新增阶段" })); });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "New phase" })); });
     fireEvent.change(within(dialog).getByLabelText("From"), { target: { value: "2026-08-01" } });
     fireEvent.change(within(dialog).getByLabelText("To"), { target: { value: "2026-08-31" } });
     const base = within(dialog).getByLabelText("Single base EUR") as HTMLInputElement;
     fireEvent.change(base, { target: { value: "14000" } });
-    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Add phase / 添加阶段" })); });
+    await act(async () => { fireEvent.click(within(dialog).getByRole("button", { name: "Add phase" })); });
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ countryCode: "SE", bomTemplate: "T-Period sample-**", validFrom: "2026-08-01", validTo: "2026-08-31", baseFobEur: 14000 }));
     expect(base.value).toBe("14000");
     expect(within(dialog).getByText("Country price conflict")).toBeTruthy();

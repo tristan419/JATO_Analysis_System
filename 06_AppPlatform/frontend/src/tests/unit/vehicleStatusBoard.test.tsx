@@ -116,7 +116,9 @@ describe("VehicleStatusBoard", () => {
     expect(screen.getByLabelText("Logistics Ordered 2 vehicles")).toBeTruthy();
     expect(screen.getByLabelText("Logistics In shipping 0 vehicles")).toBeTruthy();
     expect(screen.getByLabelText("Allocation Unallocated 2 vehicles")).toBeTruthy();
-    expect(screen.getByText(/awaiting VIN \/ 待录 VIN/)).toBeTruthy();
+    expect(screen.getByText("Ordered")).toBeTruthy();
+    expect(screen.queryByText(/已下单|海运途中|未分配/)).toBeNull();
+    expect(screen.getByText(/awaiting VIN/)).toBeTruthy();
   });
 
   it("renders an empty state when no status flow is available", () => {

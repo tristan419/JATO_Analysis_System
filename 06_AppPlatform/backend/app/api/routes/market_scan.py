@@ -44,6 +44,9 @@ def swiss_regions(
     share_canton: str | None = None,
     mix_canton: str | None = None,
     mix_models: bool = False,
+    spike_period: str | None = None,
+    spike_group: Literal["segment", "version"] = "segment",
+    spike_vehicle: Literal["cars", "lcv", "bev", "deck", "all"] = "cars",
     user: UserContext = Depends(get_authenticated_user),
     session: Session = Depends(get_db_session),
 ) -> dict:
@@ -51,8 +54,9 @@ def swiss_regions(
     response.headers["Cache-Control"] = "private, no-store"
     data = read_swiss_regions(filters, by_make=by_make, share_period=share_period,
                               share_start=share_start, share_canton=share_canton,
-                              mix_canton=mix_canton, mix_models=mix_models)
-    if filters is None and not by_make and share_period is None and mix_canton is None and (is_admin(user.role) or user.role == "editor"):
+                              mix_canton=mix_canton, mix_models=mix_models, spike_period=spike_period,
+                              spike_group=spike_group, spike_vehicle=spike_vehicle)
+    if spike_period is None and filters is None and not by_make and share_period is None and mix_canton is None and (is_admin(user.role) or user.role == "editor"):
         data["mapNotes"] = read_map_notes(user.name)
         sites = read_planned_dealers()
         if sites:

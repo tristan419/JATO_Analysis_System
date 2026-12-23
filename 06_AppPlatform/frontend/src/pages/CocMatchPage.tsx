@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import {
   useCallback,
   useEffect,
@@ -48,26 +49,26 @@ type CocFillSheetPreviewGroup = SheetGroupedPreviewGroup<CocFillDecision> & {
 };
 
 const WORKSPACE_TABS: Array<DeckControlTabItem<CocWorkspaceMode>> = [
-  { key: "match", label: "COC 比对", caption: "VIN 与文件包" },
-  { key: "fill", label: "COC 填充", caption: "物料号组回填" },
+  { key: "match", label: "COC comparison", caption: "VINs and archives" },
+  { key: "fill", label: "COC autofill", caption: "Fill by material group" },
 ];
 
 const FILL_PREVIEW_COLUMNS: SheetGroupedPreviewColumn[] = [
-  { key: "status", label: "状态" },
-  { key: "row", label: "行" },
-  { key: "material", label: "物料号组" },
+  { key: "status", label: "Status" },
+  { key: "row", label: "Row" },
+  { key: "material", label: "Material group" },
   { key: "wvta", label: "WVTA" },
   { key: "coc", label: "COC" },
-  { key: "candidate", label: "候选" },
-  { key: "reason", label: "原因" },
+  { key: "candidate", label: "Candidate" },
+  { key: "reason", label: "Reason" },
 ];
 
 function statusLabel(status: string): string {
   const labels: Record<string, string> = {
-    queued: "排队中",
-    running: "运行中",
-    success: "已完成",
-    failed: "失败",
+    queued: "Queued",
+    running: "Running",
+    success: "Completed",
+    failed: "Failed",
   };
   return labels[status] ?? status;
 }
@@ -81,18 +82,51 @@ function statusColor(status: string): string {
 
 function cocDifferenceLabel(type: string | null | undefined): string {
   const labels: Record<string, string> = {
-    matched: "完全一致",
-    missing_archive_files: "Excel 有、压缩包缺失",
-    archive_only_files: "压缩包有、Excel 缺码",
-    bidirectional_mismatch: "双向不一致",
+    matched: "Exact match",
+    missing_archive_files: "In Excel only",
+    archive_only_files: "In archive only",
+    bidirectional_mismatch: "Mismatch in both directions",
   };
   return type ? (labels[type] ?? type) : "-";
+}
+
+// Existing COC jobs store localized text, including the reason used by Undo.
+const manualPdfReason = "人工选择 PDF 候选。";
+const manualEntryReason = "人工填写 WVTA/COC。";
+const cocLabels = new Map([
+  [manualPdfReason, "PDF match chosen manually."],
+  [manualEntryReason, "WVTA/COC entered manually."],
+  ["源行已作废或待核对，未自动采用。", "Source row withdrawn or awaiting review. No value applied."],
+  ["PDF 已解析，但未找到精确物料号组；可能 PDF 中不存在该物料号，或物料号写法不一致。", "No exact material group in the PDF. Check the material code and its format."],
+  ["目标单元格已有值，当前策略为只填空白。", "Only blank cells are filled. Existing value kept."],
+  ["物料号有候选，但没有适用于该国家的 WVTA/COC；保留候选供人工检查。", "No match valid for this country. Review the candidates manually."],
+  ["物料号有候选，但生产日期不在任何 WVTA/COC 有效期内；未回退旧候选。", "No WVTA/COC valid on the production date. No older match used."],
+  ["精确物料号匹配", "Exact material code match."],
+  ["多候选经日期/国家规则收敛。", "One match after checking the date and country."],
+  ["PDF 存在多个 WVTA/COC 候选，无法唯一确定。", "Multiple WVTA/COC matches in the PDF."],
+  ["等待处理", "Pending"], ["任务初始化", "Initializing"], ["Excel 读取", "Reading Excel"],
+  ["压缩包读取", "Reading archive"], ["VIN 文件名比对", "Matching VINs to filenames"],
+  ["历史记录保存", "Saving history"], ["报告生成", "Building report"], ["任务失败", "Job failed"],
+  ["重试", "Retry"], ["重新上传", "Upload again"],
+  ["任务可能被服务重启或后台进程中断，请直接重试；如再次卡住，请联系管理员查看任务日志。", "The job may have been interrupted. Retry, then ask an administrator to check the logs if it stalls again."],
+  ["请确认 Excel 包含 VIN / Chassis / 车架号表头，或使用单列 17 位 VIN 清单。", "Use a VIN or Chassis column header, or a single column of 17-character VINs."],
+  ["请确认 Excel 文件未损坏，且工作簿中存在可读取的 VIN 数据。", "Check that the workbook opens and contains readable VINs."],
+  ["请确认 RAR 未损坏或加密；如仍失败，可改用 ZIP 后重新上传。", "Check the RAR for damage or encryption, or upload a ZIP instead."],
+  ["请确认压缩包格式正确，并且包内存在所选后缀的 COC 文件。", "Check the archive format and the selected COC file extension."],
+  ["请检查 Excel VIN 与 COC 文件名是否使用同一套 VIN/Chassis 编码。", "Check that the VINs in Excel match those in the COC filenames."],
+  ["比对已完成但历史保存失败，请稍后重试或联系管理员检查任务存储。", "Matching finished but history could not be saved. Retry later or ask an administrator to check storage."],
+  ["比对已完成但报告生成失败，请稍后重试或联系管理员检查报告输出目录。", "Matching finished but the report failed. Retry later or ask an administrator to check the report folder."],
+  ["请根据失败原因调整文件后重试；若多次失败，请联系管理员查看任务日志。", "Correct the files and retry. If the issue persists, ask an administrator to check the logs."],
+]);
+
+function cocLabel(value: string): string {
+  return cocLabels.get(value) ?? value.replace(/^([A-Za-z][^\n]*?) \/ (?=[^\n]*\p{Script=Han}).*$/u, "$1");
 }
 
 function compactJobError(error: string | null | undefined): string {
   const text = String(error ?? "").trim();
   if (!text) return "-";
-  return text.replace(/^\d{3}:\s*/, "");
+  return cocLabel(text.replace(/^\d{3}:\s*/, ""));
 }
 
 function fallbackFailureResult(job: CocMatchJob): CocMatchFailureResult | null {
@@ -102,9 +136,9 @@ function fallbackFailureResult(job: CocMatchJob): CocMatchFailureResult | null {
   if (message === "-") return null;
   return {
     stage: job.phase || "failed",
-    stageLabel: "任务失败",
+    stageLabel: "Job failed",
     message,
-    suggestion: "请根据失败原因调整文件后重试；若多次失败，请联系管理员查看任务日志。",
+    suggestion: "Review the error, correct the files and try again. If it persists, ask an administrator to check the job logs.",
     excelFilename: job.excelFilename,
     archiveFilename: job.archiveFilename,
     fileExt: job.fileExt,
@@ -115,18 +149,18 @@ function fallbackFailureResult(job: CocMatchJob): CocMatchFailureResult | null {
 }
 
 function fillStrategyLabel(strategy: string): string {
-  if (strategy === "strict") return "严格唯一";
-  if (strategy === "date_country") return "日期 / 国家";
+  if (strategy === "strict") return "Unique match only";
+  if (strategy === "date_country") return "Date / country";
   return strategy;
 }
 
 function fillDecisionStatusLabel(status: string): string {
   const labels: Record<string, string> = {
-    filled: "已填充",
-    skipped_existing: "跳过已有",
-    not_found: "未命中",
-    ambiguous: "冲突",
-    invalid_source: "无效来源",
+    filled: "Filled",
+    skipped_existing: "Existing values skipped",
+    not_found: "Unmatched",
+    ambiguous: "Conflict",
+    invalid_source: "Invalid source",
   };
   return labels[status] ?? status;
 }
@@ -140,17 +174,17 @@ function fillDecisionStatusColor(status: string): string {
 
 function fillPreviewFilterLabel(filter: FillPreviewStatusFilter): string {
   const labels: Record<FillPreviewStatusFilter, string> = {
-    all: "识别",
-    filled: "填充",
-    not_found: "未命中",
-    ambiguous: "冲突",
-    skipped_existing: "跳过",
+    all: "Detected",
+    filled: "Fill",
+    not_found: "Unmatched",
+    ambiguous: "Conflict",
+    skipped_existing: "Skipped",
   };
   return labels[filter];
 }
 
 function fillPreviewFilterButtonLabel(filter: FillPreviewStatusFilter): string {
-  return filter === "all" ? "全部" : fillPreviewFilterLabel(filter);
+  return filter === "all" ? "All" : fillPreviewFilterLabel(filter);
 }
 
 function buildFallbackPreviewGroups(job: CocFillJob): CocFillPreviewGroup[] {
@@ -198,7 +232,7 @@ function fillDecisionKeyFromParts(jobId: string, sheetName: string, rowNumber: n
 
 function isManualFillDecision(decision: CocFillDecision): boolean {
   return decision.status === "filled" && (
-    decision.reason === "人工选择 PDF 候选。" || decision.reason === "人工填写 WVTA/COC。"
+    decision.reason === manualPdfReason || decision.reason === manualEntryReason
   );
 }
 
@@ -232,7 +266,7 @@ function candidateMainText(record: CocFillRecord): string {
 }
 
 function candidateMetaText(record: CocFillRecord): string {
-  const parts = [`PDF ${record.pageNumber || "-"} 页`, `行 ${record.tableRowNumber || "-"}`];
+  const parts = [`PDF page ${record.pageNumber || "-"}`, `Row ${record.tableRowNumber || "-"}`];
   const validRange = [record.validFrom, record.validTo].filter(Boolean).join(" ~ ");
   if (validRange) parts.push(validRange);
   if (record.comments) parts.push(record.comments);
@@ -386,7 +420,7 @@ export function CocMatchPage() {
   const handleMatchUpload = async () => {
     if (!matchExcelFile || (matchSource !== "library" && !archiveFile)) return;
     if (!country.trim()) {
-      setMatchError("请输入国家代码");
+      setMatchError("Enter a country code");
       return;
     }
 
@@ -395,7 +429,7 @@ export function CocMatchPage() {
     setCurrentMatchJob(null);
     setMatchUploadDetail(
       matchExcelFile.size >= 50 * 1024 * 1024 || (archiveFile?.size ?? 0) >= 50 * 1024 * 1024
-        ? "文件较大，使用分片上传。"
+        ? "This large file will upload in parts."
         : null,
     );
 
@@ -412,7 +446,7 @@ export function CocMatchPage() {
       setMatchPollId(res.item.jobId);
       setMatchUploadDetail(null);
     } catch (err: unknown) {
-      setMatchError(err instanceof Error ? err.message : "上传失败");
+      setMatchError(err instanceof Error ? err.message : "Upload failed");
       setMatchUploadDetail(null);
     } finally {
       setMatchUploading(false);
@@ -426,7 +460,7 @@ export function CocMatchPage() {
     setCurrentFillJob(null);
     setFillUploadDetail(
       fillExcelFile.size >= 50 * 1024 * 1024 || fillPdfFile.size >= 50 * 1024 * 1024
-        ? "文件较大，使用分片上传。"
+        ? "This large file will upload in parts."
         : null,
     );
 
@@ -440,7 +474,7 @@ export function CocMatchPage() {
       setFillPollId(res.item.jobId);
       setFillUploadDetail(null);
     } catch (err: unknown) {
-      setFillError(err instanceof Error ? err.message : "填充任务创建失败");
+      setFillError(err instanceof Error ? err.message : "Could not start autofill");
       setFillUploadDetail(null);
     } finally {
       setFillUploading(false);
@@ -542,7 +576,7 @@ export function CocMatchPage() {
     const wvtaNo = draft.wvtaNo.trim();
     const cocNo = draft.cocNo.trim();
     if (!wvtaNo || !cocNo) {
-      setFillError("手工填写需要同时提供 WVTA 和 COC。");
+      setFillError("Enter both WVTA and COC for a manual entry.");
       return;
     }
     setFillError(null);
@@ -620,7 +654,7 @@ export function CocMatchPage() {
         return next;
       });
     } catch (err: unknown) {
-      setFillError(err instanceof Error ? err.message : "候选确认失败");
+      setFillError(err instanceof Error ? err.message : "Could not confirm the selection");
     } finally {
       setFillOverrideAction(null);
     }
@@ -653,7 +687,7 @@ export function CocMatchPage() {
       });
       setOpenCandidatePickerKey(null);
     } catch (err: unknown) {
-      setFillError(err instanceof Error ? err.message : "撤回人工选择失败");
+      setFillError(err instanceof Error ? err.message : "Could not undo manual selection");
     } finally {
       setFillOverrideAction(null);
     }
@@ -665,7 +699,7 @@ export function CocMatchPage() {
       setCurrentMatchJob(res.item);
       setMatchPollId(res.item.jobId);
     } catch (err: unknown) {
-      setMatchError(err instanceof Error ? err.message : "重试失败");
+      setMatchError(err instanceof Error ? err.message : "Retry failed");
     }
   };
 
@@ -673,7 +707,7 @@ export function CocMatchPage() {
     const actionId = `${jobId}:view`;
     const reportWindow = window.open("", "_blank");
     if (!reportWindow) {
-      setMatchError("浏览器阻止了新窗口，请允许弹窗后重试。");
+      setMatchError("Allow pop-ups and try again.");
       return;
     }
     setReportAction(actionId);
@@ -685,7 +719,7 @@ export function CocMatchPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (err: unknown) {
       reportWindow.close();
-      setMatchError(err instanceof Error ? err.message : "查看报告失败");
+      setMatchError(err instanceof Error ? err.message : "Could not open report");
     } finally {
       setReportAction(null);
     }
@@ -699,7 +733,7 @@ export function CocMatchPage() {
       const blob = await api.cocMatchGetReport(jobId, true);
       downloadBlob(blob, `coc_report_${jobId}.html`);
     } catch (err: unknown) {
-      setMatchError(err instanceof Error ? err.message : "下载报告失败");
+      setMatchError(err instanceof Error ? err.message : "Could not download report");
     } finally {
       setReportAction(null);
     }
@@ -711,7 +745,7 @@ export function CocMatchPage() {
     try {
       downloadBlob(await api.cocMatchGetPdfPackage(jobId), `COC_${jobId}.zip`);
     } catch {
-      setMatchError("PDF download unavailable. Run the PDF comparison again / PDF包暂不可下载，请重新运行PDF比对。");
+      setMatchError("PDF download unavailable. Run the PDF comparison again.");
     } finally {
       setReportAction(null);
     }
@@ -720,7 +754,7 @@ export function CocMatchPage() {
   function renderPdfDownload(job: CocMatchJob) {
     if (!job.pdfDownloadCount) return null;
     return <button className="btn btn-sm btn-secondary" type="button" disabled={reportAction !== null} onClick={() => void handleDownloadPdfs(job.jobId)}>
-      {reportAction === `${job.jobId}:pdfs` ? "Downloading / 下载中…" : `Download PDFs / 下载PDF (${job.pdfDownloadCount})`}
+      {reportAction === `${job.jobId}:pdfs` ? "Downloading…" : `Download PDFs (${job.pdfDownloadCount})`}
     </button>;
   }
 
@@ -731,7 +765,7 @@ export function CocMatchPage() {
       const blob = await api.cocFillGetWorkbook(job.jobId);
       downloadBlob(blob, fillWorkbookDownloadName(job));
     } catch (err: unknown) {
-      setFillError(err instanceof Error ? err.message : "下载填充结果失败");
+      setFillError(err instanceof Error ? err.message : "Could not download the completed file");
     } finally {
       setFillDownloadAction(null);
     }
@@ -747,23 +781,23 @@ export function CocMatchPage() {
       <DeckFloatingDrawer
         open={controlOpen}
         onOpenChange={setControlOpen}
-        triggerPrimary={activeMode === "match" ? "COC 比对" : "COC 填充"}
-        triggerSecondaryOpen="收起控制"
-        triggerSecondaryClosed="打开控制"
+        triggerPrimary={activeMode === "match" ? "COC comparison" : "COC autofill"}
+        triggerSecondaryOpen="Hide controls"
+        triggerSecondaryClosed="Show controls"
         eyebrow="COC Workbench"
-        title="COC 工作台控制"
-        ariaLabel="COC 工作台控制"
+        title="COC workspace controls"
+        ariaLabel="COC workspace controls"
         footer={(
           <>
-            <span className="market-scan-toolbar-chip">{activeMode === "match" ? "比对" : "填充"}</span>
+            <span className="market-scan-toolbar-chip">{activeMode === "match" ? "Compare" : "Fill"}</span>
             <span className="market-scan-toolbar-chip">
-              {activeMode === "match" ? `${matchJobList.length} 条比对记录` : `${fillJobList.length} 条填充记录`}
+              {activeMode === "match" ? `${matchJobList.length} comparisons` : `${fillJobList.length} autofill jobs`}
             </span>
             {activeMode === "fill" ? (
               <span className="market-scan-toolbar-chip">{fillStrategyLabel(conflictStrategy)}</span>
             ) : null}
             {activeMode === "fill" ? (
-              <span className="market-scan-toolbar-chip">自动扫描全部 Sheet</span>
+              <span className="market-scan-toolbar-chip">Scan all sheets automatically</span>
             ) : null}
           </>
         )}
@@ -772,7 +806,7 @@ export function CocMatchPage() {
           tabs={WORKSPACE_TABS}
           activeKey={activeMode}
           onChange={setActiveMode}
-          ariaLabel="COC 工作台功能切换"
+          ariaLabel="COC workspace tabs"
         />
         {activeMode === "match" ? renderMatchControls() : renderFillControls()}
       </DeckFloatingDrawer>
@@ -780,20 +814,20 @@ export function CocMatchPage() {
       <header style={heroStyle}>
         <div>
           <span className="market-scan-panel-eyebrow">Product Deck</span>
-          <h1 style={{ margin: "4px 0", fontSize: 28 }}>COC 工作台</h1>
+          <h1 style={{ margin: "4px 0", fontSize: 28 }}>COC workspace</h1>
           <p style={{ margin: 0, color: "#64748b", fontSize: 14 }}>
-            管理 COC 文件比对，并从 WVTA 关联表回填发运清单的 WVTA / COC 编号。
+            Compare COC files and fill WVTA and COC numbers in shipping lists using the WVTA reference table.
           </p>
         </div>
       </header>
 
       {user?.role === "admin" || user?.role === "editor" ? <details style={{ ...panelStyle, marginBottom: 16 }}>
-        <summary>COC online library / 共享 COC 在线库 · 管理来源包</summary>
+        <summary>COC online library · Manage source archives</summary>
         <CocLibraryPanel />
       </details> : null}
 
       {activeMode === "match" && matchError ? (
-        <div className="alert alert-error" style={{ marginBottom: 14 }}>{matchError} <button className="btn btn-sm btn-secondary" type="button" onClick={() => setControlOpen(true)}>Review inputs / 检查比对输入</button></div>
+        <div className="alert alert-error" style={{ marginBottom: 14 }}>{matchError} <button className="btn btn-sm btn-secondary" type="button" onClick={() => setControlOpen(true)}>Review inputs</button></div>
       ) : null}
       {activeMode === "fill" && fillError ? (
         <div className="alert alert-error" style={{ marginBottom: 14 }}>{fillError}</div>
@@ -803,18 +837,18 @@ export function CocMatchPage() {
         {activeMode === "match" ? (
           <div style={panelStyle}>
             <div style={panelHeaderStyle}>
-              <strong>COC 比对状态</strong>
+              <strong>COC comparison status</strong>
               {displayMatchJob ? <span style={{ color: statusColor(displayMatchJob.status) }}>{statusLabel(displayMatchJob.status)}</span> : null}
             </div>
-            {displayMatchJob ? renderMatchSummary(displayMatchJob) : <EmptyState text="暂无比对任务" />}
+            {displayMatchJob ? renderMatchSummary(displayMatchJob) : <EmptyState text="No comparisons yet" />}
           </div>
         ) : (
           <div style={panelStyle}>
             <div style={panelHeaderStyle}>
-              <strong>COC 填充状态</strong>
+              <strong>COC autofill status</strong>
               {displayFillJob ? <span style={{ color: statusColor(displayFillJob.status) }}>{statusLabel(displayFillJob.status)}</span> : null}
             </div>
-            {displayFillJob ? renderFillSummary(displayFillJob) : <EmptyState text="暂无填充任务" />}
+            {displayFillJob ? renderFillSummary(displayFillJob) : <EmptyState text="No autofill jobs yet" />}
           </div>
         )}
       </section>
@@ -828,32 +862,32 @@ export function CocMatchPage() {
   function renderMatchControls() {
     return (
       <div style={controlPanelStyle}>
-        <label style={fieldStyle}><span>PDF source / PDF 来源</span><select value={matchSource} onChange={(event) => {
+        <label style={fieldStyle}><span>PDF source</span><select value={matchSource} onChange={(event) => {
           const value = event.target.value;
           if (value === "upload" || value === "library" || value === "both") { setMatchSource(value); if (value !== "upload") setFileExt(".pdf"); }
         }}>
-          <option value="upload">Uploaded ZIP/RAR / 上传文件包</option><option value="library">Online library / 仅在线库</option><option value="both">Upload + library / 上传＋在线库</option>
+          <option value="upload">Uploaded ZIP/RAR</option><option value="library">Online library only</option><option value="both">Upload + library</option>
         </select></label>
         <div style={dropGridStyle}>
           <FileDropzone
             accept=".xlsx,.xlsm,.xls"
-            label="Excel 注册表"
-            hint="拖拽 / 点击选择 Excel"
+            label="Excel register"
+            hint="Drop or select an Excel file"
             file={matchExcelFile}
             onFile={setMatchExcelFile}
             onClear={() => setMatchExcelFile(null)}
           />
           {matchSource !== "library" ? <FileDropzone
             accept=".zip,.rar"
-            label="ZIP/RAR 文件包"
-            hint="拖拽 / 点击选择压缩包"
+            label="ZIP/RAR archive"
+            hint="Drop or select an archive"
             file={archiveFile}
             onFile={setArchiveFile}
             onClear={() => setArchiveFile(null)}
           /> : null}
         </div>
         <label style={fieldStyle}>
-          <span>国家代码</span>
+          <span>Country code</span>
           <input
             type="text"
             placeholder="CZ / SK / HU"
@@ -863,10 +897,10 @@ export function CocMatchPage() {
           />
         </label>
         <label style={fieldStyle}>
-          <span>月份</span>
+          <span>Month</span>
           <input type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
         </label>
-        <div style={segmentedStyle} role="group" aria-label="COC 文件类型">
+        <div style={segmentedStyle} role="group" aria-label="COC file type">
           {([".pdf", ".xml"] as const).map((ext) => (
             <button
               key={ext}
@@ -880,7 +914,7 @@ export function CocMatchPage() {
           ))}
         </div>
         <button className="btn btn-primary" type="button" disabled={!matchReady || matchUploading} onClick={() => void handleMatchUpload()}>
-          {matchUploading ? "上传中..." : "开始比对"}
+          {matchUploading ? "Uploading…" : "Start comparison"}
         </button>
         {matchUploadDetail ? <small style={hintStyle}>{matchUploadDetail}</small> : null}
       </div>
@@ -893,26 +927,26 @@ export function CocMatchPage() {
         <div style={dropGridStyle}>
           <FileDropzone
             accept=".xlsx,.xlsm"
-            label="发运清单 Excel"
-            hint="拖拽 / 点击选择发运清单"
+            label="Shipping list (Excel)"
+            hint="Drop or select a shipping list"
             file={fillExcelFile}
             onFile={setFillExcelFile}
             onClear={() => setFillExcelFile(null)}
           />
           <FileDropzone
             accept=".pdf"
-            label="WVTA 关联 PDF"
-            hint="拖拽 / 点击选择 PDF"
+            label="WVTA reference PDF"
+            hint="Drop or select a PDF"
             file={fillPdfFile}
             onFile={setFillPdfFile}
             onClear={() => setFillPdfFile(null)}
           />
         </div>
         <label style={fieldStyle}>
-          <span>冲突策略</span>
+          <span>Conflict policy</span>
           <select value={conflictStrategy} onChange={(event) => setConflictStrategy(event.target.value as "date_country" | "strict")}>
-            <option value="date_country">按生产日期 / 国家收敛</option>
-            <option value="strict">严格唯一，否则标记冲突</option>
+            <option value="date_country">Narrow by production date and country</option>
+            <option value="strict">Require a unique match or flag a conflict</option>
           </select>
         </label>
         <label style={checkboxStyle}>
@@ -921,7 +955,7 @@ export function CocMatchPage() {
             checked={overwriteExisting}
             onChange={(event) => setOverwriteExisting(event.target.checked)}
           />
-          <span>允许覆盖已有 WVTA / COC 值</span>
+          <span>Overwrite existing WVTA / COC values</span>
         </label>
         <label style={checkboxStyle}>
           <input
@@ -929,10 +963,10 @@ export function CocMatchPage() {
             checked={includeResultSheet}
             onChange={(event) => setIncludeResultSheet(event.target.checked)}
           />
-          <span>导出 COC填充结果 sheet</span>
+          <span>Include the autofill results sheet</span>
         </label>
         <button className="btn btn-primary" type="button" disabled={!fillReady || fillUploading} onClick={() => void handleFillUpload()}>
-          {fillUploading ? "上传中..." : "开始填充"}
+          {fillUploading ? "Uploading…" : "Start autofill"}
         </button>
         {fillUploadDetail ? <small style={hintStyle}>{fillUploadDetail}</small> : null}
       </div>
@@ -945,32 +979,32 @@ export function CocMatchPage() {
     return (
       <div style={matchSummaryBodyStyle}>
         <div style={matchMetricsGridStyle}>
-          <StatusMetricCard label="总行数" value={job.totalRows ?? "-"} />
-          <StatusMetricCard label="匹配" value={job.matchedCount ?? "-"} tone="success" />
-          <StatusMetricCard label="缺失" value={job.missingCount ?? "-"} tone="danger" />
-          <StatusMetricCard label="覆盖率" value={job.coverageRate != null ? `${job.coverageRate}%` : "-"} tone="info" />
+          <StatusMetricCard label="Total rows" value={job.totalRows ?? "-"} />
+          <StatusMetricCard label="Matched" value={job.matchedCount ?? "-"} tone="success" />
+          <StatusMetricCard label="Missing" value={job.missingCount ?? "-"} tone="danger" />
+          <StatusMetricCard label="Coverage" value={job.coverageRate != null ? `${job.coverageRate}%` : "-"} tone="info" />
         </div>
         <div style={matchDetailStyle}>
           <div style={matchDetailHeaderStyle}>
-            <strong>当前任务</strong>
+            <strong>Current job</strong>
             <span style={{ color: statusColor(job.status), fontWeight: 700 }}>{statusLabel(job.status)}</span>
           </div>
           <div style={matchMetaGridStyle}>
-            <MatchMetaItem label="国家 / 月份" value={`${job.country || "-"} / ${job.month || "-"}`} />
-            <MatchMetaItem label="文件类型" value={(job.fileExt || "-").replace(".", "").toUpperCase()} />
-            <MatchMetaItem label="差异类型" value={running ? "处理中" : cocDifferenceLabel(job.differenceType)} />
-            <MatchMetaItem label="压缩包多余" value={job.extraFileCount ?? "-"} />
+            <MatchMetaItem label="Country / month" value={`${englishLabel(job.country || "-")} / ${job.month || "-"}`} />
+            <MatchMetaItem label="File type" value={(job.fileExt || "-").replace(".", "").toUpperCase()} />
+            <MatchMetaItem label="Difference" value={running ? "Processing" : cocDifferenceLabel(job.differenceType)} />
+            <MatchMetaItem label="Extra in archive" value={job.extraFileCount ?? "-"} />
             <MatchMetaItem label="Excel" value={job.excelFilename || "-"} />
-            <MatchMetaItem label="文件包" value={job.archiveFilename || "-"} />
+            <MatchMetaItem label="Archive" value={job.archiveFilename || "-"} />
           </div>
           <div style={matchActionRowStyle}>
             {job.status === "success" ? (
               <>
                 <button className="btn btn-sm btn-primary" type="button" disabled={reportAction !== null} onClick={() => void handleOpenReport(job.jobId)}>
-                  {reportAction === `${job.jobId}:view` ? "打开中..." : "查看报告"}
+                  {reportAction === `${job.jobId}:view` ? "Opening…" : "View report"}
                 </button>
                 <button className="btn btn-sm btn-secondary" type="button" disabled={reportAction !== null} onClick={() => void handleDownloadReport(job.jobId)}>
-                  {reportAction === `${job.jobId}:download` ? "下载中..." : "下载报告"}
+                  {reportAction === `${job.jobId}:download` ? "Downloading…" : "Download report"}
                 </button>
                 {renderPdfDownload(job)}
               </>
@@ -978,11 +1012,13 @@ export function CocMatchPage() {
             {job.status === "failed" ? (
               renderMatchRetryControl(job, "btn btn-sm btn-danger")
             ) : null}
-            <span style={hintStyle}>创建时间 {formatDateTime(job.createdAt)}</span>
+            <span style={hintStyle}>Created: {formatDateTime(job.createdAt)}</span>
           </div>
-          {job.inputWarning ? <div style={matchWarningPanelStyle}>输入提醒：{job.inputWarning}</div> : null}
-          {job.pdfDownloadCount ? <div style={hintStyle}>PDF package: {job.pdfDownloadCount} VINs · Missing: {job.missingCount ?? 0} · No library import required / PDF包含 {job.pdfDownloadCount} 个VIN，缺失 {job.missingCount ?? 0} 个；无需入库。</div> : null}
-          {job.status === "success" && job.fileExt === ".pdf" && !job.pdfDownloadCount ? <div style={hintStyle}>No retained matching PDF package. Check VINs/files and run the comparison again / 无匹配的已保留PDF包，请检查VIN及文件后重新运行比对。</div> : null}
+          {job.inputWarning ? <div style={matchWarningPanelStyle}>Input notice: {job.inputWarning.startsWith("压缩包内没有找到 ")
+            ? `No ${job.fileExt.toUpperCase()} COC files found. All VINs will be reported as missing. Check the file type.`
+            : job.inputWarning}</div> : null}
+          {job.pdfDownloadCount ? <div style={hintStyle}>PDF package: {job.pdfDownloadCount} VINs · Missing: {job.missingCount ?? 0} · No library import required</div> : null}
+          {job.status === "success" && job.fileExt === ".pdf" && !job.pdfDownloadCount ? <div style={hintStyle}>No matching PDF package retained. Check VINs and files, then run the comparison again.</div> : null}
           {failureResult ? renderMatchFailurePanel(failureResult) : null}
         </div>
       </div>
@@ -993,16 +1029,16 @@ export function CocMatchPage() {
     return (
       <div style={matchFailurePanelStyle}>
         <div style={matchFailureHeaderStyle}>
-          <strong>失败结果</strong>
-          <span>{failure.stageLabel || failure.stage || "任务失败"}</span>
+          <strong>Failure details</strong>
+          <span>{cocLabel(failure.stageLabel || failure.stage || "Job failed")}</span>
         </div>
-        <div style={matchFailureMessageStyle}>{failure.message || "任务执行失败。"}</div>
-        <div style={matchFailureSuggestionStyle}>建议处理：{failure.suggestion || "请调整文件后重试。"}</div>
+        <div style={matchFailureMessageStyle}>{cocLabel(failure.message || "Job failed.")}</div>
+        <div style={matchFailureSuggestionStyle}>Suggested action: {cocLabel(failure.suggestion || "Correct the files and try again.")}</div>
         <div style={matchMetaGridStyle}>
           <MatchMetaItem label="Excel" value={failure.excelFilename || "-"} />
-          <MatchMetaItem label="文件包" value={failure.archiveFilename || "-"} />
-          <MatchMetaItem label="国家 / 月份" value={`${failure.country || "-"} / ${failure.month || "-"}`} />
-          <MatchMetaItem label="失败时间" value={failure.failedAt ? formatDateTime(failure.failedAt) : "-"} />
+          <MatchMetaItem label="Archive" value={failure.archiveFilename || "-"} />
+          <MatchMetaItem label="Country / month" value={`${englishLabel(failure.country || "-")} / ${failure.month || "-"}`} />
+          <MatchMetaItem label="Failed at" value={failure.failedAt ? formatDateTime(failure.failedAt) : "-"} />
         </div>
       </div>
     );
@@ -1016,34 +1052,34 @@ export function CocMatchPage() {
       <div style={{ display: "grid", gap: 12 }}>
         <div style={metricsGridStyle}>
           <StatusMetricCard
-            label="识别"
+            label="Detected"
             value={job.totalRows ?? "-"}
             active={fillPreviewStatusFilter === "all"}
             onClick={() => handleFillPreviewFilterClick("all")}
           />
           <StatusMetricCard
-            label="填充"
+            label="Fill"
             value={job.filledCount ?? "-"}
             tone="success"
             active={fillPreviewStatusFilter === "filled"}
             onClick={() => handleFillPreviewFilterClick("filled")}
           />
           <StatusMetricCard
-            label="未命中"
+            label="Unmatched"
             value={job.notFoundCount ?? "-"}
             tone="danger"
             active={fillPreviewStatusFilter === "not_found"}
             onClick={() => handleFillPreviewFilterClick("not_found")}
           />
           <StatusMetricCard
-            label="冲突"
+            label="Conflict"
             value={job.ambiguousCount ?? "-"}
             tone="warning"
             active={fillPreviewStatusFilter === "ambiguous"}
             onClick={() => handleFillPreviewFilterClick("ambiguous")}
           />
           <StatusMetricCard
-            label="跳过"
+            label="Skipped"
             value={job.skippedExistingCount ?? "-"}
             active={fillPreviewStatusFilter === "skipped_existing"}
             onClick={() => handleFillPreviewFilterClick("skipped_existing")}
@@ -1051,8 +1087,8 @@ export function CocMatchPage() {
         </div>
         <div style={{ color: "#64748b", fontSize: 13 }}>
           {running
-            ? `阶段：${job.phase || "pending"}`
-            : `唯一物料 ${job.uniqueMaterialCount ?? "-"} · 跳过已有 ${job.skippedExistingCount ?? "-"} · PDF 记录 ${job.pdfRecordCount ?? "-"}`}
+            ? `Stage: ${job.phase || "pending"}`
+            : `Unique materials: ${job.uniqueMaterialCount ?? "-"} · Existing values skipped: ${job.skippedExistingCount ?? "-"} · PDF records: ${job.pdfRecordCount ?? "-"}`}
         </div>
         {job.status === "success" ? (
           <>
@@ -1066,7 +1102,7 @@ export function CocMatchPage() {
                     disabled={fillOverrideAction !== null}
                     onClick={() => void handleConfirmFillCandidates(job)}
                   >
-                    {fillOverrideAction === `${job.jobId}:batch` ? "确认中..." : `批量确认选择 (${pendingCandidateCount})`}
+                    {fillOverrideAction === `${job.jobId}:batch` ? "Confirming…" : `Confirm selections (${pendingCandidateCount})`}
                   </button>
                   <button
                     className="btn btn-sm btn-secondary"
@@ -1074,7 +1110,7 @@ export function CocMatchPage() {
                     disabled={fillOverrideAction !== null}
                     onClick={() => clearPendingFillCandidateSelections(job.jobId)}
                   >
-                    清空暂选
+                    Clear pending choices
                   </button>
                 </>
               ) : null}
@@ -1085,7 +1121,7 @@ export function CocMatchPage() {
                   disabled={fillDownloadAction !== null}
                   onClick={() => void handleDownloadFillWorkbook(job)}
                 >
-                  {fillDownloadAction === job.jobId ? "下载中..." : "下载填充 Excel"}
+                  {fillDownloadAction === job.jobId ? "Downloading…" : "Download completed Excel"}
                 </button>
               ) : (
                 <button
@@ -1094,16 +1130,16 @@ export function CocMatchPage() {
                   disabled={pendingCandidateCount > 0}
                   onClick={() => handleConfirmFillPreview(job.jobId)}
                 >
-                  确认预览
+                  Confirm preview
                 </button>
               )}
               <span style={hintStyle}>
-                {pendingCandidateCount > 0 ? "先批量确认候选，再确认预览" : previewConfirmed ? "预览已确认" : "确认后可下载"}
+                {pendingCandidateCount > 0 ? "Confirm selections before confirming the preview" : previewConfirmed ? "Preview confirmed" : "Confirm to download"}
               </span>
             </div>
           </>
         ) : null}
-        {job.status === "failed" && job.error ? <small style={{ color: "#dc2626" }}>{job.error}</small> : null}
+        {job.status === "failed" && job.error ? <small style={{ color: "#dc2626" }}>{cocLabel(job.error)}</small> : null}
       </div>
     );
   }
@@ -1116,11 +1152,11 @@ export function CocMatchPage() {
         sheetName: group.sheetName,
         title: group.sheetName,
         metrics: [
-          { label: "识别", value: group.totalRows },
-          { label: "填充", value: group.filledCount },
-          { label: "未命中", value: group.notFoundCount },
-          { label: "冲突", value: group.ambiguousCount },
-          { label: "跳过", value: group.skippedExistingCount },
+          { label: "Detected", value: group.totalRows },
+          { label: "Fill", value: group.filledCount },
+          { label: "Unmatched", value: group.notFoundCount },
+          { label: "Conflict", value: group.ambiguousCount },
+          { label: "Skipped", value: group.skippedExistingCount },
         ],
         rows: fillPreviewStatusFilter === "all"
           ? group.decisions
@@ -1132,16 +1168,16 @@ export function CocMatchPage() {
     const previewTouched = touchedFillPreviewJobIds.has(job.jobId);
     return (
       <SheetGroupedPreview<CocFillDecision, CocFillSheetPreviewGroup>
-        title="填充预览"
+        title="Autofill preview"
         groups={filteredGroups}
         columns={FILL_PREVIEW_COLUMNS}
         expandedGroupKeys={expandedFillPreviewSheets}
         previewTouched={previewTouched}
-        emptyText="当前筛选没有预览记录"
+        emptyText="No preview rows match the filters"
         onToggleGroup={(group, expanded) => toggleFillPreviewSheet(job.jobId, group.sheetName, expanded)}
         toolbar={(
           <>
-            <span>{fillPreviewFilterLabel(fillPreviewStatusFilter)} · {filteredGroups.length} / {groups.length} 个 Sheet</span>
+            <span>{fillPreviewFilterLabel(fillPreviewStatusFilter)} · {filteredGroups.length} / {groups.length} sheets</span>
             {(["all", "filled", "not_found", "ambiguous", "skipped_existing"] as FillPreviewStatusFilter[]).map((filter) => (
               <button
                 key={filter}
@@ -1159,8 +1195,8 @@ export function CocMatchPage() {
         )}
         renderTruncated={(group) => (
           job.includeResultSheet
-            ? `该 Sheet 仅展示前 ${group.previewLimit ?? group.rows.length} 行预览，完整清单在下载文件的 COC填充结果 sheet 中。`
-            : `该 Sheet 仅展示前 ${group.previewLimit ?? group.rows.length} 行预览。`
+            ? `This sheet previews the first ${group.previewLimit ?? group.rows.length} rows only. See the autofill results sheet in the downloaded file for all rows.`
+            : `This sheet previews the first ${group.previewLimit ?? group.rows.length} rows only.`
         )}
         renderRow={(decision, index, group) => {
                             const pickerKey = fillDecisionKey(job.jobId, decision);
@@ -1175,7 +1211,7 @@ export function CocMatchPage() {
                             return (
                               <tr key={`${group.sheetName}-${decision.rowNumber}-${decision.materialGroup}-${index}`}>
                                 <td style={{ ...tdStyle, color: pendingSelection ? "#2563eb" : fillDecisionStatusColor(decision.status), fontWeight: 700 }}>
-                                  {pendingSelection ? "待确认" : fillDecisionStatusLabel(decision.status)}
+                                  {pendingSelection ? "Pending confirmation" : fillDecisionStatusLabel(decision.status)}
                                 </td>
                                 <td style={tdStyle}>{decision.rowNumber}</td>
                                 <td style={tdStyle}>{decision.materialGroup}</td>
@@ -1191,7 +1227,7 @@ export function CocMatchPage() {
                                           disabled={fillOverrideAction !== null}
                                           onClick={() => setOpenCandidatePickerKey(pickerOpen ? null : pickerKey)}
                                         >
-                                          {pendingSelection ? "更换候选" : `暂选候选 (${candidates.length})`}
+                                          {pendingSelection ? "Change selection" : `Select candidate (${candidates.length})`}
                                         </button>
                                         {pendingSelection ? (
                                           <button
@@ -1200,7 +1236,7 @@ export function CocMatchPage() {
                                             disabled={fillOverrideAction !== null}
                                             onClick={() => clearPendingFillCandidateSelection(job, decision)}
                                           >
-                                            取消暂选
+                                            Clear selection
                                           </button>
                                         ) : null}
                                       </span>
@@ -1225,7 +1261,7 @@ export function CocMatchPage() {
                                     <div style={manualFillWrapStyle}>
                                       <input
                                         type="text"
-                                        placeholder="粘贴 / 输入 WVTA"
+                                        placeholder="Paste or enter WVTA"
                                         value={manualDraft.wvtaNo}
                                         onChange={(event) => handleManualFillDraftChange(job, decision, "wvtaNo", event.target.value)}
                                         onPaste={(event) => {
@@ -1240,7 +1276,7 @@ export function CocMatchPage() {
                                       />
                                       <input
                                         type="text"
-                                        placeholder="输入 COC"
+                                        placeholder="Enter COC"
                                         value={manualDraft.cocNo}
                                         onChange={(event) => handleManualFillDraftChange(job, decision, "cocNo", event.target.value)}
                                         style={manualFillInputStyle}
@@ -1252,7 +1288,7 @@ export function CocMatchPage() {
                                           disabled={fillOverrideAction !== null}
                                           onClick={() => handleStageManualFill(job, decision)}
                                         >
-                                          暂存手填
+                                          Save manual entry for review
                                         </button>
                                         {pendingSelection ? (
                                           <button
@@ -1261,7 +1297,7 @@ export function CocMatchPage() {
                                             disabled={fillOverrideAction !== null}
                                             onClick={() => clearPendingFillCandidateSelection(job, decision)}
                                           >
-                                            取消暂选
+                                            Clear selection
                                           </button>
                                         ) : null}
                                       </span>
@@ -1273,12 +1309,12 @@ export function CocMatchPage() {
                                       disabled={fillOverrideAction !== null}
                                       onClick={() => void handleRevertFillCandidate(job, decision)}
                                     >
-                                      {pickerBusy ? "撤回中..." : "撤回人工选择"}
+                                      {pickerBusy ? "Undoing…" : "Undo manual selection"}
                                     </button>
                                   ) : "-"}
                                 </td>
                                 <td style={{ ...tdStyle, whiteSpace: "normal", minWidth: 180 }}>
-                                  {pendingSelection ? "已暂选，尚未批量确认。" : decision.reason}
+                                  {pendingSelection ? "Selection pending batch confirmation." : cocLabel(decision.reason)}
                                 </td>
                               </tr>
                             );
@@ -1291,28 +1327,28 @@ export function CocMatchPage() {
     return (
       <div style={panelStyle}>
         <div style={panelHeaderStyle}>
-          <strong>COC 比对记录</strong>
-          <button className="btn btn-sm btn-secondary" type="button" onClick={refreshMatchJobs}>刷新</button>
+          <strong>Comparison history</strong>
+          <button className="btn btn-sm btn-secondary" type="button" onClick={refreshMatchJobs}>Refresh</button>
         </div>
-        {matchJobList.length === 0 ? <EmptyState text="暂无比对记录" /> : (
+        {matchJobList.length === 0 ? <EmptyState text="No comparisons yet" /> : (
           <div style={{ overflowX: "auto" }}>
             <table style={tableStyle}>
               <thead>
                 <tr>
-                  <th style={thStyle}>国家</th>
-                  <th style={thStyle}>月份</th>
-                  <th style={thStyle}>状态</th>
-                  <th style={thStyle}>匹配</th>
-                  <th style={thStyle}>缺失</th>
-                  <th style={thStyle}>覆盖率</th>
-                  <th style={thStyle}>失败结果</th>
-                  <th style={thStyle}>操作</th>
+                  <th style={thStyle}>Country</th>
+                  <th style={thStyle}>Month</th>
+                  <th style={thStyle}>Status</th>
+                  <th style={thStyle}>Matched</th>
+                  <th style={thStyle}>Missing</th>
+                  <th style={thStyle}>Coverage</th>
+                  <th style={thStyle}>Failure details</th>
+                  <th style={thStyle}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {matchJobList.map((job) => (
                   <tr key={job.jobId}>
-                    <td style={tdStyle}>{job.country}</td>
+                    <td style={tdStyle}>{englishLabel(job.country)}</td>
                     <td style={tdStyle}>{job.month}</td>
                     <td style={{ ...tdStyle, color: statusColor(job.status), fontWeight: 700 }}>{statusLabel(job.status)}</td>
                     <td style={tdStyle}>{job.matchedCount ?? "-"}</td>
@@ -1337,9 +1373,9 @@ export function CocMatchPage() {
     if (!failure) return "-";
     return (
       <span style={{ display: "grid", gap: 2 }}>
-        <strong style={{ color: "#991b1b", fontSize: 12 }}>{failure.stageLabel || failure.stage || "任务失败"}</strong>
+        <strong style={{ color: "#991b1b", fontSize: 12 }}>{cocLabel(failure.stageLabel || failure.stage || "Job failed")}</strong>
         <span style={{ color: "#b91c1c", fontSize: 12, lineHeight: 1.35 }}>
-          {failure.message || compactJobError(job.error)}
+          {cocLabel(failure.message || compactJobError(job.error))}
         </span>
       </span>
     );
@@ -1349,22 +1385,22 @@ export function CocMatchPage() {
     return (
       <div style={panelStyle}>
         <div style={panelHeaderStyle}>
-          <strong>COC 填充记录</strong>
-          <button className="btn btn-sm btn-secondary" type="button" onClick={refreshFillJobs}>刷新</button>
+          <strong>Autofill history</strong>
+          <button className="btn btn-sm btn-secondary" type="button" onClick={refreshFillJobs}>Refresh</button>
         </div>
-        {fillJobList.length === 0 ? <EmptyState text="暂无填充记录" /> : (
+        {fillJobList.length === 0 ? <EmptyState text="No autofill jobs yet" /> : (
           <div style={{ overflowX: "auto" }}>
             <table style={tableStyle}>
               <thead>
                 <tr>
-                  <th style={thStyle}>状态</th>
-                  <th style={thStyle}>识别行</th>
-                  <th style={thStyle}>填充</th>
-                  <th style={thStyle}>未命中</th>
-                  <th style={thStyle}>冲突</th>
-                  <th style={thStyle}>策略</th>
-                  <th style={thStyle}>创建时间</th>
-                  <th style={thStyle}>操作</th>
+                  <th style={thStyle}>Status</th>
+                  <th style={thStyle}>Detected rows</th>
+                  <th style={thStyle}>Fill</th>
+                  <th style={thStyle}>Unmatched</th>
+                  <th style={thStyle}>Conflict</th>
+                  <th style={thStyle}>Policy</th>
+                  <th style={thStyle}>Created</th>
+                  <th style={thStyle}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1392,8 +1428,8 @@ export function CocMatchPage() {
     if (job.status === "success") {
       return (
         <span style={{ display: "inline-flex", gap: 6 }}>
-          <button className="btn btn-sm btn-secondary" type="button" disabled={reportAction !== null} onClick={() => void handleOpenReport(job.jobId)}>查看</button>
-          <button className="btn btn-sm btn-secondary" type="button" disabled={reportAction !== null} onClick={() => void handleDownloadReport(job.jobId)}>下载</button>
+          <button className="btn btn-sm btn-secondary" type="button" disabled={reportAction !== null} onClick={() => void handleOpenReport(job.jobId)}>View</button>
+          <button className="btn btn-sm btn-secondary" type="button" disabled={reportAction !== null} onClick={() => void handleDownloadReport(job.jobId)}>Download</button>
           {renderPdfDownload(job)}
         </span>
       );
@@ -1407,10 +1443,10 @@ export function CocMatchPage() {
   function renderMatchRetryControl(job: CocMatchJob, className: string) {
     const failure = fallbackFailureResult(job);
     const retryable = failure?.retryable !== false;
-    const label = failure?.actionLabel || (retryable ? "重试" : "重新上传");
+    const label = cocLabel(failure?.actionLabel || (retryable ? "Retry" : "Upload again"));
     if (!retryable) {
       return (
-        <button className="btn btn-sm btn-secondary" type="button" disabled title="请调整源文件后重新上传。">
+        <button className="btn btn-sm btn-secondary" type="button" disabled title="Correct the source file and upload again.">
           {label}
         </button>
       );
@@ -1431,7 +1467,7 @@ export function CocMatchPage() {
           type="button"
           onClick={() => handlePreviewFillJob(job)}
         >
-          预览
+          Preview
         </button>
       );
     }
@@ -1442,7 +1478,7 @@ export function CocMatchPage() {
         disabled={fillDownloadAction !== null}
         onClick={() => void handleDownloadFillWorkbook(job)}
       >
-        下载
+        Download
       </button>
     );
   }

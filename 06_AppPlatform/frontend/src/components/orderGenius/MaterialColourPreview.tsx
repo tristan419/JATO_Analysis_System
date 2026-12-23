@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 import type { AssetCatalog, AssetGroup } from "../../types/materialAssets";
 import { MaterialPhotoViewer } from "./MaterialPhotoViewer";
 import { useAssetImage } from "./materialAssetImage";
-import { errorMessage, useAssetLanguage } from "./materialAssetUi";
+import { errorMessage } from "./materialAssetUi";
 import { parseOrderGeniusColourSwatch } from "../../utils/orderGeniusColourSwatch";
 interface Props {
   material: { brand?: string; modelName: string; bomTemplate?: string | null; colourCode?: string | null; interiorColorName?: string | null; interiorColourCode?: string | null };
@@ -12,7 +12,6 @@ interface Props {
   loadCatalog?: () => Promise<AssetCatalog>;
 }
 export function MaterialColourPreview({ material, kind, name, background, scope, loadCatalog }: Props) {
-  const { t } = useAssetLanguage();
   const anchor = useRef<HTMLButtonElement>(null), closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [open, setOpen] = useState(false), [gallery, setGallery] = useState<string | null>(null);
   const [position, setPosition] = useState<CSSProperties>({});
@@ -66,13 +65,13 @@ export function MaterialColourPreview({ material, kind, name, background, scope,
   const view = (): void => { show(); setGallery(key); };
   return <>
     <button ref={anchor} type="button" className="og-photo-swatch" disabled={!loadCatalog || !material.brand || !material.bomTemplate}
-      aria-label={`${t("Preview", "预览")} ${name} ${t("photos", "图片")}`} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
+      aria-label={`Preview ${name} photos`} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}
       onClick={event => { event.stopPropagation(); view(); }} style={{ background: interior?.background ?? background }}>
       {interior?.isMissing ? "▧" : null}</button>
     {open ? createPortal(<div className="mw-swatch-preview" style={position} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
-      {current?.group?.files.length ? <button type="button" aria-label={t("Open photo gallery", "打开图库")} onClick={view}>{image.url ? <img src={image.url} alt={name} /> : image.error ? <span role="alert">{image.error}</span> : <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} />}</button>
-        : current ? <span role={current.error ? "alert" : "status"}>{current.error || t("No photos linked", "暂无关联图片")}</span> : <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} />}
+      {current?.group?.files.length ? <button type="button" aria-label="Open photo gallery" onClick={view}>{image.url ? <img src={image.url} alt={name} /> : image.error ? <span role="alert">{image.error}</span> : <LoadingSurface mode="inline" label="Loading…" />}</button>
+        : current ? <span role={current.error ? "alert" : "status"}>{current.error || "No photos linked"}</span> : <LoadingSurface mode="inline" label="Loading…" />}
     </div>, document.body) : null}
-    {gallery === key && current?.group ? <MaterialPhotoViewer group={current.group} scope={scope} t={t} onClose={() => setGallery(null)} /> : null}
+    {gallery === key && current?.group ? <MaterialPhotoViewer group={current.group} scope={scope} onClose={() => setGallery(null)} /> : null}
   </>;
 }

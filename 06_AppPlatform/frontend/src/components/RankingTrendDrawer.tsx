@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from "react";
 import type { RankingTrendResponse } from "../types";
 import { api } from "../api/client";
+import { englishLabel } from "../utils/englishLabel";
 import { LazyPlotlyChart as PlotlyChart } from "./LazyPlotlyChart";
 import { LoadingSurface } from "./LoadingSurface";
 import { SERIES_COLORS } from "../utils/colors";
@@ -96,7 +97,7 @@ export function RankingTrendPopover({
     connectgaps: false,
     line: { color: SERIES_COLORS[index % SERIES_COLORS.length], width: 2 },
     marker: { size: 4 },
-    hovertemplate: "%{y:,.0f} 台",
+    hovertemplate: "%{y:,.0f} units",
   })) : trend.length > 0 ? [{
     type: "scatter" as const,
     mode: "lines+markers" as const,
@@ -113,14 +114,14 @@ export function RankingTrendPopover({
         <header className="ranking-popover-head">
           <div className="ranking-popover-head-left">
             {onBack ? (
-              <button type="button" className="ranking-popover-back" onClick={onBack} title="返回">←</button>
+              <button type="button" className="ranking-popover-back" onClick={onBack} title="Back">←</button>
             ) : null}
             <div>
               <span className="ranking-popover-title">
                 {[brand, model].filter(Boolean).join(" ")}
               </span>
               <span className="ranking-popover-subtitle">
-                {[data?.context.country ?? country, segment === "__ALL_SUV__" ? "全SUV" : segment, bodyType, origin, panelFuel, targetPeriod].filter(Boolean).join(" · ")}{" · "}
+                {[data?.context.country ?? country, segment === "__ALL_SUV__" ? "All SUVs" : segment, bodyType, origin, panelFuel, targetPeriod].filter(Boolean).map(value => englishLabel(value ?? "")).join(" · ")}{" · "}
                 {sourceTable === "ytd_brand_ranking" ? "YTD" : "Monthly"}
               </span>
             </div>
@@ -130,16 +131,16 @@ export function RankingTrendPopover({
 
         <div className="ranking-popover-body" aria-busy={loading}>
           {loading ? (
-            <LoadingSurface mode="inline" kicker="Trend" label="加载趋势中" />
+            <LoadingSurface mode="inline" kicker="Trend" label="Loading trend" />
           ) : error ? (
             <div className="market-scan-state-card market-scan-state-card--error">
-              <strong>加载失败</strong><p>{error}</p>
+              <strong>Could not load trend</strong><p>{error}</p>
             </div>
           ) : (
             <>
               {summary ? (
                 <div className="ranking-popover-summary">
-                  <span>当月 <strong>{formatSales(summary.currentMonthSales)}</strong></span>
+                  <span>This month <strong>{formatSales(summary.currentMonthSales)}</strong></span>
                   <span>YTD <strong>{formatSales(summary.ytdSales)}</strong></span>
                   <span>Share <strong>{(summary.marketShare * 100).toFixed(1)}%</strong></span>
                 </div>
@@ -166,15 +167,15 @@ export function RankingTrendPopover({
                   />
                 </div>
               ) : trend.length === 0 && !loading ? (
-                <div className="market-scan-empty">无趋势数据</div>
+                <div className="market-scan-empty">No trend data</div>
               ) : null}
 
               {model && comparison && lines.length > 0 && (
                 <div className="ranking-pace">
                   <table>
-                    <caption>截至 {comparison.months.at(-1)} · 近 12 个月。首次有量按全部可见历史，不代表官方上市日期。</caption>
+                    <caption>12 months ending {comparison.months.at(-1)}. First sales use all available history and may differ from the official launch date.</caption>
                     <thead><tr>
-                      <th>车型</th><th>首次有量</th><th>有量月 / 已报月</th><th>有量月均（台）</th>
+                      <th>Models</th><th>First sales</th><th>Active / reported months</th><th>Avg. units per active month</th>
                     </tr></thead>
                     <tbody>{lines.map(({ name, sales }, index) => {
                       const first = sales.findIndex(value => value !== null && value > 0);
@@ -197,9 +198,9 @@ export function RankingTrendPopover({
               {comparison && comparison.series.length > 1 ? (
                 <div className="ranking-compare">
                   <div className="ranking-popover-models-head">
-                    <strong>对比{model ? "车型" : "品牌"} · 月销量</strong>
-                    <span>已选 {lines.length} · {comparison.months.at(-1)}（台）</span>
-                    {selected.length > 0 && <button type="button" onClick={() => setSelected([])}>清除对比</button>}
+                    <strong>Compare {model ? "models" : "brands"} · Monthly sales</strong>
+                    <span>{lines.length} selected · {comparison.months.at(-1)} (units)</span>
+                    {selected.length > 0 && <button type="button" onClick={() => setSelected([])}>Clear comparison</button>}
                   </div>
                   <div className="ranking-compare-options">
                     {comparison.series.map(({ name, sales }) => {
@@ -231,14 +232,14 @@ export function RankingTrendPopover({
                         className={`ranking-popover-sort-chip${sortBy === "sales" ? " is-active" : ""}`}
                         onClick={() => setSortBy("sales")}
                       >
-                        销量
+                        Sales
                       </button>
                       <button
                         type="button"
                         className={`ranking-popover-sort-chip${sortBy === "growth" ? " is-active" : ""}`}
                         onClick={() => setSortBy("growth")}
                       >
-                        增长
+                        Growth
                       </button>
                     </div>
                   </div>

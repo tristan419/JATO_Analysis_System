@@ -1794,15 +1794,15 @@ def _query_hero_product_deck_impl(
     year_text, month_text = source["resolvedPeriod"].split("-", 1)
     month_number = int(month_text)
     page_title = (
-        f"{source['selectedSegment']} {source['selectedFuelType']} Hero Product 分析"
+        f"{source['selectedSegment']} {source['selectedFuelType']} Hero Product Analysis"
     )
     period_label = (
-        f"{int(year_text)}年1-{month_number}月"
+        f"YTD to {int(year_text)}-{month_number:02d}"
         if sales_mode == "ytd" and not source["customPeriods"]
         else source["salesModeLabel"]
     )
     market_scope_label = (
-        "全部市场"
+        "All markets"
         if len(source["selectedCountries"]) == len(source["countryOptions"])
         else " / ".join(item["label"] for item in source["selectedCountries"][:4])
     )
@@ -1834,8 +1834,8 @@ def _query_hero_product_deck_impl(
                 for period in source["availablePeriods"]
             ],
             "availablePriceSources": [
-                {"value": "msrp", "label": "MSRP 抓取价"},
-                {"value": "jato", "label": "JATO 价格"},
+                {"value": "msrp", "label": "Tracked MSRP"},
+                {"value": "jato", "label": "JATO price"},
             ],
             "availableFuelTypes": source["availableFuelTypes"],
             "labels": {
@@ -1865,17 +1865,17 @@ def _query_hero_product_deck_impl(
         ],
         "pages": {
             "benchmark": {
-                "title": f"{fuel_label} 动总产品对标",
+                "title": f"{fuel_label} product benchmark",
                 "ranking": ranking_rows,
                 "productRows": benchmark_rows,
             },
             "benchmarkWithChannel": {
-                "title": f"{fuel_label} 动总渠道结构对标",
+                "title": f"{fuel_label} channel benchmark",
                 "ranking": ranking_rows,
                 "productRows": benchmark_rows,
             },
             "topTrend": {
-                "title": "Top 车型销量趋势",
+                "title": "Top model sales trends",
                 "models": top_rows,
                 "series": _build_trend_series(frame, top_rows, source["trendPeriods"]),
                 "countryRanking": top_selected_country_ranking,
@@ -1883,12 +1883,12 @@ def _query_hero_product_deck_impl(
                 "priceRows": _build_price_panel_rows(top_rows[:5]),
             },
             "topDistribution": {
-                "title": "Top 车型市场分布",
+                "title": "Top models by market",
                 "models": top_rows,
                 "distribution": top_distribution,
             },
             "heroTrend": {
-                "title": "中国车型销量趋势",
+                "title": "Chinese model sales trends",
                 "models": hero_rows,
                 "series": _build_trend_series(frame, hero_rows, source["trendPeriods"]),
                 "countryRanking": hero_selected_country_ranking,
@@ -1896,7 +1896,7 @@ def _query_hero_product_deck_impl(
                 "priceRows": _build_price_panel_rows(hero_rows[:6]),
             },
             "heroDistribution": {
-                "title": "中国车型市场分布",
+                "title": "Chinese models by market",
                 "models": hero_rows,
                 "distribution": hero_distribution,
             },

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import type { Data, Layout as PlotlyLayout, PlotMouseEvent } from "plotly.js";
 
 import { api } from "../api/client";
+import { englishLabel } from "../utils/englishLabel";
 import { DeckPeriodTimeline } from "../components/DeckPeriodTimeline";
 import { DeckSubpageNav } from "../components/DeckSubpageNav";
 import {
@@ -102,13 +103,13 @@ const POSITIONING_ROW_HEIGHT_CHROME = 650;
 const POSITIONING_COLUMN_HEIGHT_CHROME = 830;
 const BUBBLE_SCALE_OPTIONS = [1, 2, 3, 4] as const;
 const POSITIONING_EXPORT_SETTINGS_TABS: Array<DeckControlTabItem<PositioningExportSettingsPanel>> = [
-  { key: "priceBands", label: "Price Bands", caption: "累计价格带" },
-  { key: "bubble", label: "Powertrain Bubble", caption: "动力气泡图" },
+  { key: "priceBands", label: "Price Bands", caption: "Sales by price band" },
+  { key: "bubble", label: "Powertrain Bubble", caption: "Powertrain bubbles" },
 ];
 const POSITIONING_CONTROL_TABS: Array<DeckControlTabItem<PositioningControlPanel>> = [
-  { key: "filters", label: "筛选", caption: "国家 / 月份 / 口径" },
-  { key: "range", label: "范围", caption: "价格 / 车长 / 步长" },
-  { key: "layout", label: "版式", caption: "布局 / 高度 / 动力" },
+  { key: "filters", label: "Filters", caption: "Country / Month / Period" },
+  { key: "range", label: "Range", caption: "Price / Length / Interval" },
+  { key: "layout", label: "Layout", caption: "Layout / Height / Powertrain" },
 ];
 const POSITIONING_CHART_MARGIN = { l: 96, r: 24, t: 16, b: 62 } as const;
 const POSITIONING_AXIS_TITLE_STANDOFF = 12;
@@ -154,19 +155,19 @@ const EXPORT_PRESETS = [
   { key: "qhd", label: "2560 x 1440", width: 2560, height: 1440 },
 ] as const;
 const SALES_MODE_OPTIONS: Array<{ value: PositioningPricingSalesMode; label: string }> = [
-  { value: "month", label: "当月" },
+  { value: "month", label: "Month" },
   { value: "ytd", label: "YTD" },
-  { value: "rolling12", label: "近12个月" },
+  { value: "rolling12", label: "Rolling 12M" },
 ];
 const PRICE_OVERLAY_REASON_LABELS: Record<string, string> = {
-  "country-unresolved": "国家字段未解析",
-  "duckdb-unavailable": "DuckDB 不可用",
-  "database-unavailable": "应用数据库不可用",
-  "duckdb-postgres-attach-failed": "DuckDB 无法挂载 PostgreSQL",
-  "no-current-prices": "PG current_prices 暂无候选",
-  "no-current-price-candidates": "当前页没有可覆盖的 current price 候选",
-  "no-overlay-matches": "当前页未命中 reviewed price",
-  "duckdb-overlay-failed": "DuckDB overlay 执行失败",
+  "country-unresolved": "Country not recognised",
+  "duckdb-unavailable": "DuckDB unavailable",
+  "database-unavailable": "Database unavailable",
+  "duckdb-postgres-attach-failed": "Could not connect DuckDB to PostgreSQL",
+  "no-current-prices": "No current prices available",
+  "no-current-price-candidates": "No eligible current prices for this page",
+  "no-overlay-matches": "No matching reviewed prices",
+  "duckdb-overlay-failed": "Could not apply price overlay",
 };
 
 function clampNumber(value: number, min: number, max: number): number {
@@ -201,11 +202,11 @@ const TAB_ITEMS: Array<{
   label: string;
   sublabel: string;
 }> = [
-  { key: "overview", code: "01", label: "Overview", sublabel: "全市场" },
-  { key: "suvAll", code: "02", label: "SUV", sublabel: "全 SUV" },
-  { key: "suvA0", code: "03", label: "SUV-A0", sublabel: "入门 SUV" },
-  { key: "suvA", code: "04", label: "SUV-A", sublabel: "A级 SUV" },
-  { key: "suvBPlus", code: "05", label: "SUV-B+", sublabel: "B 级及以上 SUV" },
+  { key: "overview", code: "01", label: "Overview", sublabel: "All markets" },
+  { key: "suvAll", code: "02", label: "SUV", sublabel: "All SUVs" },
+  { key: "suvA0", code: "03", label: "SUV-A0", sublabel: "Entry SUVs" },
+  { key: "suvA", code: "04", label: "SUV-A", sublabel: "Compact" },
+  { key: "suvBPlus", code: "05", label: "SUV-B+", sublabel: "Class B and above" },
 ];
 
 function isPageKey(value: string | null): value is PositioningPricingPageKey {
@@ -279,24 +280,24 @@ function buildPositioningTruthLayer(overlay?: PositioningPricingPriceOverlay | n
 
   if (sourceMode === "duckdb-overlay" && matchedRows > 0) {
     return {
-      chipLabel: "Reviewed MSRP overlay 已命中",
-      title: "价格真值层",
-      detail: `当前页已命中 reviewed PG current price，覆盖 ${matchedRows.toLocaleString("en-US")} 行 / ${matchedModels.toLocaleString("en-US")} 个车型；link 命中 ${linkMatches.toLocaleString("en-US")} 行，direct 命中 ${directMatches.toLocaleString("en-US")} 行。`,
+      chipLabel: "Reviewed MSRP applied",
+      title: "Price source",
+      detail: `Reviewed prices: ${matchedRows.toLocaleString("en-US")} rows / ${matchedModels.toLocaleString("en-US")} models. Linked: ${linkMatches.toLocaleString("en-US")} rows. Direct: ${directMatches.toLocaleString("en-US")} rows.`,
     };
   }
 
   if (sourceMode === "duckdb-postgres-attach") {
     return {
-      chipLabel: "Reviewed MSRP overlay 部分命中",
-      title: "价格真值层",
-      detail: `已连接 PG reviewed price layer，但当前页并非全部命中；current price 候选 ${candidateRows.toLocaleString("en-US")} 行，link 候选 ${linkCandidateRows.toLocaleString("en-US")} 行。${reason ? `原因：${reason}。` : "未命中的车型仍会回落到 parquet MSRP。"}`,
+      chipLabel: "Some reviewed prices applied",
+      title: "Price source",
+      detail: `Partial coverage. Current price candidates: ${candidateRows.toLocaleString("en-US")} rows. Linked candidates: ${linkCandidateRows.toLocaleString("en-US")} rows.${reason ? ` Reason: ${reason}.` : " Unmatched models use the original MSRP."}`,
     };
   }
 
   return {
     chipLabel: "Parquet MSRP fallback",
-    title: "价格真值层",
-    detail: `当前页未命中 reviewed PG current price，仍使用 parquet MSRP。${reason ? `原因：${reason}。` : ""}`,
+    title: "Price source",
+    detail: `No matching reviewed prices. Original MSRP displayed.${reason ? ` Reason: ${reason}.` : ""}`,
   };
 }
 
@@ -350,7 +351,7 @@ function buildPriceBandTraces(
       width: page.priceBands.items.map((item) => Math.max(item.bandWidth * 0.84, 500)),
       customdata: page.priceBands.items.map((item) => [item.label]),
       marker: { color: fuelColor(fuel) },
-      hovertemplate: `%{customdata[0]}<br>${fuel}: %{x:,.0f} 台<extra></extra>`,
+      hovertemplate: `%{customdata[0]}<br>${fuel}: %{x:,.0f} units<extra></extra>`,
     } as Data, {
       model: page.priceBands.items.map((item) => item.label),
       sales: salesValues,
@@ -372,8 +373,8 @@ function buildBubbleTraces(
     minDiameter: 4,
   });
   const msrpField = msrpMode === "median" ? "msrp" as const : "msrpMin" as const;
-  const msrpLabel = msrpMode === "median" ? "中位 MSRP" : "最低 MSRP";
-  const otherLabel = msrpMode === "median" ? "最低 MSRP" : "中位 MSRP";
+  const msrpLabel = msrpMode === "median" ? "Median MSRP" : "Lowest MSRP";
+  const otherLabel = msrpMode === "median" ? "Lowest MSRP" : "Median MSRP";
   return fuelOrder.flatMap((fuel) => {
     const fuelItems = items.filter((item) => item.powertrain === fuel);
     if (fuelItems.length === 0) {
@@ -409,8 +410,8 @@ function buildBubbleTraces(
       },
       hovertemplate:
         `Model: %{customdata[0]}<br>Brand: %{customdata[1]}<br>Segment: %{customdata[2]}<br>Length: %{x:,.0f} mm`
-        + `<br>${msrpLabel}: %{y:,.0f}<br>${otherLabel}: %{customdata[3]:,.0f}<br>最高 MSRP: %{customdata[4]:,.0f}`
-        + "<br>Sales: %{customdata[5]:,.0f}<br>聚合版型数: %{customdata[6]:,.0f}<extra>%{fullData.name}</extra>",
+        + `<br>${msrpLabel}: %{y:,.0f}<br>${otherLabel}: %{customdata[3]:,.0f}<br>Highest MSRP: %{customdata[4]:,.0f}`
+        + "<br>Sales: %{customdata[5]:,.0f}<br>Versions: %{customdata[6]:,.0f}<extra>%{fullData.name}</extra>",
     } as Data, {
       model: fuelItems.map((item) => item.model.trim()),
       sales: fuelItems.map((item) => item.sales),
@@ -890,14 +891,14 @@ export function PositioningPricingPage() {
           <div className="dashboard-hero-head positioning-pricing-summary-head">
             <div className="dashboard-hero-copy market-scan-hero-copy">
               <span className="page-kicker">Positioning Pricing</span>
-              <h1>{deck?.metadata.labels.pageTitle ?? "定位定价"}</h1>
-              <p>{page?.summaryText ?? "按国家、月份与动力筛选固定版式的定位定价页。"}</p>
+              <h1>{deck?.metadata.labels.pageTitle ?? "Price positioning"}</h1>
+              <p>{page?.summaryText ?? "Explore price positioning by country, month and powertrain."}</p>
               <div className="market-scan-hero-ribbon">
-                <span className="market-scan-hero-chip">国家 {deck?.metadata.selectedCountryLabel ?? currentCountry}</span>
-                <span className="market-scan-hero-chip">月份 {customRangeActive ? (resolvedTimeRange ? `${resolvedTimeRange.start}~${resolvedTimeRange.end}` : (deck?.metadata.labels.currentMonthShort ?? "Latest")) : (deck?.metadata.labels.currentMonthShort ?? "Latest")}</span>
-                <span className="market-scan-hero-chip">动力 {activeFuelTypes.join(" / ")}</span>
-                <span className="market-scan-hero-chip">页面 {activeTab.label}</span>
-                <span className="market-scan-hero-chip">口径 {customRangeActive ? "自定义区间累计" : (deck?.metadata.labels.salesModeLabel ?? SALES_MODE_OPTIONS.find((item) => item.value === salesMode)?.label ?? "当月")}</span>
+                <span className="market-scan-hero-chip">Country {deck?.metadata.selectedCountryLabel ?? englishLabel(currentCountry)}</span>
+                <span className="market-scan-hero-chip">Month {customRangeActive ? (resolvedTimeRange ? `${resolvedTimeRange.start}~${resolvedTimeRange.end}` : (deck?.metadata.labels.currentMonthShort ?? "Latest")) : (deck?.metadata.labels.currentMonthShort ?? "Latest")}</span>
+                <span className="market-scan-hero-chip">Powertrain {activeFuelTypes.join(" / ")}</span>
+                <span className="market-scan-hero-chip">Slide {activeTab.label}</span>
+                <span className="market-scan-hero-chip">Period {customRangeActive ? "Custom total" : (deck?.metadata.labels.salesModeLabel ?? SALES_MODE_OPTIONS.find((item) => item.value === salesMode)?.label ?? "Month")}</span>
                 <span className="market-scan-hero-chip">Top {topN}</span>
                 {priceTruthLayer ? <span className="market-scan-hero-chip">{priceTruthLayer.chipLabel}</span> : null}
                 <span className="market-scan-hero-chip">
@@ -914,18 +915,18 @@ export function PositioningPricingPage() {
         <DeckFloatingDrawer
           open={controlToolsOpen}
           onOpenChange={handleControlDrawerOpenChange}
-          triggerPrimary="筛选 / 布局"
-          triggerSecondaryOpen="收起控制"
-          triggerSecondaryClosed="打开控制"
+          triggerPrimary="Filters / Layout"
+          triggerSecondaryOpen="Hide controls"
+          triggerSecondaryClosed="Show controls"
           eyebrow="Controls"
-          title="筛选与版式"
+          title="Filters and layout"
           ariaLabel="Positioning Pricing controls"
           footer={(
             <>
-              <span className="market-scan-toolbar-chip">{deck?.metadata.selectedCountryLabel ?? currentCountry}</span>
-              <span className="market-scan-toolbar-chip">{customRangeActive ? "自定义区间" : (deck?.metadata.labels.salesModeLabel ?? "当月")}</span>
+              <span className="market-scan-toolbar-chip">{deck?.metadata.selectedCountryLabel ?? englishLabel(currentCountry)}</span>
+              <span className="market-scan-toolbar-chip">{customRangeActive ? "Custom period" : (deck?.metadata.labels.salesModeLabel ?? "Month")}</span>
               <span className="market-scan-toolbar-chip">Top {topN}</span>
-              <span className="market-scan-toolbar-chip">{layoutDirection === "row" ? `并排 ${splitRatio}/${100 - splitRatio}` : "上下"}</span>
+              <span className="market-scan-toolbar-chip">{layoutDirection === "row" ? `Side by side ${splitRatio}/${100 - splitRatio}` : "Stacked"}</span>
             </>
           )}
         >
@@ -933,7 +934,7 @@ export function PositioningPricingPage() {
             tabs={POSITIONING_CONTROL_TABS}
             activeKey={activeControlPanel}
             onChange={setActiveControlPanel}
-            ariaLabel="定位定价控制"
+            ariaLabel="Price positioning controls"
             className="positioning-pricing-control-tabs"
             tabClassName="positioning-pricing-control-tab"
           />
@@ -981,7 +982,7 @@ export function PositioningPricingPage() {
                 />
               </div>
               <div className="market-scan-field positioning-pricing-control-field--wide">
-                <span>销量口径</span>
+                <span>Sales period</span>
                 <div className="btn-group">
                   {SALES_MODE_OPTIONS.map((option) => (
                     <button
@@ -998,12 +999,12 @@ export function PositioningPricingPage() {
                   ))}
                   {customRangeActive ? (
                     <span className="btn btn-sm btn-primary">
-                      {resolvedTimeRange ? `${resolvedTimeRange.start} - ${resolvedTimeRange.end}` : "自定义区间"}
+                      {resolvedTimeRange ? `${resolvedTimeRange.start} - ${resolvedTimeRange.end}` : "Custom period"}
                     </span>
                   ) : null}
                 </div>
                 {customRangeActive ? (
-                  <small className="market-scan-field-hint">当前时间轴就是激活中的销量口径；点击三档按钮会退出自定义区间。</small>
+                  <small className="market-scan-field-hint">Choose a sales period to exit the custom range.</small>
                 ) : null}
               </div>
             </div>
@@ -1012,7 +1013,7 @@ export function PositioningPricingPage() {
           {activeControlPanel === "range" ? (
             <div className="positioning-pricing-control-grid">
               <label className="market-scan-field positioning-pricing-control-field--wide">
-                <span>MSRP 口径</span>
+                <span>MSRP measure</span>
                 <div className="btn-group" style={{ width: "100%" }}>
                   <button
                     type="button"
@@ -1020,7 +1021,7 @@ export function PositioningPricingPage() {
                     style={{ flex: 1, fontSize: 11 }}
                     onClick={() => setMsrpMode("min")}
                   >
-                    最低 MSRP
+                    Lowest MSRP
                   </button>
                   <button
                     type="button"
@@ -1028,7 +1029,7 @@ export function PositioningPricingPage() {
                     style={{ flex: 1, fontSize: 11 }}
                     onClick={() => setMsrpMode("median")}
                   >
-                    中位 MSRP
+                    Median MSRP
                   </button>
                 </div>
               </label>
@@ -1098,18 +1099,18 @@ export function PositioningPricingPage() {
           {activeControlPanel === "layout" ? (
             <div className="positioning-pricing-control-grid">
               <label className="market-scan-field">
-                <span>布局</span>
+                <span>Layout</span>
                 <select
                   value={layoutDirection}
                   onChange={(event) => setLayoutDirection(event.target.value === "column" ? "column" : "row")}
                 >
-                  <option value="row">并排</option>
-                  <option value="column">上下</option>
+                  <option value="row">Side by side</option>
+                  <option value="column">Stacked</option>
                 </select>
               </label>
               {layoutDirection === "row" ? (
                 <label className="market-scan-field">
-                  <span>比例 {splitRatio}/{100 - splitRatio}</span>
+                  <span>Split {splitRatio}/{100 - splitRatio}</span>
                   <input
                     type="range"
                     min={MIN_POSITIONING_SPLIT_RATIO}
@@ -1120,7 +1121,7 @@ export function PositioningPricingPage() {
                 </label>
               ) : null}
               <label className="market-scan-field positioning-pricing-control-field--wide">
-                <span>高度 {chartHeight}px</span>
+                <span>Height {chartHeight}px</span>
                 <input
                   type="range"
                   min={MIN_POSITIONING_CHART_HEIGHT}
@@ -1141,7 +1142,7 @@ export function PositioningPricingPage() {
                         type="button"
                         className={`market-scan-fuel-chip${active ? " is-active" : ""}`}
                         onClick={(e) => { if (e.detail >= 2) { isolate(fuel); } else { toggle(fuel); } }}
-                        title="双击只看此动力"
+                        title="Double-click to isolate this powertrain"
                         style={{
                           borderColor: active ? fuelColor(fuel) : undefined,
                           background: active ? `${fuelColor(fuel)}16` : undefined,
@@ -1174,7 +1175,7 @@ export function PositioningPricingPage() {
                     onClick={() => { void handleExportSlide(); }}
                     disabled={!deck || !page || loading || !!error || exportingSlide}
                   >
-                    {exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}
+                    {exportingSlide ? "Exporting PNG…" : "Export slide as PNG"}
                   </button>
                   <button
                     type="button"
@@ -1216,8 +1217,8 @@ export function PositioningPricingPage() {
 
         <PageBannerStack
           items={[
-            ...(error ? [{ id: "positioning-pricing-error", tone: "error" as const, title: "定位定价加载失败", message: error }] : []),
-            ...(exportError ? [{ id: "positioning-pricing-export-error", tone: "error" as const, title: "PNG 导出失败", message: exportError }] : []),
+            ...(error ? [{ id: "positioning-pricing-error", tone: "error" as const, title: "Could not load price positioning", message: error }] : []),
+            ...(exportError ? [{ id: "positioning-pricing-export-error", tone: "error" as const, title: "PNG export failed", message: exportError }] : []),
           ]}
         />
 
@@ -1225,8 +1226,8 @@ export function PositioningPricingPage() {
           <PageLoadingShell
             preview={slidePreview}
             kicker="Deck"
-            label="正在生成定位定价页面"
-            detail="按国家、月份与动力实时聚合价格带与气泡定位数据。"
+            label="Preparing price positioning"
+            detail="Grouping prices by country, month and powertrain."
           />
         ) : null}
 
@@ -1247,10 +1248,10 @@ export function PositioningPricingPage() {
                     <p>{page.summaryText}</p>
                   </div>
                   <div className="market-scan-slide-meta">
-                    <span className="market-scan-slide-tag">国家 {deck.metadata.selectedCountryLabel}</span>
-                    <span className="market-scan-slide-tag">月份 {deck.metadata.labels.currentMonthShort}</span>
-                    <span className="market-scan-slide-tag">口径 {deck.metadata.labels.salesModeLabel}</span>
-                    <span className="market-scan-slide-tag">动力 {activeFuelTypes.join(" / ")}</span>
+                    <span className="market-scan-slide-tag">Country {deck.metadata.selectedCountryLabel}</span>
+                    <span className="market-scan-slide-tag">Month {deck.metadata.labels.currentMonthShort}</span>
+                    <span className="market-scan-slide-tag">Period {deck.metadata.labels.salesModeLabel}</span>
+                    <span className="market-scan-slide-tag">Powertrain {activeFuelTypes.join(" / ")}</span>
                     <span className="market-scan-slide-tag">Top {topN}</span>
                     <span className="market-scan-slide-tag">
                       MSRP {page.priceBands.range.min.toLocaleString("en-US")}-{page.priceBands.range.max.toLocaleString("en-US")}
@@ -1258,7 +1259,7 @@ export function PositioningPricingPage() {
                     <span className="market-scan-slide-tag">
                       Length {page.lengthRange.min.toLocaleString("en-US")}-{page.lengthRange.max.toLocaleString("en-US")} mm
                     </span>
-                    <span className="market-scan-slide-tag">价格带步长 {page.priceBands.bandSize.toLocaleString("en-US")}</span>
+                    <span className="market-scan-slide-tag">Price interval {page.priceBands.bandSize.toLocaleString("en-US")}</span>
                   </div>
                 </header>
 
@@ -1277,7 +1278,7 @@ export function PositioningPricingPage() {
                       <div className="positioning-pricing-panel-slot">
                         <Panel
                           eyebrow="Price Bands"
-                          title="累计价格带"
+                          title="Sales by price band"
                         >
                           <div className="positioning-pricing-chart">
                             {barTraces.length > 0 ? (
@@ -1288,7 +1289,7 @@ export function PositioningPricingPage() {
                                 height={chartHeight}
                               />
                             ) : (
-                              <div className="chart-empty">暂无价格带数据，请调整筛选条件。</div>
+                              <div className="chart-empty">No price bands match these filters.</div>
                             )}
                           </div>
                         </Panel>
@@ -1297,7 +1298,7 @@ export function PositioningPricingPage() {
                       <div className="positioning-pricing-panel-slot">
                         <Panel
                           eyebrow="Powertrain Bubble"
-                          title="动力气泡图"
+                          title="Powertrain bubbles"
                         >
                           <div className="positioning-pricing-chart">
                             {bubbleTraces.length > 0 ? (
@@ -1309,7 +1310,7 @@ export function PositioningPricingPage() {
                                 height={chartHeight}
                               />
                             ) : (
-                              <div className="chart-empty">暂无气泡图数据，请调整筛选条件。</div>
+                              <div className="chart-empty">No data for these filters.</div>
                             )}
                           </div>
                         </Panel>
@@ -1324,20 +1325,20 @@ export function PositioningPricingPage() {
             <DeckExportDrawer
               open={exportToolsOpen}
               onOpenChange={handleExportDrawerOpenChange}
-              triggerPrimary="导出当前页 / 图表设置"
-              triggerSecondaryOpen="收起设置"
-              triggerSecondaryClosed="打开设置"
+              triggerPrimary="Export slide / Chart settings"
+              triggerSecondaryOpen="Hide settings"
+              triggerSecondaryClosed="Show settings"
               eyebrow="Export Settings"
-              title="导出与图表样式"
+              title="Export and styling"
               ariaLabel="Positioning Pricing export settings"
               footer={(
                 <>
                   <span className="market-scan-toolbar-chip">{exportPreset.width} x {positioningCanvasHeight}</span>
                   <span className="market-scan-toolbar-chip">{deck.metadata.labels.salesModeLabel}</span>
                   <span className="market-scan-toolbar-chip">{activeTab.label}</span>
-                  <span className="market-scan-toolbar-chip">Bands 标签 {priceBandExport.dataLabelMode}</span>
-                  <span className="market-scan-toolbar-chip">Bubble 标签 {bubbleExport.dataLabelMode}</span>
-                  <span className="market-scan-toolbar-chip">气泡 ×{bubbleScale}</span>
+                  <span className="market-scan-toolbar-chip">Band labels {priceBandExport.dataLabelMode}</span>
+                  <span className="market-scan-toolbar-chip">Bubble labels {bubbleExport.dataLabelMode}</span>
+                  <span className="market-scan-toolbar-chip">Bubbles ×{bubbleScale}</span>
                   <span className="market-scan-toolbar-chip">{deck.metadata.selectedCountryLabel}</span>
                   <span className="market-scan-toolbar-chip">{deck.metadata.resolvedPeriod}</span>
                 </>
@@ -1345,7 +1346,7 @@ export function PositioningPricingPage() {
             >
                     <div className="positioning-pricing-export-quick-grid">
                       <label className="market-scan-field">
-                        <span>导出尺寸</span>
+                        <span>Export size</span>
                         <select
                           value={exportPresetKey}
                           onChange={(event) => setExportPresetKey(event.target.value as (typeof EXPORT_PRESETS)[number]["key"])}
@@ -1358,7 +1359,7 @@ export function PositioningPricingPage() {
                         </select>
                       </label>
                       <label className="market-scan-field">
-                        <span>气泡倍率</span>
+                        <span>Bubble scale</span>
                         <select
                           value={bubbleScale}
                           onChange={(event) => setBubbleScale(Number(event.target.value))}
@@ -1378,7 +1379,7 @@ export function PositioningPricingPage() {
                       onClick={() => { void handleExportSlide(); }}
                       disabled={loading || !!error || exportingSlide}
                     >
-                      <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}</span>
+                      <span className="btn-liquid-label">{exportingSlide ? "Exporting PNG…" : "Export slide as PNG"}</span>
                       {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}
                     </button>
 
@@ -1386,7 +1387,7 @@ export function PositioningPricingPage() {
                       tabs={POSITIONING_EXPORT_SETTINGS_TABS}
                       activeKey={activeExportSettingsPanel}
                       onChange={setActiveExportSettingsPanel}
-                      ariaLabel="图表导出设置"
+                      ariaLabel="Chart export settings"
                       className="positioning-pricing-export-tabs"
                       tabClassName="positioning-pricing-export-tab"
                     />

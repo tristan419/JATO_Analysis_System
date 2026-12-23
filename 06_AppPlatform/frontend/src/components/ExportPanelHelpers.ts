@@ -88,12 +88,12 @@ export const PALETTES: Record<string, string[]> = {
 };
 
 export const TICK_FORMATS: { v: string; l: string }[] = [
-  { v: "", l: "保留原始" }, { v: "d", l: "整数" }, { v: ",.0f", l: "千分位整数" },
-  { v: ",.1f", l: "千分位1位" }, { v: ".0%", l: "百分比(0-1)" }, { v: ".2s", l: "科学计数" },
+  { v: "", l: "Original" }, { v: "d", l: "Integer" }, { v: ",.0f", l: "Grouped integer" },
+  { v: ",.1f", l: "Grouped, 1 decimal" }, { v: ".0%", l: "Percent (0–1)" }, { v: ".2s", l: "Scientific" },
 ];
 export const DEFAULT_LABEL_MODES: ExportLabelMode[] = ["off","value","series","model","sales","model+value","model+sales","percent"];
 export const LABEL_MODE_LABELS: Record<ExportLabelMode, string> = {
-  off: "关闭",
+  off: "Off",
   value: "value",
   series: "series",
   model: "model",

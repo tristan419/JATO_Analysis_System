@@ -56,8 +56,8 @@ export function CrudPage() {
   const activeCount = useMemo(() => items.filter((item) => item.status === "active").length, [items]);
   const visibleStart = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const visibleEnd = Math.min(page * pageSize, total);
-  const querySummary = query.trim() ? `搜索 ${query.trim()}` : "当前未设置搜索过滤";
-  const windowSummary = total === 0 ? "当前无可见记录" : `当前显示 ${visibleStart}-${visibleEnd} / ${total}`;
+  const querySummary = query.trim() ? `Search: ${query.trim()}` : "No search filter";
+  const windowSummary = total === 0 ? "No visible records" : `Showing ${visibleStart}-${visibleEnd} / ${total}`;
   const sortSummary = `${sortBy.toUpperCase()} / ${sortOrder.toUpperCase()}`;
   const pageSizeSummary = `${pageSize} rows per page`;
 
@@ -79,8 +79,8 @@ export function CrudPage() {
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
         onToggle={() => setHeroCollapsed((current) => !current)}
-        expandedLabel="展开数据管理概览"
-        collapsedLabel="收起数据管理概览"
+        expandedLabel="Expand data management overview"
+        collapsedLabel="Collapse data management overview"
         expandedTitle="Expand data control overview"
         collapsedTitle="Collapse data control overview"
         className="header-card dashboard-hero crud-hero"
@@ -89,7 +89,6 @@ export function CrudPage() {
             <div className="dashboard-hero-copy crud-hero-copy">
               <span className="page-kicker">03 / Data Control</span>
               <h1>CRUD Control Deck</h1>
-              
               <div className="dashboard-hero-inline-summary">
                 <span className="selection-ribbon-label">Current scope</span>
                 <span className="selection-ribbon-value">{querySummary}</span>
@@ -105,7 +104,7 @@ export function CrudPage() {
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Active on page</span>
                 <strong className="hero-meta-value">{activeCount.toLocaleString()}</strong>
-                <span className="hero-meta-subvalue">当前页激活状态记录</span>
+                <span className="hero-meta-subvalue">Active records on this page</span>
               </div>
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Window</span>
@@ -115,7 +114,7 @@ export function CrudPage() {
               <div className={`hero-meta-block hero-meta-block-immersive${loading ? " is-loading" : ""}`}>
                 <span className="hero-meta-label">Data state</span>
                 <strong className="hero-meta-value">{loading ? "SYNC" : "READY"}</strong>
-                <span className="hero-meta-subvalue">排序、分页和查询已联动</span>
+                <span className="hero-meta-subvalue">Sorting, paging and search apply together</span>
                 {loading && <span className="hero-meta-loader">SYNCING CRUD VIEW</span>}
               </div>
             </div>
@@ -130,8 +129,8 @@ export function CrudPage() {
               <span className="dashboard-hero-chip">{windowSummary}</span>
             </div>
             <div className="dashboard-hero-rail-actions">
-              <button type="button" className="btn btn-sm btn-ghost" onClick={resetView}>重置视图</button>
-              <button type="button" className="btn btn-sm btn-secondary" onClick={() => void refresh()}>刷新列表</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={resetView}>Reset view</button>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={() => void refresh()}>Refresh list</button>
             </div>
           </div>
         )}
@@ -144,7 +143,7 @@ export function CrudPage() {
           <div className="detail-section-head">
             <div>
               <div className="card-title">Filter</div>
-              <p className="section-note">保留简单 CRUD 逻辑，但把筛选和排序入口做成更接近控制台的信息面板。</p>
+              <p className="section-note">Search and sort records using the controls below.</p>
             </div>
             <div className="table-status-chip">
               <span>Pages</span>
@@ -154,7 +153,7 @@ export function CrudPage() {
 
           <div className="crud-toolbar-grid">
             <div className="filter-group">
-              <label>搜索</label>
+              <label>Search</label>
               <input
                 type="search"
                 value={query}
@@ -163,7 +162,7 @@ export function CrudPage() {
               />
             </div>
             <div className="filter-group">
-              <label>排序</label>
+              <label>Sort by</label>
               <select value={sortBy} onChange={(e: ChangeEvent<HTMLSelectElement>) => setSortBy(e.target.value as typeof sortBy)}>
                 <option value="code">Code</option>
                 <option value="name">Name</option>
@@ -173,14 +172,14 @@ export function CrudPage() {
               </select>
             </div>
             <div className="filter-group">
-              <label>方向</label>
+              <label>Direction</label>
               <select value={sortOrder} onChange={(e: ChangeEvent<HTMLSelectElement>) => setSortOrder(e.target.value as "asc" | "desc")}>
-                <option value="asc">升序</option>
-                <option value="desc">降序</option>
+                <option value="asc">Ascending</option>
+                <option value="desc">Descending</option>
               </select>
             </div>
             <div className="filter-group">
-              <label>每页</label>
+              <label>Per page</label>
               <select value={pageSize} onChange={(e: ChangeEvent<HTMLSelectElement>) => { setPageSize(Number(e.target.value)); setPage(1); }}>
                 <option value={10}>10</option>
                 <option value={20}>20</option>
@@ -201,8 +200,8 @@ export function CrudPage() {
         <form onSubmit={submit} className="card crud-card crud-form-card">
           <div className="detail-section-head">
             <div>
-              <div className="card-title">新建实体</div>
-              <p className="section-note">保持输入项最少，只暴露当前真实需要维护的字段。</p>
+              <div className="card-title">New record</div>
+              <p className="section-note">Enter the details for this record.</p>
             </div>
             <div className="table-status-chip">
               <span>Queue</span>
@@ -219,8 +218,8 @@ export function CrudPage() {
               <input type="text" value={name} onChange={(e: ChangeEvent<HTMLInputElement>) => setName(e.target.value)} required />
             </div>
             <div className="crud-form-actions">
-              <button type="submit" className="btn btn-primary">新建</button>
-              <button type="button" className="btn btn-ghost" onClick={clearForm}>清空</button>
+              <button type="submit" className="btn btn-primary">Create</button>
+              <button type="button" className="btn btn-ghost" onClick={clearForm}>Clear</button>
             </div>
           </div>
         </form>
@@ -229,8 +228,8 @@ export function CrudPage() {
       <div className="card crud-table-card">
         <div className="detail-section-head">
           <div>
-            <div className="card-title">实体列表</div>
-            <p className="section-note">当前显示 {visibleStart}-{visibleEnd} / {total}，删除操作保持最小暴露，不新增额外交互层。</p>
+            <div className="card-title">Records</div>
+            <p className="section-note">Showing {visibleStart}-{visibleEnd} / {total}. Delete actions are available on individual rows.</p>
           </div>
           <div className="table-status-chip">
             <span>Page</span>
@@ -241,8 +240,8 @@ export function CrudPage() {
         {loading && (
           <LoadingSurface
             mode="overlay"
-            label="正在加载实体列表"
-            detail="同步当前页、排序条件和检索窗口"
+            label="Loading records"
+            detail="Syncing page, sort and search options"
             kicker="CRUD"
           />
         )}
@@ -255,7 +254,7 @@ export function CrudPage() {
                 <th>Name</th>
                 <th>Status</th>
                 <th>Notes</th>
-                <th style={{ width: 96 }}>操作</th>
+                <th style={{ width: 96 }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -267,7 +266,7 @@ export function CrudPage() {
                   <td>{item.notes || "-"}</td>
                   <td>
                     <div className="crud-row-actions">
-                      <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(item.id)}>删除</button>
+                      <button type="button" className="btn btn-sm btn-danger" onClick={() => remove(item.id)}>Delete</button>
                     </div>
                   </td>
                 </tr>
@@ -275,7 +274,7 @@ export function CrudPage() {
               {items.length === 0 && !loading && (
                 <tr>
                   <td colSpan={5}>
-                    <div className="crud-empty-state">暂无数据</div>
+                    <div className="crud-empty-state">No data</div>
                   </td>
                 </tr>
               )}
@@ -284,10 +283,10 @@ export function CrudPage() {
         </div>
 
         <div className="pagination">
-          <span className="pagination-status">第 {page} / {totalPages} 页</span>
+          <span className="pagination-status">Page {page} / {totalPages}</span>
           <div className="btn-group">
-            <button type="button" className="btn btn-sm btn-secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>上一页</button>
-            <button type="button" className="btn btn-sm btn-secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>下一页</button>
+            <button type="button" className="btn btn-sm btn-secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</button>
+            <button type="button" className="btn btn-sm btn-secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</button>
           </div>
         </div>
       </div>

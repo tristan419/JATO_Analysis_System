@@ -483,7 +483,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         throw error;
       }
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`网络请求失败：${path} (${message})`);
+      throw new Error(`Network request failed: ${path} (${message})`);
     }
     if (!response.ok) {
       const message = await readErrorMessage(response);
@@ -545,7 +545,7 @@ async function requestBlob(path: string, init?: RequestInit): Promise<Blob> {
       throw error;
     }
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`网络请求失败：${path} (${message})`);
+    throw new Error(`Network request failed: ${path} (${message})`);
   }
   if (!response.ok) {
     const message = await readErrorMessage(response);
@@ -565,7 +565,7 @@ function toHex(buffer: ArrayBuffer): string {
 
 async function sha256ForBlob(blob: Blob): Promise<string> {
   if (!globalThis.crypto?.subtle) {
-    throw new Error("当前浏览器环境不支持 SHA-256 校验，请使用 HTTPS 或 localhost 访问。");
+    throw new Error("This browser does not support SHA-256 verification. Use HTTPS or localhost.");
   }
   const buffer = await blob.arrayBuffer();
   return toHex(await crypto.subtle.digest("SHA-256", buffer));
@@ -2133,7 +2133,7 @@ function mapJatoHistoricalReclassificationReport(
     && raw.status !== "decision_required"
     && raw.status !== "resolved"
   ) {
-    throw new Error("JATO Review 的历史重分类状态无效，已拒绝继续。");
+    throw new Error("JATO Review stopped: invalid historical reclassification status.");
   }
   const status = raw.status;
   const rawCountries = raw.countries;
@@ -2147,7 +2147,7 @@ function mapJatoHistoricalReclassificationReport(
       && (!Array.isArray(rawCountries) || rawCountries.length === 0)
     )
   ) {
-    throw new Error("JATO Review 的历史重分类逐国报告无效，已拒绝继续。");
+    throw new Error("JATO Review stopped: invalid country reclassification report.");
   }
   const countries = Array.isArray(rawCountries)
     ? rawCountries.map((item) => (
@@ -2164,7 +2164,7 @@ function mapJatoHistoricalReclassificationReport(
     || (status === "not_required" && requiredCountryCount > 0)
     || (status !== "not_required" && requiredCountryCount === 0)
   ) {
-    throw new Error("JATO Review 的历史重分类状态与逐国范围不一致，已拒绝继续。");
+    throw new Error("JATO Review stopped: the reclassification status does not match the country scope.");
   }
   const rawResolutionValidation = raw.resolutionValidation;
   const resolutionValidation: JatoHistoricalReclassificationResolutionValidation[] = [];
@@ -2202,7 +2202,7 @@ function mapJatoHistoricalReclassificationReport(
     });
   }
   if (!resolutionValidationValid) {
-    throw new Error("JATO Review 的 keep_active 最终复核结构无效，已拒绝继续。");
+    throw new Error("JATO Review stopped: invalid keep_active final review.");
   }
   return {
     status,
@@ -2272,7 +2272,7 @@ function mapJatoMonthlyUpdateReviewBundle(
         || typeof raw.historicalReclassificationReport !== "object"
         || Array.isArray(raw.historicalReclassificationReport)
       ) {
-        throw new Error("JATO Review 缺少历史重分类报告，已拒绝继续。");
+        throw new Error("JATO Review stopped: missing historical reclassification report.");
       }
       return mapJatoHistoricalReclassificationReport(
         raw.historicalReclassificationReport as Record<string, unknown>
@@ -2693,7 +2693,7 @@ async function requestJatoMonthlyUpdateUploadChunk(
     }
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(
-      `网络请求失败：/msrp/monthly-update-uploads/${uploadId}/parts/${partNumber} (${message})`
+      `Network request failed: /msrp/monthly-update-uploads/${uploadId}/parts/${partNumber} (${message})`
     );
   }
   if (!response.ok) {
@@ -4028,7 +4028,7 @@ export const api = {
       uploadedChunks: 0,
       totalChunks: 0,
       chunkSize: 0,
-      detail: "准备上传会话与续传信息",
+      detail: "Preparing upload and resume details",
     });
 
     const storedUploadId = readStoredMonthlyUpdateUploadId(resumeKey);
@@ -4067,7 +4067,7 @@ export const api = {
         uploadedChunks: 0,
         totalChunks: session.receivedChunkCount,
         chunkSize: session.chunkSize,
-        detail: "正在逐分片核对本地文件与续传会话，防止同名文件串用旧任务",
+        detail: "Checking that the saved upload matches this file",
       });
       const matchesExistingSession = await uploadSessionMatchesFile(
         session,
@@ -4080,7 +4080,7 @@ export const api = {
             uploadedChunks: checkedCount,
             totalChunks: session?.receivedChunkCount ?? 0,
             chunkSize: session?.chunkSize ?? 0,
-            detail: `已核对 ${checkedCount}/${session?.receivedChunkCount ?? 0} 个既有分片`,
+            detail: `Verified ${checkedCount}/${session?.receivedChunkCount ?? 0} existing parts`,
           });
         },
       );
@@ -4103,8 +4103,8 @@ export const api = {
         totalChunks: session.totalChunks,
         chunkSize: session.chunkSize,
         detail: session.receivedChunkCount > 0
-          ? `已恢复 ${session.receivedChunkCount}/${session.totalChunks} 个分片`
-          : "开始分片上传",
+          ? `Resumed ${session.receivedChunkCount}/${session.totalChunks} parts`
+          : "Starting multipart upload",
       });
 
       const receivedChunks = new Set(session.receivedChunks);
@@ -4139,13 +4139,13 @@ export const api = {
               uploadedChunks: session.receivedChunkCount,
               totalChunks: session.totalChunks,
               chunkSize: session.chunkSize,
-              detail: `分片 ${partNumber}/${session.totalChunks} 上传失败，正在第 ${attempt + 1} 次重试`,
+              detail: `Part ${partNumber}/${session.totalChunks} failed. Retry ${attempt + 1}`,
             });
             await sleep(getMonthlyUpdateRetryDelayMs(attempt));
           }
         }
         if (!uploaded) {
-          throw new Error(`分片 ${partNumber} 上传失败。`);
+          throw new Error(`Part ${partNumber} failed to upload.`);
         }
         emitProgress({
           stage: "uploading",
@@ -4154,7 +4154,7 @@ export const api = {
           uploadedChunks: session.receivedChunkCount,
           totalChunks: session.totalChunks,
           chunkSize: session.chunkSize,
-          detail: `分片 ${partNumber}/${session.totalChunks} 已完成`,
+          detail: `Part ${partNumber}/${session.totalChunks} complete`,
         });
       }
 
@@ -4165,7 +4165,7 @@ export const api = {
         uploadedChunks: session.totalChunks,
         totalChunks: session.totalChunks,
         chunkSize: session.chunkSize,
-        detail: "分片已齐全，服务端将异步组装并校验工作簿",
+        detail: "Upload complete. Assembling and checking the workbook on the server.",
       });
       try {
         session = await completeJatoMonthlyUpdateUploadSession(session.uploadId);
@@ -4205,7 +4205,7 @@ export const api = {
           uploadedChunks: session.totalChunks,
           totalChunks: session.totalChunks,
           chunkSize: session.chunkSize,
-          detail: "digest worker 已中断，正在复用已组装文件恢复，无需重新上传",
+          detail: "Resuming the interrupted check using the uploaded file",
           ingestDigest: session.ingestDigest,
           failureDigest: session.failureDigest,
         });
@@ -4225,13 +4225,13 @@ export const api = {
         totalChunks: session.totalChunks,
         chunkSize: session.chunkSize,
         detail: session.status === "assembling"
-          ? "隔离 worker 正在流式组装文件"
-          : "正在识别国家、真实最新月份并对照 active",
+          ? "Assembling the uploaded file"
+          : "Checking countries and the latest month against Active",
         ingestDigest: session.ingestDigest,
         failureDigest: session.failureDigest,
       });
       if (digestPollCount >= MONTHLY_UPDATE_DIGEST_MAX_POLLS) {
-        throw new Error("上传 digest 超时；会话已保留，刷新页面可继续查询，不会重复建任务。");
+        throw new Error("Upload check timed out. Refresh to check the saved session without creating another job.");
       }
       digestPollCount += 1;
       await sleep(MONTHLY_UPDATE_DIGEST_POLL_MS);
@@ -4248,7 +4248,7 @@ export const api = {
         chunkSize: session.chunkSize,
         detail: session.failureDigest?.message
           ?? session.ingestDigest?.blockers[0]?.message
-          ?? "上传 digest 未通过",
+          ?? "Upload check failed",
         ingestDigest: session.ingestDigest,
         failureDigest: session.failureDigest,
       });
@@ -4256,11 +4256,11 @@ export const api = {
         .map((issue) => issue.sourceFeedback || issue.message)
         .filter((value) => value.length > 0)
         .join("；");
-      throw new Error(feedback || session.failureDigest?.message || "上传 digest 未通过。");
+      throw new Error(feedback || session.failureDigest?.message || "Upload check failed.");
     }
     if (session.status === "abandoned" || session.status === "expired") {
       clearStoredMonthlyUpdateUploadId(resumeKey);
-      throw new Error("上传会话已结束。请重新点击启动月更，系统会为同一文件建立新的安全会话。");
+      throw new Error("Upload session ended. Start the monthly update again to open a new session for this file.");
     }
 
     emitProgress({
@@ -4271,10 +4271,10 @@ export const api = {
       totalChunks: session.totalChunks,
       chunkSize: session.chunkSize,
       detail: session.ingestDigest?.route === "swiss_regions"
-        ? "已识别瑞士分州表，正在核对月份及上牌量"
+        ? "Swiss canton data detected. Checking months and registrations."
         : session.fileSha256
-          ? `${session.ingestDigest?.countries.join("、") || "工作簿"} · ${session.ingestDigest?.latestMonth || "-"} · SHA ${session.fileSha256.slice(0, 12)}...`
-          : "准备创建月更任务",
+          ? `${session.ingestDigest?.countries.join(", ") || "Workbook"} · ${session.ingestDigest?.latestMonth || "-"} · SHA ${session.fileSha256.slice(0, 12)}...`
+          : "Preparing monthly update",
       ingestDigest: session.ingestDigest,
       failureDigest: session.failureDigest,
     });
@@ -4314,12 +4314,12 @@ export const api = {
               uploadedChunks: session.totalChunks,
               totalChunks: session.totalChunks,
               chunkSize: session.chunkSize,
-              detail: "active 已变化，正在复用已组装文件刷新 digest，无需重新上传",
+              detail: "Active changed. Rechecking the uploaded file.",
               ingestDigest: session.ingestDigest,
               failureDigest: session.failureDigest,
             });
             if (refreshPollCount >= MONTHLY_UPDATE_DIGEST_MAX_POLLS) {
-              throw new Error("active 版本刷新 digest 超时；会话已保留，请刷新页面后继续。");
+              throw new Error("Active recheck timed out. Refresh to resume the saved session.");
             }
             refreshPollCount += 1;
             await sleep(MONTHLY_UPDATE_DIGEST_POLL_MS);
@@ -4329,18 +4329,18 @@ export const api = {
             throw new Error(
               session.failureDigest?.message
               ?? session.ingestDigest?.blockers[0]?.message
-              ?? "active 版本刷新 digest 未通过。"
+              ?? "Active recheck failed."
             );
           }
           if (session.status === "abandoned" || session.status === "expired") {
             clearStoredMonthlyUpdateUploadId(resumeKey);
-            throw new Error("上传会话已结束。请重新点击启动月更，系统会为同一文件建立新的安全会话。");
+            throw new Error("Upload session ended. Start the monthly update again to open a new session for this file.");
           }
           item = await requestJobFromUpload();
         } else if (errorMessage.includes("STALE_UPLOAD_DIGEST")) {
           clearStoredMonthlyUpdateUploadId(resumeKey);
           throw new Error(
-            "该上传会话已绑定旧 active 任务。请重新点击启动月更；系统会为同一文件建立新会话。"
+            "This session belongs to a previous Active job. Start the monthly update again for a new session."
           );
         } else {
           session = await getJatoMonthlyUpdateUploadSession(session.uploadId);
@@ -4367,8 +4367,8 @@ export const api = {
       totalChunks: session.totalChunks,
       chunkSize: session.chunkSize,
       detail: item.upload?.sha256
-        ? `已入队，文件指纹 ${item.upload.sha256.slice(0, 12)}...`
-        : "已入队，后台开始执行脚本",
+        ? `Queued · File fingerprint ${item.upload.sha256.slice(0, 12)}...`
+        : "Queued for background processing",
       ingestDigest: session.ingestDigest,
       failureDigest: session.failureDigest,
     });
@@ -5394,7 +5394,7 @@ export const api = {
   savePiTemplate: (payload: PiTemplateSave, file?: File) => {
     const path = "/order-genius/vehicle-allocation/invoice-templates";
     if (payload.id) return request<PiInvoiceTemplate>(`${path}/${encodeURIComponent(payload.id)}`, { method: "PATCH", body: JSON.stringify(payload) });
-    if (!file) return Promise.reject(new Error("Select the template file / 请选择模板文件"));
+    if (!file) return Promise.reject(new Error("Select the template file"));
     const body = new FormData(); body.append("file", file); body.append("metadata", JSON.stringify(payload));
     return request<PiInvoiceTemplate>(path, { method: "POST", body });
   },

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import type { Data, Layout as PlotlyLayout, PlotMouseEvent, PlotSelectionEvent } from "plotly.js";
 
 import { api } from "../api/client";
+import { englishLabel } from "../utils/englishLabel";
 import {
   DebouncedNumberInput,
   DeckControlTabs,
@@ -55,26 +56,26 @@ const MAX_MSRP_INPUT = 1000000;
 const DEFAULT_EXPORT_PRESET = "fhd";
 const MAX_SELECTED_MODELS = 10;
 const SALES_MODE_OPTIONS: Array<{ value: PositioningPricingSalesMode; label: string }> = [
-  { value: "month", label: "当月" },
+  { value: "month", label: "Month" },
   { value: "ytd", label: "YTD" },
-  { value: "rolling12", label: "近12个月" },
+  { value: "rolling12", label: "Rolling 12M" },
 ];
 const COMPARISON_MODE_OPTIONS: Array<{ value: VersionComparisonMode; label: string }> = [
-  { value: "same_segment", label: "同级别对比" },
-  { value: "free_comparison", label: "自由对比" },
+  { value: "same_segment", label: "Same segment" },
+  { value: "free_comparison", label: "Free comparison" },
 ];
 type ModelSelectionMode = "auto" | "locked";
 const MODEL_SELECTION_MODE_OPTIONS: Array<{ value: ModelSelectionMode; label: string; hint: string }> = [
-  { value: "auto", label: "自动跟随", hint: "筛选变化时使用当前筛选销量Top3" },
-  { value: "locked", label: "锁定当前", hint: "筛选变化时灰显不可选车型" },
+  { value: "auto", label: "Auto", hint: "Use the top three sellers when filters change" },
+  { value: "locked", label: "Lock selection", hint: "Keep unavailable selections greyed out" },
 ];
 
 type LabelMode = "clean" | "smart_top" | "selected" | "all";
 const LABEL_MODE_OPTIONS: Array<{ value: LabelMode; label: string; hint: string }> = [
-  { value: "smart_top", label: "Smart Top", hint: "重点版本" },
-  { value: "clean", label: "Clean", hint: "仅Model" },
-  { value: "selected", label: "Selected", hint: "已选版本" },
-  { value: "all", label: "All", hint: "全部版本" },
+  { value: "smart_top", label: "Smart Top", hint: "Key versions" },
+  { value: "clean", label: "Clean", hint: "Models only" },
+  { value: "selected", label: "Selected", hint: "Selected versions" },
+  { value: "all", label: "All", hint: "All versions" },
 ];
 
 function isLabelMode(value: string | null): value is LabelMode {
@@ -85,14 +86,14 @@ type VersionComparisonControlPanel = "filters" | "range" | "layout";
 type VersionComparisonExportPanel = "priceBands" | "bubble";
 
 const VC_CONTROL_TABS: Array<DeckControlTabItem<VersionComparisonControlPanel>> = [
-  { key: "filters", label: "筛选", caption: "模式 / 国家 / 车型" },
-  { key: "range", label: "范围", caption: "MSRP / 步长 / 动力" },
-  { key: "layout", label: "版式", caption: "布局 / 比例 / 高度" },
+  { key: "filters", label: "Filters", caption: "Mode / Country / Models" },
+  { key: "range", label: "Range", caption: "MSRP / Interval / Powertrain" },
+  { key: "layout", label: "Layout", caption: "Layout / Split / Height" },
 ];
 
 const VC_EXPORT_TABS: Array<DeckControlTabItem<VersionComparisonExportPanel>> = [
-  { key: "priceBands", label: "Price Bands", caption: "累计价格带" },
-  { key: "bubble", label: "Powertrain Bubble", caption: "动力气泡图" },
+  { key: "priceBands", label: "Price Bands", caption: "Sales by price band" },
+  { key: "bubble", label: "Powertrain Bubble", caption: "Powertrain bubbles" },
 ];
 
 const DEFAULT_VC_LAYOUT_DIRECTION: DeckLayoutDirection = "row";
@@ -335,7 +336,7 @@ function buildPriceBandTraces(items: PositioningPricingPriceBandItem[], fuelOrde
       width: items.map((item) => Math.max(item.bandWidth * 0.84, 500)),
       customdata: items.map((item) => [item.label]),
       marker: { color: fuelColor(fuel) },
-      hovertemplate: `%{customdata[0]}<br>${fuel}: %{x:,.0f} 台<extra></extra>`,
+      hovertemplate: `%{customdata[0]}<br>${fuel}: %{x:,.0f} units<extra></extra>`,
     } as Data, {
       model: items.map((item) => item.label),
       sales: salesValues,
@@ -507,8 +508,8 @@ function buildVersionBubbleTraces(items: VersionComparisonBubbleItem[], opts: Bu
         sizemin: sizing.sizemin,
       },
       hovertemplate:
-        "Brand: %{customdata[9]}<br>Model: %{customdata[0]}<br>Version: %{customdata[1]}<br>Trim: %{customdata[2]}<br>动力: %{customdata[3]}"
-        + "<br>Length: %{customdata[7]:,.0f} mm<br>MSRP: %{y:,.0f}<br>MSRP范围: %{customdata[5]:,.0f}-%{customdata[6]:,.0f}"
+        "Brand: %{customdata[9]}<br>Model: %{customdata[0]}<br>Version: %{customdata[1]}<br>Trim: %{customdata[2]}<br>Powertrain: %{customdata[3]}"
+        + "<br>Length: %{customdata[7]:,.0f} mm<br>MSRP: %{y:,.0f}<br>MSRP range: %{customdata[5]:,.0f}-%{customdata[6]:,.0f}"
         + "<br>Sales: %{customdata[4]:,.0f}<extra></extra>",
     } as Data);
   });
@@ -1078,12 +1079,12 @@ export function VersionComparisonPage() {
   const isMixedSegment = deck?.metadata.isMixedSegment ?? false;
   const bodyTypeOptions = deck?.metadata.availableBodyTypes ?? [];
   const driveTypeOptions = deck?.metadata.availableDriveTypes ?? [];
-  const activeModeLabel = comparisonMode === "free_comparison" ? "自由对比" : "同级别对比";
+  const activeModeLabel = comparisonMode === "free_comparison" ? "Free comparison" : "Same segment";
   const activeSegmentLabel = comparisonMode === "free_comparison"
-    ? (selectedSegments.length > 0 ? selectedSegments.join(" + ") : "全部 Segment")
-    : (currentSegment || "当前 Segment");
+    ? (selectedSegments.length > 0 ? selectedSegments.map(englishLabel).join(" + ") : "All segments")
+    : (englishLabel(currentSegment) || "Current segment");
   const globalUnavailableContext = [
-    deck?.metadata.selectedCountryLabel ?? currentCountry,
+    deck?.metadata.selectedCountryLabel ?? englishLabel(currentCountry),
     deck?.metadata.labels.salesModeLabel,
     activeFuelTypes.join(" / "),
     activeSegmentLabel,
@@ -1118,36 +1119,36 @@ export function VersionComparisonPage() {
   function modelUnavailableReason(option: VersionComparisonModelOption): string {
     const optionFuels = option.powertrain.split("/").map((fuel) => fuel.trim()).filter(Boolean);
     if (optionFuels.length > 0 && !optionFuels.some((fuel) => activeFuelTypes.includes(fuel))) {
-      return "不在当前动总";
+      return "Outside selected powertrains";
     }
     if (comparisonMode === "same_segment" && currentSegment && option.segment && option.segment !== currentSegment) {
-      return "不在当前 Segment";
+      return "Outside selected segments";
     }
     if (comparisonMode === "free_comparison" && selectedSegments.length > 0 && option.segment && !selectedSegments.includes(option.segment)) {
-      return "不在当前 Segment";
+      return "Outside selected segments";
     }
     if (bodyType && option.bodyType && option.bodyType !== bodyType) {
-      return "不在当前车身形式";
+      return "Outside selected body types";
     }
     if (driveTypes.length > 0 && option.driveType) {
       const optionDriveTypes = option.driveType.split("/").map((drive) => drive.trim()).filter(Boolean);
       if (!optionDriveTypes.some((drive) => driveTypes.includes(drive))) {
-        return "不在当前驱动";
+        return "Outside selected drivetrains";
       }
     }
     if (lengthMin !== null && option.lengthMm > 0 && option.lengthMm < lengthMin) {
-      return "不在当前车长范围";
+      return "Outside selected length range";
     }
     if (lengthMax !== null && option.lengthMm > 0 && option.lengthMm > lengthMax) {
-      return "不在当前车长范围";
+      return "Outside selected length range";
     }
     if (priceControlsTouched && msrpMin !== null && option.msrpMedian > 0 && option.msrpMedian < msrpMin) {
-      return "不在当前 MSRP 范围";
+      return "Outside selected MSRP range";
     }
     if (priceControlsTouched && msrpMax !== null && option.msrpMedian > 0 && option.msrpMedian > msrpMax) {
-      return "不在当前 MSRP 范围";
+      return "Outside selected MSRP range";
     }
-    return "当前国家无销量";
+    return "No sales in this country";
   }
   const pickerOptions = useMemo<VersionComparisonPickerOption[]>(() => {
     const currentValues = new Set(candidateOptions.map((option) => option.value));
@@ -1209,7 +1210,7 @@ export function VersionComparisonPage() {
         lengthMm: 0,
         msrpMedian: 0,
         availability: "missing",
-        availabilityReason: "当前筛选不可选",
+        availabilityReason: "Unavailable for these filters",
       };
     });
   }, [activeModels, candidateOptions, pickerOptions]);
@@ -1411,8 +1412,8 @@ export function VersionComparisonPage() {
               <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
                 <div>
                   <span className="page-kicker">Version Comparison</span>
-                  <h1>{deck?.metadata.labels.pageTitle ?? "版型对比"}</h1>
-                  <p>{page?.summaryText ?? "按 segment 和 model 组合，对比不同 version/trim 的定位分布。"}</p>
+                  <h1>{deck?.metadata.labels.pageTitle ?? "Version comparison"}</h1>
+                  <p>{page?.summaryText ?? "Compare versions and trims by segment and model."}</p>
                 </div>
                 <div className="btn-group version-comparison-actions">
                   <button type="button" className="btn btn-secondary btn-sm"
@@ -1420,7 +1421,7 @@ export function VersionComparisonPage() {
                   <button type="button" className="btn btn-primary btn-sm"
                     onClick={() => { void handleExportSlide(); }}
                     disabled={!deck || !page || loading || !!error || exportingSlide}>
-                    {exportingSlide ? "导出中..." : "Export PNG"}
+                    {exportingSlide ? "Exporting…" : "Export PNG"}
                   </button>
                   <button type="button" className="btn btn-ghost btn-sm"
                     onClick={() => {
@@ -1437,12 +1438,12 @@ export function VersionComparisonPage() {
                 </div>
               </div>
               <div className="market-scan-hero-ribbon">
-                <span className="market-scan-hero-chip">国家 {deck?.metadata.selectedCountryLabel ?? currentCountry}</span>
-                <span className="market-scan-hero-chip">月份 {customRangeActive ? (resolvedTimeRange ? `${resolvedTimeRange.start}~${resolvedTimeRange.end}` : (deck?.metadata.labels.currentMonthShort ?? "Latest")) : (deck?.metadata.labels.currentMonthShort ?? "Latest")}</span>
-                <span className="market-scan-hero-chip">口径 {customRangeActive ? "自定义区间累计" : (deck?.metadata.labels.salesModeLabel ?? "当月")}</span>
-                <span className="market-scan-hero-chip">模式 {activeModeLabel}</span>
+                <span className="market-scan-hero-chip">Country {deck?.metadata.selectedCountryLabel ?? englishLabel(currentCountry)}</span>
+                <span className="market-scan-hero-chip">Month {customRangeActive ? (resolvedTimeRange ? `${resolvedTimeRange.start}~${resolvedTimeRange.end}` : (deck?.metadata.labels.currentMonthShort ?? "Latest")) : (deck?.metadata.labels.currentMonthShort ?? "Latest")}</span>
+                <span className="market-scan-hero-chip">Period {customRangeActive ? "Custom total" : (deck?.metadata.labels.salesModeLabel ?? "Month")}</span>
+                <span className="market-scan-hero-chip">Mode {activeModeLabel}</span>
                 <span className="market-scan-hero-chip">Models {activeModels.length}/{MAX_SELECTED_MODELS}</span>
-                {isMixedSegment ? <span className="market-scan-hero-chip market-scan-hero-chip--warn">跨Segment</span> : null}
+                {isMixedSegment ? <span className="market-scan-hero-chip market-scan-hero-chip--warn">Cross-segment</span> : null}
               </div>
             </div>
           </div>
@@ -1451,18 +1452,18 @@ export function VersionComparisonPage() {
         <DeckFloatingDrawer
           open={controlToolsOpen}
           onOpenChange={handleControlDrawerOpenChange}
-          triggerPrimary="筛选 / 布局"
-          triggerSecondaryOpen="收起控制"
-          triggerSecondaryClosed="打开控制"
+          triggerPrimary="Filters / Layout"
+          triggerSecondaryOpen="Hide controls"
+          triggerSecondaryClosed="Show controls"
           eyebrow="Controls"
-          title="筛选与版式"
+          title="Filters and layout"
           ariaLabel="Version Comparison controls"
           footer={(
             <>
-              <span className="market-scan-toolbar-chip">{deck?.metadata.selectedCountryLabel ?? currentCountry}</span>
+              <span className="market-scan-toolbar-chip">{deck?.metadata.selectedCountryLabel ?? englishLabel(currentCountry)}</span>
               <span className="market-scan-toolbar-chip">{activeModeLabel}</span>
               <span className="market-scan-toolbar-chip">Models {activeModels.length}/{MAX_SELECTED_MODELS}</span>
-              <span className="market-scan-toolbar-chip">{layoutDirection === "row" ? `并排 ${splitRatio}/${100 - splitRatio}` : "上下"}</span>
+              <span className="market-scan-toolbar-chip">{layoutDirection === "row" ? `Side by side ${splitRatio}/${100 - splitRatio}` : "Stacked"}</span>
             </>
           )}
         >
@@ -1470,13 +1471,13 @@ export function VersionComparisonPage() {
             tabs={VC_CONTROL_TABS}
             activeKey={activeControlPanel}
             onChange={setActiveControlPanel}
-            ariaLabel="版型对比控制"
+            ariaLabel="Version comparison controls"
           />
 
           {activeControlPanel === "filters" ? (
             <div className="deck-panel-grid">
               <div className="market-scan-field deck-panel-grid__wide">
-                <span>对比模式</span>
+                <span>Comparison mode</span>
                 <div className="btn-group">
                   {COMPARISON_MODE_OPTIONS.map((option) => (
                     <button
@@ -1492,7 +1493,7 @@ export function VersionComparisonPage() {
               </div>
 
               <div className="market-scan-field deck-panel-grid__wide">
-                <span>车型策略</span>
+                <span>Model selection</span>
                 <div className="btn-group">
                   {MODEL_SELECTION_MODE_OPTIONS.map((option) => (
                     <button
@@ -1512,7 +1513,7 @@ export function VersionComparisonPage() {
                   ))}
                 </div>
                 <small className="market-scan-field-hint">
-                  自动跟随会保留有效车型并补当前Top；锁定当前会灰显不可选车型。
+                  Auto keeps eligible models and adds top sellers. Lock keeps unavailable models greyed out.
                 </small>
               </div>
 
@@ -1523,8 +1524,8 @@ export function VersionComparisonPage() {
                     <input
                       type="text"
                       className="version-comparison-model-search"
-                      placeholder="搜索国家..."
-                      value={countrySearchQuery || deck?.metadata.selectedCountryLabel || currentCountry}
+                      placeholder="Search countries…"
+                      value={countrySearchQuery || deck?.metadata.selectedCountryLabel || englishLabel(currentCountry)}
                       onChange={(event) => {
                         setCountrySearchQuery(event.target.value);
                         setCountryPickerOpen(true);
@@ -1562,7 +1563,7 @@ export function VersionComparisonPage() {
                   ) : null}
                   {countryPickerOpen && searchedCountryOptions.length === 0 && countrySearchQuery.trim() ? (
                     <div className="version-comparison-model-dropdown">
-                      <div className="version-comparison-model-empty">无匹配国家</div>
+                      <div className="version-comparison-model-empty">No matching countries</div>
                     </div>
                   ) : null}
                 </div>
@@ -1575,7 +1576,7 @@ export function VersionComparisonPage() {
                     <input
                       type="text"
                       className="version-comparison-model-search"
-                      placeholder={comparisonMode === "same_segment" ? (currentSegment || "搜索 Segment...") : "多选 Segment..."}
+                      placeholder={comparisonMode === "same_segment" ? (englishLabel(currentSegment) || "Search segments…") : "Select segments…"}
                       value={segmentSearchQuery}
                       onChange={(event) => {
                         setSegmentSearchQuery(event.target.value);
@@ -1593,13 +1594,13 @@ export function VersionComparisonPage() {
                       {comparisonMode !== "same_segment" ? (
                         <div className="version-comparison-model-dropdown-actions">
                           <button type="button" className="version-comparison-batch-btn"
-                            onClick={() => setSelectedSegments(searchedSegmentOptions.map(s => s.value))}>全选</button>
+                            onClick={() => setSelectedSegments(searchedSegmentOptions.map(s => s.value))}>Select all</button>
                           <button type="button" className="version-comparison-batch-btn"
-                            onClick={() => { const v = new Set(searchedSegmentOptions.map(s => s.value)); setSelectedSegments(c => c.filter(s => !v.has(s))); }}>取消</button>
+                            onClick={() => { const v = new Set(searchedSegmentOptions.map(s => s.value)); setSelectedSegments(c => c.filter(s => !v.has(s))); }}>Deselect</button>
                           <button type="button" className="version-comparison-batch-btn"
-                            onClick={() => setSelectedSegments([])}>清空</button>
+                            onClick={() => setSelectedSegments([])}>Clear</button>
                           <span className="version-comparison-dropdown-count">
-                            {searchedSegmentOptions.length} 项 · {selectedSegments.length} 已选
+                            {searchedSegmentOptions.length} options · {selectedSegments.length} selected
                           </span>
                         </div>
                       ) : null}
@@ -1629,7 +1630,7 @@ export function VersionComparisonPage() {
                             <span className={`version-comparison-model-checkbox${active ? " is-checked" : ""}`}>
                               {active ? "✓" : ""}
                             </span>
-                            <span className="version-comparison-model-option-name">{seg.label}</span>
+                            <span className="version-comparison-model-option-name">{englishLabel(seg.label)}</span>
                           </button>
                         );
                       })}
@@ -1637,14 +1638,14 @@ export function VersionComparisonPage() {
                   ) : null}
                   {segmentPickerOpen && searchedSegmentOptions.length === 0 && segmentSearchQuery.trim() ? (
                     <div className="version-comparison-model-dropdown">
-                      <div className="version-comparison-model-empty">无匹配 Segment</div>
+                      <div className="version-comparison-model-empty">No matching segments</div>
                     </div>
                   ) : null}
                 </div>
               </div>
 
               <div className="market-scan-field deck-panel-grid__wide">
-                <span>时间与口径</span>
+                <span>Sales period</span>
                 <div className="btn-group" style={{ marginBottom: 8 }}>
                   {SALES_MODE_OPTIONS.map((option) => (
                     <button
@@ -1661,7 +1662,7 @@ export function VersionComparisonPage() {
                   ))}
                   {customRangeActive ? (
                     <span className="btn btn-sm btn-primary">
-                      {resolvedTimeRange ? `${resolvedTimeRange.start} - ${resolvedTimeRange.end}` : "自定义区间"}
+                      {resolvedTimeRange ? `${resolvedTimeRange.start} - ${resolvedTimeRange.end}` : "Custom period"}
                     </span>
                   ) : null}
                 </div>
@@ -1675,7 +1676,7 @@ export function VersionComparisonPage() {
                   disabled={!deck}
                 />
                 {customRangeActive ? (
-                  <small className="market-scan-field-hint">已切换自定义区间；点击当月/YTD/近12个月退出。</small>
+                  <small className="market-scan-field-hint">Choose Month, YTD or Rolling 12M to exit the custom range.</small>
                 ) : null}
               </div>
 
@@ -1686,7 +1687,7 @@ export function VersionComparisonPage() {
                     <input
                       type="text"
                       className="version-comparison-model-search"
-                      placeholder={maxModelsReached ? `最多 ${MAX_SELECTED_MODELS} 个` : "搜索品牌或车型名称..."}
+                      placeholder={maxModelsReached ? `Up to ${MAX_SELECTED_MODELS} models` : "Search brand or model…"}
                       value={modelSearchQuery}
                       onChange={(event) => {
                         setModelSearchQuery(event.target.value);
@@ -1700,11 +1701,11 @@ export function VersionComparisonPage() {
                     <div className="version-comparison-model-dropdown">
                       <div className="version-comparison-model-dropdown-actions">
                         <button type="button" className="version-comparison-batch-btn"
-                          onClick={handleSelectAllVisible} disabled={maxModelsReached}>全选</button>
+                          onClick={handleSelectAllVisible} disabled={maxModelsReached}>Select all</button>
                         <button type="button" className="version-comparison-batch-btn"
-                          onClick={handleDeselectAllVisible}>取消</button>
+                          onClick={handleDeselectAllVisible}>Deselect</button>
                         <span className="version-comparison-dropdown-count">
-                          {searchedOptions.length} 项 · {activeModels.length}/{MAX_SELECTED_MODELS} 已选
+                          {searchedOptions.length} options · {activeModels.length}/{MAX_SELECTED_MODELS} selected
                         </span>
                       </div>
                       {searchedOptions.slice(0, 50).map((option) => {
@@ -1716,7 +1717,7 @@ export function VersionComparisonPage() {
                             type="button"
                             className={`version-comparison-model-option${option.value === modelToAdd ? " is-active" : ""}${isSelected ? " is-selected" : ""}${isGlobalOnly ? " is-global-only" : ""}`}
                             disabled={isGlobalOnly}
-                            title={isGlobalOnly ? `${option.availabilityReason ?? "当前筛选无销量"}：${globalUnavailableContext}` : undefined}
+                            title={isGlobalOnly ? `${option.availabilityReason ?? "No sales for these filters"}: ${globalUnavailableContext}` : undefined}
                             onClick={() => { handleToggleModel(option.value); setModelToAdd(option.value); }}
                             onMouseEnter={() => { if (!isGlobalOnly) setModelToAdd(option.value); }}
                           >
@@ -1726,12 +1727,12 @@ export function VersionComparisonPage() {
                             <div className="version-comparison-model-option-body">
                               <div className="version-comparison-model-option-main">
                                 <span className="version-comparison-model-option-name">{option.label}</span>
-                                {isSelected ? <span className="version-comparison-model-option-added">已添加</span> : null}
-                                {isGlobalOnly ? <span className="version-comparison-model-option-added is-muted">{`全局有车 · ${option.availabilityReason ?? "当前筛选无销量"}`}</span> : null}
+                                {isSelected ? <span className="version-comparison-model-option-added">Added</span> : null}
+                                {isGlobalOnly ? <span className="version-comparison-model-option-added is-muted">{`Available elsewhere · ${option.availabilityReason ?? "No sales for these filters"}`}</span> : null}
                               </div>
                               <div className="version-comparison-model-option-meta">
                                 {option.brand ? <span>{option.brand}</span> : null}
-                                {option.segment ? <span>{option.segment}</span> : null}
+                                {option.segment ? <span>{englishLabel(option.segment)}</span> : null}
                                 {option.powertrain ? <span>{option.powertrain}</span> : null}
                                 {option.lengthMm > 0 ? <span>{option.lengthMm} mm</span> : null}
                                 {option.driveType ? <span>{option.driveType}</span> : null}
@@ -1744,7 +1745,7 @@ export function VersionComparisonPage() {
                   ) : null}
                   {modelPickerOpen && searchedOptions.length === 0 && modelSearchQuery.trim() ? (
                     <div className="version-comparison-model-dropdown">
-                      <div className="version-comparison-model-empty">无匹配车型</div>
+                      <div className="version-comparison-model-empty">No matching models</div>
                     </div>
                   ) : null}
                 </div>
@@ -1808,7 +1809,7 @@ export function VersionComparisonPage() {
                         type="button"
                         className={`market-scan-fuel-chip${active ? " is-active" : ""}`}
                         onClick={(e) => { if (e.detail >= 2) { isolate(fuel); } else { toggle(fuel); } }}
-                        title="双击只看此动力"
+                        title="Double-click to isolate this powertrain"
                         style={{
                           borderColor: active ? fuelColor(fuel) : undefined,
                           background: active ? `${fuelColor(fuel)}16` : undefined,
@@ -1821,7 +1822,7 @@ export function VersionComparisonPage() {
                     );
                   })}
                   {isMixedSegment ? (
-                    <span className="market-scan-hero-chip market-scan-hero-chip--warn">跨Segment对比</span>
+                    <span className="market-scan-hero-chip market-scan-hero-chip--warn">Compare across segments</span>
                   ) : null}
                 </div>
               </div>
@@ -1830,7 +1831,7 @@ export function VersionComparisonPage() {
                 <div className="version-comparison-selection-header">
                   <span className="market-scan-fuel-bank-label">Selected Models ({activeModels.length}/{MAX_SELECTED_MODELS})</span>
                   {activeModels.length > 0 ? (
-                    <button type="button" className="version-comparison-clear-btn" onClick={handleClearAll}>清空全部</button>
+                    <button type="button" className="version-comparison-clear-btn" onClick={handleClearAll}>Clear all</button>
                   ) : null}
                 </div>
                 <div className="version-comparison-chip-row">
@@ -1851,7 +1852,7 @@ export function VersionComparisonPage() {
                         </span>
                         {unavailable ? (
                           <span className="version-comparison-chip-meta version-comparison-chip-meta--warn">
-                            全局有车 · {model.availabilityReason ?? "当前不可选"}
+                            Available elsewhere · {model.availabilityReason ?? "Unavailable"}
                           </span>
                         ) : null}
                       </div>
@@ -1860,12 +1861,12 @@ export function VersionComparisonPage() {
                     );
                   }) : (
                     <span className="version-comparison-empty">
-                      {comparisonMode === "free_comparison" ? "搜索车型开始对比" : "暂无可对比 Model"}
+                      {comparisonMode === "free_comparison" ? "Search for models to compare" : "No models to compare"}
                     </span>
                   )}
                 </div>
                 {maxModelsReached ? (
-                  <span className="version-comparison-empty">已达到最多 {MAX_SELECTED_MODELS} 个 Model</span>
+                  <span className="version-comparison-empty">Limit reached: {MAX_SELECTED_MODELS} models</span>
                 ) : null}
               </div>
             </div>
@@ -1874,18 +1875,18 @@ export function VersionComparisonPage() {
           {activeControlPanel === "layout" ? (
             <div className="deck-panel-grid">
               <label className="market-scan-field">
-                <span>布局</span>
+                <span>Layout</span>
                 <select
                   value={layoutDirection}
                   onChange={(event) => setLayoutDirection(event.target.value === "column" ? "column" : "row")}
                 >
-                  <option value="row">并排</option>
-                  <option value="column">上下</option>
+                  <option value="row">Side by side</option>
+                  <option value="column">Stacked</option>
                 </select>
               </label>
               {layoutDirection === "row" ? (
                 <label className="market-scan-field">
-                  <span>比例 {splitRatio}/{100 - splitRatio}</span>
+                  <span>Split {splitRatio}/{100 - splitRatio}</span>
                   <input
                     type="range"
                     min={MIN_VC_SPLIT_RATIO}
@@ -1896,7 +1897,7 @@ export function VersionComparisonPage() {
                 </label>
               ) : null}
               <label className="market-scan-field deck-panel-grid__wide">
-                <span>高度 {chartHeight}px</span>
+                <span>Height {chartHeight}px</span>
                 <input
                   type="range"
                   min={MIN_VC_CHART_HEIGHT}
@@ -1912,8 +1913,8 @@ export function VersionComparisonPage() {
 
         <PageBannerStack
           items={[
-            ...(error ? [{ id: "version-comparison-error", tone: "error" as const, title: "版型对比加载失败", message: error }] : []),
-            ...(exportError ? [{ id: "version-comparison-export-error", tone: "error" as const, title: "PNG 导出失败", message: exportError }] : []),
+            ...(error ? [{ id: "version-comparison-error", tone: "error" as const, title: "Could not load version comparison", message: error }] : []),
+            ...(exportError ? [{ id: "version-comparison-export-error", tone: "error" as const, title: "PNG export failed", message: exportError }] : []),
           ]}
         />
 
@@ -1921,8 +1922,8 @@ export function VersionComparisonPage() {
           <PageLoadingShell
             preview={slidePreview}
             kicker="Deck"
-            label="正在生成版型对比页面"
-            detail="按 segment / model / 时间口径实时聚合版型明细。"
+            label="Preparing version comparison"
+            detail="Grouping versions by segment, model and period."
           />
         ) : null}
 
@@ -1943,10 +1944,10 @@ export function VersionComparisonPage() {
                     <p>{page.summaryText}</p>
                   </div>
                   <div className="market-scan-slide-meta">
-                    <span className="market-scan-slide-tag">国家 {deck.metadata.selectedCountryLabel}</span>
-                    <span className="market-scan-slide-tag">月份 {deck.metadata.labels.currentMonthShort}</span>
-                    <span className="market-scan-slide-tag">口径 {deck.metadata.labels.salesModeLabel}</span>
-                    <span className="market-scan-slide-tag">模式 {activeModeLabel}</span>
+                    <span className="market-scan-slide-tag">Country {deck.metadata.selectedCountryLabel}</span>
+                    <span className="market-scan-slide-tag">Month {deck.metadata.labels.currentMonthShort}</span>
+                    <span className="market-scan-slide-tag">Period {deck.metadata.labels.salesModeLabel}</span>
+                    <span className="market-scan-slide-tag">Mode {activeModeLabel}</span>
                     {deck.metadata.selectedSegment ? (
                       <span className="market-scan-slide-tag">Segment {deck.metadata.selectedSegment}</span>
                     ) : null}
@@ -1963,15 +1964,15 @@ export function VersionComparisonPage() {
 
                   <div className="market-scan-slide-content">
                     <div className="market-scan-callout positioning-pricing-summary">
-                      {page.subtitle}：左侧按 MSRP 价格带看累计销量，右侧下钻到选中 Model 的 version / trim 粒度。
+                      {page.subtitle}: compare sales by MSRP band and explore versions and trims for the selected models.
                     </div>
 
                     <div className={`market-scan-grid market-scan-grid--two-wide version-comparison-grid version-comparison-grid--${layoutDirection}`} style={vcGridStyle}>
                       <div className="positioning-pricing-panel-slot">
                         <Panel
                           eyebrow="Price Bands"
-                          title="累计价格带"
-                          subtitle="纵轴为 MSRP 区间，横轴为销量，按动力堆叠。"
+                          title="Sales by price band"
+                          subtitle="Sales by MSRP band, stacked by powertrain."
                         >
                           <div className="positioning-pricing-chart">
                             {barTraces.length > 0 ? (
@@ -1981,7 +1982,7 @@ export function VersionComparisonPage() {
                                 height={chartHeight}
                               />
                             ) : (
-                              <div className="chart-empty">暂无价格带数据，请调整筛选条件。</div>
+                              <div className="chart-empty">No price bands match these filters.</div>
                             )}
                           </div>
                         </Panel>
@@ -1990,8 +1991,8 @@ export function VersionComparisonPage() {
                       <div className="positioning-pricing-panel-slot">
                         <Panel
                           eyebrow="Version Drilldown"
-                          title="版型细分气泡图"
-                          subtitle="横轴为车长，轴下标出对应 Model，气泡文字显示 version，颜色按动总区分。"
+                          title="Versions by length"
+                          subtitle="Length by model. Bubble labels show versions; colours show powertrains."
                         >
                           <div className="positioning-pricing-chart">
                             {bubbleTraces.length > 0 ? (
@@ -2011,7 +2012,7 @@ export function VersionComparisonPage() {
                                 onSelected={handleBubbleSelect}
                               />
                           ) : (
-                            <div className="chart-empty">暂无版型气泡图数据，请调整筛选条件。</div>
+                            <div className="chart-empty">No versions match these filters.</div>
                           )}
                         </div>
                       </Panel>
@@ -2026,25 +2027,25 @@ export function VersionComparisonPage() {
             <DeckExportDrawer
               open={exportToolsOpen}
               onOpenChange={handleExportDrawerOpenChange}
-              triggerPrimary="导出当前页 / 图表设置"
-              triggerSecondaryOpen="收起设置"
-              triggerSecondaryClosed="打开设置"
+              triggerPrimary="Export slide / Chart settings"
+              triggerSecondaryOpen="Hide settings"
+              triggerSecondaryClosed="Show settings"
               eyebrow="Export Settings"
-              title="导出与图表样式"
+              title="Export and styling"
               ariaLabel="Version comparison export settings"
               footer={(
                 <>
                   <span className="market-scan-toolbar-chip">{exportPreset.width} x {vcCanvasHeight}</span>
                   <span className="market-scan-toolbar-chip">{deck.metadata.labels.salesModeLabel}</span>
-                  <span className="market-scan-toolbar-chip">Bands 标签 {priceBandExport.dataLabelMode}</span>
-                  <span className="market-scan-toolbar-chip">Bubble 标签 {bubbleExport.dataLabelMode}</span>
+                  <span className="market-scan-toolbar-chip">Band labels {priceBandExport.dataLabelMode}</span>
+                  <span className="market-scan-toolbar-chip">Bubble labels {bubbleExport.dataLabelMode}</span>
                   <span className="market-scan-toolbar-chip">{deck.metadata.selectedModels.length}/{MAX_SELECTED_MODELS} Models</span>
                 </>
               )}
             >
               <div className="deck-export-quick-grid">
                 <label className="market-scan-field">
-                  <span>导出尺寸</span>
+                  <span>Export size</span>
                   <select
                     value={exportPresetKey}
                     onChange={(event) => setExportPresetKey(event.target.value as (typeof EXPORT_PRESETS)[number]["key"])}
@@ -2057,7 +2058,7 @@ export function VersionComparisonPage() {
                   </select>
                 </label>
                 <label className="market-scan-field">
-                  <span>气泡标签</span>
+                  <span>Bubble labels</span>
                   <select value={labelMode} onChange={(event) => setLabelMode(event.target.value as LabelMode)}>
                     {LABEL_MODE_OPTIONS.map((opt) => (
                       <option key={opt.value} value={opt.value}>{opt.label}</option>
@@ -2071,7 +2072,7 @@ export function VersionComparisonPage() {
                 onClick={() => { void handleExportSlide(); }}
                 disabled={loading || !!error || exportingSlide}
               >
-                <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : "导出当前页 PNG"}</span>
+                <span className="btn-liquid-label">{exportingSlide ? "Exporting PNG…" : "Export slide as PNG"}</span>
                 {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}
               </button>
 
@@ -2079,7 +2080,7 @@ export function VersionComparisonPage() {
                 tabs={VC_EXPORT_TABS}
                 activeKey={activeExportSettingsPanel}
                 onChange={setActiveExportSettingsPanel}
-                ariaLabel="图表导出设置"
+                ariaLabel="Chart export settings"
               />
 
               {selectedBubbles.size > 0 ? (
@@ -2089,7 +2090,7 @@ export function VersionComparisonPage() {
                   style={{ marginTop: 8 }}
                   onClick={() => setSelectedBubbles(new Set())}
                 >
-                  清除已选气泡 ({selectedBubbles.size})
+                  Clear selected bubbles ({selectedBubbles.size})
                 </button>
               ) : null}
 

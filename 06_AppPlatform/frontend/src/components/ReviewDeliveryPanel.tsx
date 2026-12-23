@@ -78,22 +78,22 @@ export function ReviewDeliveryPanel({
   const flowSteps: DeliveryStep[] = [
     {
       title: "Source & Ingest",
-      detail: totalCases > 0 ? `${totalCases} cases 已进入审核体系` : "等待 observation 写入 review 队列",
+      detail: totalCases > 0 ? `${totalCases} cases in review` : "Waiting for observations to enter the review queue",
       state: resolveDeliveryState(totalCases > 0, totalCases > 0),
     },
     {
       title: "Group & Queue",
-      detail: groupCount > 0 ? `${groupCount} 个Model已整理` : "等待生成模型分组",
+      detail: groupCount > 0 ? `${groupCount} models grouped` : "Waiting for model groups",
       state: resolveDeliveryState(groupCount > 0, groupCount > 0),
     },
     {
       title: "Manual Review",
-      detail: pendingCount > 0 ? `${pendingCount} 条待审` : reviewedCount > 0 ? "当前没有待审积压" : "等待审核开始",
+      detail: pendingCount > 0 ? `${pendingCount} pending` : reviewedCount > 0 ? "No review backlog" : "Waiting for review to begin",
       state: resolveDeliveryState(pendingCount > 0, totalCases > 0 && pendingCount === 0),
     },
     {
       title: "Materialize & Audit",
-      detail: approvedCount > 0 ? `${approvedCount} 条已可进入 current price 刷新` : "等待审核通过后刷新 current prices",
+      detail: approvedCount > 0 ? `${approvedCount} ready to refresh current prices` : "Awaiting approval to refresh current prices",
       state: resolveDeliveryState(approvedCount > 0, approvedCount > 0 && pendingCount === 0),
     },
   ];
@@ -208,7 +208,7 @@ export function ReviewDeliveryPanel({
       <div className="detail-section-head">
         <div>
           <div className="card-title">Review Delivery View</div>
-          <p className="section-note">把审核主链路、当前进度和开发甘特收成一个可折叠面板；不再依赖 candidate scope / backlog 工作台。</p>
+          <p className="section-note">Review workflow, status and delivery timeline.</p>
         </div>
         <div className="review-delivery-actions">
           <span className="table-status-chip table-status-chip--compact">
@@ -221,7 +221,7 @@ export function ReviewDeliveryPanel({
             className="btn btn-sm btn-secondary"
             onClick={() => setCollapsed((current) => !current)}
           >
-            {collapsed ? "展开" : "收起"}
+            {collapsed ? "Expand" : "Collapse"}
           </button>
         </div>
       </div>
@@ -231,7 +231,7 @@ export function ReviewDeliveryPanel({
           <section className="review-delivery-pane">
             <div className="review-delivery-pane-head">
               <strong>Flowchart</strong>
-              <span className="section-note">审核闭环</span>
+              <span className="section-note">Review workflow</span>
             </div>
             <div className="review-delivery-flow">
               {flowSteps.map((step, index) => (
@@ -252,7 +252,7 @@ export function ReviewDeliveryPanel({
           <section className="review-delivery-pane">
             <div className="review-delivery-pane-head">
               <strong>Progress</strong>
-              <span className="section-note">按当前 case 状态统计</span>
+              <span className="section-note">Based on current case status</span>
             </div>
             <div className="review-delivery-stack" aria-hidden="true">
               {stackSegments.map((segment) => (
@@ -292,7 +292,7 @@ export function ReviewDeliveryPanel({
           <section className="review-delivery-pane review-delivery-pane--gantt">
             <div className="review-delivery-pane-head">
               <strong>Development Gantt</strong>
-              <span className="section-note">前端审核交付节奏 · 每泳道显示完成进度</span>
+              <span className="section-note">Review delivery timeline · progress by workstream</span>
             </div>
             <div className="review-gantt">
               <div className="review-gantt-row review-gantt-row--head">

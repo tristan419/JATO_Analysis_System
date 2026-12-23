@@ -30,7 +30,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("selection comparison", () => {
   it("switches baseline without reordering, expands common items and exposes cell provenance inline", async () => {
-    render(<MaterialConfigurationComparison comparison={comparison} catalog={catalog()} t={en => en} />);
+    render(<MaterialConfigurationComparison comparison={comparison} catalog={catalog()} />);
     const baseline = screen.getByRole("button", { name: "Set baseline A**" });
     fireEvent.click(baseline); expect(baseline.getAttribute("aria-pressed")).toBe("true");
     expect(Array.from(document.querySelectorAll(".mw-compare-card .mw-compare-label")).map(item => item.textContent)).toEqual(["1B**", "2A**"]);
@@ -49,7 +49,7 @@ describe("selection comparison", () => {
       { category: "Safety", featureName: "Blank", values: [cell(""), cell("Not equipped")] },
       { category: "Powertrain", featureName: "Unit", values: [{ ...cell("100"), unit: "kW" }, { ...cell("100"), unit: "hp" }] },
     ];
-    render(<MaterialConfigurationComparison comparison={{ ...comparison, rows }} catalog={catalog()} t={en => en} />);
+    render(<MaterialConfigurationComparison comparison={{ ...comparison, rows }} catalog={catalog()} />);
     for (const value of ["0", "Not recorded", "Not filled", "Not equipped", "100 kW", "100 hp"]) expect(screen.getByText(value)).toBeTruthy();
   });
   it("compares normalized signing markers without discarding meaningful annotations", () => {
@@ -63,7 +63,7 @@ describe("selection comparison", () => {
         { ...cell("S（卤素）"), availability: "STANDARD", normalized_value: "标配（卤素）" },
       ] },
     ];
-    render(<MaterialConfigurationComparison comparison={{ ...comparison, rows }} catalog={catalog()} t={en => en} />);
+    render(<MaterialConfigurationComparison comparison={{ ...comparison, rows }} catalog={catalog()} />);
     expect(screen.queryByText("Same equipment")).toBeNull(); expect(screen.getByText("Lighting detail")).toBeTruthy();
     expect(screen.getByText("S（LED）")).toBeTruthy(); expect(screen.getByText("S（卤素）")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Common items/ })); expect(screen.getByText("Same equipment")).toBeTruthy();
@@ -72,7 +72,7 @@ describe("selection comparison", () => {
     const data = catalog();
     data.materials[1].interiors = [{ key: "code:BN", code: "BN", name: "Brown", hex: "#885533" }];
     const same = { ...comparison, rows: [{ category: "Safety", featureName: "Same", values: [cell("6"), cell("6")] }] };
-    render(<MaterialConfigurationComparison comparison={same} catalog={data} t={en => en} />);
+    render(<MaterialConfigurationComparison comparison={same} catalog={data} />);
     expect(screen.getByText("Interior")).toBeTruthy(); expect(screen.getByText("BN · Brown")).toBeTruthy();
     expect(screen.queryByText("Same")).toBeNull(); expect(screen.queryByText("No recorded differences")).toBeNull();
   });
@@ -162,7 +162,7 @@ describe("selection photo preview", () => {
 describe("bounded photo loading", () => {
   it("preloads only adjacent display images, reuses them on navigation and releases every URL on close", async () => {
     const group = { ...catalog().groups[0], files: Array.from({ length: 6 }, (_, index) => ({ id: `p${index}`, filename: `${index}.webp`, contentType: "image/webp", sha256: String(index) })) };
-    const view = render(<MaterialPhotoViewer group={group} scope="memory" t={en => en} onClose={() => undefined} />);
+    const view = render(<MaterialPhotoViewer group={group} scope="memory" onClose={() => undefined} />);
     await screen.findByAltText(/0.webp/);
     expect(vi.mocked(materialAssets.photo).mock.calls.map(call => [call[0], call[2]])).toEqual([["p0", "display"], ["p1", "display"]]);
     fireEvent.click(screen.getByRole("button", { name: "→" })); await screen.findByAltText(/1.webp/);

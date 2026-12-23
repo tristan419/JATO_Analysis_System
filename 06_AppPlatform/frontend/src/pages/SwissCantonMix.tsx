@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { request } from "../api/core";
 import { SERIES_COLORS, seriesColor } from "../utils/colors";
 import { shiftPeriod } from "../utils/marketScanInsights";
-import { segmentLabel } from "./SwissMarketShare";
+import { englishLabel } from "../utils/englishLabel";
 import type { Month } from "./SwissRegionsPage";
 
 const dimensions = { powertrain: "Powertrain", segment: "Segment" };
@@ -35,6 +35,59 @@ type Scope = {
   countsFor: (month: Month) => Record<string, number>;
 };
 
+type Comparison = {
+  vehicle: string; names: Record<string, string>; select: (canton: string) => void;
+};
+type Spike = { label: string; cantons: { code: string; now: number; avg: number }[] };
+const fmt = (value: number): string => value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+
+export function RegionalSpikes({ period, filters, vehicle, names, select, pinned }: Comparison & {
+  period: string; filters: Scope["filters"]; pinned?: boolean;
+}): ReactElement {
+  const [open, setOpen] = useState(Boolean(pinned));
+  const [group, setGroup] = useState("segment");
+  const body = JSON.stringify(filters);
+  const path = `/market-scan/swiss-regions/query?spike_period=${period}&spike_group=${group}&spike_vehicle=${vehicle}`;
+  const [result, setResult] = useState<{ key: string; spikes: Spike[] | null; error?: boolean }>();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    const key = path + body;
+    void request<{ spikes: Spike[] | null }>(path, { method: "POST", body, signal: controller.signal }).then(({ spikes }) => {
+      if (!controller.signal.aborted) setResult({ key, spikes });
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult({ key, spikes: null, error: true });
+    });
+    return () => controller.abort();
+  }, [open, path, body]);
+  const current = result?.key === path + body ? result : undefined;
+  const hit = ({ code, now, avg }: Spike["cantons"][number]): ReactElement =>
+    <button type="button" key={code} onClick={() => select(code)}>
+      <span>{names[code] ?? code}</span><span>{fmt(avg)} → {fmt(now)}</span>
+      <b>{avg ? "+" + Math.round((now / avg - 1) * 100) + "%" : "New"}</b>
+    </button>;
+  return <details className="swiss-spikes" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>Regional spikes · {period}</summary>
+    <div className="swiss-switch" role="group" aria-label="Compare across cantons">
+      {["segment", "version"].map(key => <button type="button" key={key} aria-label={"Compare by " + key} aria-pressed={group === key}
+        onClick={() => setGroup(key)}>{key === "segment" ? "Segment" : "Version"}</button>)}
+    </div>
+    <small>Swiss top 8 · Prior 3-month avg → month · +5 or more and ≥50% growth, or new.</small>
+    {!current ? <small>Checking cantons…</small> : current.error ? <small>Comparison unavailable.</small>
+      : !current.spikes ? <small>Incomplete history for this breakdown.</small>
+      : !current.spikes.length ? <small>No qualifying spikes.</small>
+      : current.spikes.map(({ label, cantons }) => <section key={label}>
+          <strong>{englishLabel(label)}</strong>
+          <small>{cantons.length} {cantons.length === 1 ? "canton" : "cantons"} · {cantons[0].avg < 2
+            ? "Check launch registrations in " : cantons.length > 1 ? "Review stock first in " : "Check local demand in "}
+            {names[cantons[0].code] ?? cantons[0].code} (+{fmt(cantons[0].now - cantons[0].avg)})</small>
+          {cantons.slice(0, 3).map(hit)}
+          {cantons.length > 3 && <details><summary>{cantons.length - 3} more cantons</summary>
+            {cantons.slice(3).map(hit)}</details>}
+        </section>)}
+  </details>;
+}
+
 function useMix(canton: string, filters: Scope["filters"], models = false): Mix | null | undefined {
   const path = "/market-scan/swiss-regions/query?mix_canton=" + canton + (models ? "&mix_models=true" : "");
   const body = JSON.stringify(filters);
@@ -55,12 +108,12 @@ function useMix(canton: string, filters: Scope["filters"], models = false): Mix 
   return result?.path === path && result.body === body ? result.mix : undefined;
 }
 
-function ModelDrivers({ canton, filters, countsFor, dimension, row, period, index }: Scope & {
-  dimension: Dimension; row: Row; period: string; index: number;
+function ModelDrivers({ canton, filters, countsFor, dimension, row, period, index, close }: Scope & {
+  dimension: Dimension; row: Row; period: string; index: number; close?: () => void;
 }): ReactElement {
   const mix = useMix(canton, { ...filters, [dimension]: [row.key] }, true);
   const pulse = deviation(row, index);
-  const compare = pulse && pulse.delta !== 0;
+  const compare = pulse && (close || pulse.delta !== 0);
   const dates = (compare ? [-3, -2, -1, 0] : [0]).map(offset => shiftPeriod(period, offset));
   const groups = dates.map(p => countsFor(mix?.model?.[p] ?? {}));
   const expected = [...row.prior, ...row.values].slice(index, index + 4).slice(-dates.length);
@@ -71,15 +124,16 @@ function ModelDrivers({ canton, filters, countsFor, dimension, row, period, inde
     const now = groups[groups.length - 1][label] ?? 0;
     const avg = groups.slice(0, -1).reduce((sum, group) => sum + (group[label] ?? 0), 0) / 3;
     return { label, now, avg, delta: now - avg };
-  }).filter(item => direction * item.delta > 0).sort((a, b) => direction * (b.delta - a.delta)).slice(0, 3);
-  const fmt = (value: number): string => value.toLocaleString("en-US", { maximumFractionDigits: 1 });
-  return <div role="tooltip" className="swiss-drivers">
+  }).filter(item => close ? item.now || item.avg : direction * item.delta > 0)
+    .sort((a, b) => close ? Math.abs(b.delta) - Math.abs(a.delta) : direction * (b.delta - a.delta));
+  return <div role={close ? "region" : "tooltip"} aria-label={close ? "Model changes" : undefined} className="swiss-drivers">
+    {close && <button type="button" onClick={close} aria-label="Close breakdown">×</button>}
     <strong>{period} · {compare ? signalText(pulse) : row.label + " · " + fmt(row.values[index])}</strong>
     {mix === undefined ? <span>Loading models…</span>
       : !matches ? <span>Model breakdown unavailable</span>
       : <>
-        <span>{!compare ? "Top models" : (direction > 0 ? "Top gains" : "Top declines") + " · prior 3-mo avg → month"}</span>
-        {models.map(({ label, now, avg, delta }) => <div key={label}>
+        <span>{close ? compare ? "All models · prior 3-mo avg → month" : "Models this month" : !compare ? "Top models" : (direction > 0 ? "Top gains" : "Top declines") + " · prior 3-mo avg → month"}</span>
+        {(close ? models : models.slice(0, 3)).map(({ label, now, avg, delta }) => <div key={label}>
           <span>{label}</span><span>{compare && fmt(avg) + " → "}{fmt(now)}</span>
           {compare && <b>{delta > 0 ? "+" : ""}{fmt(delta)}</b>}
         </div>)}
@@ -87,12 +141,13 @@ function ModelDrivers({ canton, filters, countsFor, dimension, row, period, inde
   </div>;
 }
 
-function MonthlyTrend({ rows, periods, ...scope }: Scope & {
+function MonthlyTrend({ rows, periods, comparison, ...scope }: Scope & { comparison: Comparison;
   dimension: Dimension; rows: Row[]; periods: string[];
 }): ReactElement {
   const [focus, setFocus] = useState("");
   const [cumulative, setCumulative] = useState(false);
   const [hover, setHover] = useState<{ index: number; key?: string }>();
+  const [pin, setPin] = useState<{ index: number; key: string; period: string }>();
   const selected = rows.find(row => row.label === focus);
   const series = (selected ? [selected] : rows.slice(0, 5)).map(row => {
     let sum = 0;
@@ -109,23 +164,25 @@ function MonthlyTrend({ rows, periods, ...scope }: Scope & {
   const peak = Math.max(1, ...pulses.map(p => Math.abs(p?.delta ?? 0)));
   const half = Math.min(8, 114 / Math.max(last, 1));
   const strongest = pulses.reduce((best, p, i) => p?.alert && (best < 0 || Math.abs(p.delta) > Math.abs(pulses[best].delta)) ? i : best, -1);
-  const active = hover && hover.index <= last ? hover.index : strongest;
-  const hovered = hover && periods[hover.index] && (series.find(row => hover.key ? row.key === hover.key
-    : row.label === pulses[active]?.label) ?? series[0]);
+  const pinned = pin && periods[pin.index] === pin.period && series.find(r => r.key === pin.key);
+  const active = pinned ? pin.index : hover && hover.index <= last ? hover.index : strongest;
+  const hovered = pinned || (hover && periods[hover.index] && (series.find(row => hover.key ? row.key === hover.key
+    : row.label === pulses[active]?.label) ?? series[0]));
   const chosen = hovered ? hovered.pulses[active] : pulses[active];
   return <div className="swiss-mix-chart">
-    {hover && hovered && <ModelDrivers {...scope} row={hovered} period={periods[hover.index]} index={hover.index} />}
+    {hovered && <ModelDrivers {...scope} row={hovered} period={periods[active]} index={active}
+      close={pinned ? () => { setPin(undefined); setHover(undefined); } : undefined} />}
     <div className="swiss-mix-controls">
       <div role="group" aria-label="Trend basis" className="swiss-switch">
         <button type="button" aria-pressed={!cumulative} onClick={() => setCumulative(false)}>Monthly</button>
         <button type="button" aria-pressed={cumulative} onClick={() => setCumulative(true)}>Cumulative</button>
       </div>
-      <select aria-label="Trend series" value={selected?.label ?? ""} onChange={e => setFocus(e.target.value)}>
+      <select aria-label="Trend series" value={selected?.label ?? ""} onChange={e => { setPin(undefined); setFocus(e.target.value); }}>
         <option value="">{rows.length > 5 ? "Top 5" : "All categories"}</option>
         {rows.map(row => <option key={row.label}>{row.label}</option>)}
       </select>
     </div>
-    <svg viewBox="0 0 344 211" role="img" onMouseLeave={() => setHover(undefined)}
+    <svg viewBox="0 0 344 211" role="group" onMouseLeave={() => setHover(undefined)}
       aria-label={cumulative ? "Cumulative registrations by month" : "Monthly registrations"}>
       {Array.from(ticks, v => <g key={v}>
         <line x1="48" x2="320" y1={y(v)} y2={y(v)} stroke="#dbe5ef" />
@@ -144,6 +201,11 @@ function MonthlyTrend({ rows, periods, ...scope }: Scope & {
       {active >= 0 && <line x1={x(active)} x2={x(active)} y1="8" y2="189" stroke="#8192a9" strokeDasharray="3 3" />}
       {periods.map((p, i) => {
         const pulse = pulses[i];
+        const choose = (): void => {
+          const key = hover?.index === i ? hover.key : undefined;
+          const row = series.find(r => key ? r.key === key : r.label === pulse?.label) ?? series[0];
+          setPin({ index: i, key: row.key, period: p });
+        };
         const width = last ? 272 / last : 272;
         return <g key={p}>
           {pulse && <path d={`M${x(i) - half},162 L${x(i)},${162 - pulse.delta * 24 / peak} L${x(i) + half},162`}
@@ -152,6 +214,11 @@ function MonthlyTrend({ rows, periods, ...scope }: Scope & {
           {(i === 0 || i === last || (last > 2 && i === Math.floor(last / 2))) &&
             <text x={x(i)} y="203" textAnchor="middle">{p}</text>}
           <rect x={x(i) - width / 2} y="4" width={width} height="185" fill="transparent"
+            tabIndex={0} role="button" aria-label={"Explore " + p} aria-pressed={pin?.index === i}
+            onClick={choose} onKeyDown={e => {
+              if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(); }
+              if (e.key === "Escape") setPin(undefined);
+            }}
             onMouseEnter={() => setHover({ index: i })}
             onMouseMove={e => {
               const rect = e.currentTarget.getBoundingClientRect();
@@ -169,10 +236,12 @@ function MonthlyTrend({ rows, periods, ...scope }: Scope & {
         : hovered && periods[active] ? periods[active] + " · " + hovered.label + " " + hovered.plot[active]
         : pulses.some(Boolean) ? "No unusual monthly change" : "Not enough history for a 3-month comparison"}
     </small>
+    <RegionalSpikes {...comparison} key={pinned ? "pinned" : "latest"} period={periods[pinned ? active : last]}
+      filters={pinned ? { ...scope.filters, [scope.dimension]: [pinned.key] } : scope.filters} pinned={!!pinned} />
   </div>;
 }
 
-export function SwissCantonMix({ canton, name, filters, periods, total, countsFor, defaultDimension }: Scope & {
+export function SwissCantonMix({ canton, name, filters, periods, total, countsFor, defaultDimension, comparison }: Scope & { comparison: Comparison;
   name: string; periods: string[]; total: number | undefined;
   defaultDimension: Dimension;
 }): ReactElement {
@@ -187,7 +256,7 @@ export function SwissCantonMix({ canton, name, filters, periods, total, countsFo
     const values = counts.map(month => month[label] ?? 0);
     const prior = history.map(month => Object.keys(month).length ? month[label] ?? 0 : undefined);
     const total = values.reduce((sum, n) => sum + n, 0);
-    return { key: label, label: dimension === "segment" ? segmentLabel(label) : label, total, values, prior, color: "" };
+    return { key: label, label: englishLabel(label), total, values, prior, color: "" };
   }).filter(row => row.total > 0).sort((a, b) => b.total - a.total || a.label.localeCompare(b.label));
   rows.forEach((row, i) => { row.color = seriesColor(row.label, i, SERIES_COLORS, dimension === "powertrain"); });
   const incomplete = total == null || counts.some(month => !Object.keys(month).length)
@@ -214,7 +283,7 @@ export function SwissCantonMix({ canton, name, filters, periods, total, countsFo
         </div>)}
         {rows.length > 5 && <button type="button" className="swiss-mix-more" aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}>{expanded ? "Show fewer" : "Show all " + rows.length}</button>}
-        <MonthlyTrend key={dimension} dimension={dimension} rows={rows} periods={periods}
+        <MonthlyTrend comparison={comparison} key={JSON.stringify([dimension, canton, filters, comparison.vehicle])} dimension={dimension} rows={rows} periods={periods}
           canton={canton} filters={filters} countsFor={countsFor} />
       </>}
   </section>;

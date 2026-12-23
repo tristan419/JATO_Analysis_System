@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -52,7 +52,7 @@ describe("MegaMenu route diagnostics entry", () => {
     vi.clearAllMocks();
   });
 
-  it("uses English only for SwissDeck and restores bilingual navigation on exit", () => {
+  it("keeps English navigation when leaving SwissDeck", () => {
     const { container } = render(
       <MemoryRouter initialEntries={["/market/swiss-regions/?q=CH"]}><MegaMenu /></MemoryRouter>,
     );
@@ -62,7 +62,7 @@ describe("MegaMenu route diagnostics entry", () => {
     expect(container.innerHTML).not.toMatch(/\p{Script=Han}/u);
     expect(container.querySelector("[class$='-sublabel']")).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Overview" }));
-    expect(screen.getByRole("button", { name: /Market Scan\s*市场扫描/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Market Scan" })).toBeTruthy();
   });
 
   it("warms just the intended page, not links passed over or a closed menu", () => {
@@ -97,9 +97,9 @@ describe("MegaMenu route diagnostics entry", () => {
       screen.getByRole("link", { name: "Route Diagnostics" }).getAttribute("href"),
     ).toBe("/route-diagnostics");
 
-    fireEvent.click(screen.getByRole("button", { name: "展开主导航" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
     expect(
-      screen.getByRole("link", { name: "路由诊断" }).getAttribute("href"),
+      within(screen.getByRole("complementary")).getByRole("link", { name: "Route Diagnostics" }).getAttribute("href"),
     ).toBe("/route-diagnostics");
   });
 });

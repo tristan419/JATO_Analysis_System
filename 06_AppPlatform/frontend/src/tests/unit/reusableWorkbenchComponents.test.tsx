@@ -72,15 +72,15 @@ describe("FileDropzone", () => {
     render(
       <FileDropzone
         accept=".zip,.rar"
-        label="ZIP/RAR 文件包"
-        hint="拖拽 / 点击选择压缩包"
+        label="ZIP/RAR archive"
+        hint="Drop an archive here or click to browse"
         file={new File(["zip"], "cocs.zip", { type: "application/zip" })}
         onFile={() => undefined}
         onClear={onClear}
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "清除ZIP/RAR 文件包" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear ZIP/RAR archive" }));
 
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(inputClick).not.toHaveBeenCalled();

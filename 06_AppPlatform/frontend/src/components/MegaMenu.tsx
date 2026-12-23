@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useMatch } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 
 import { useAuth } from "../contexts/AuthContext";
 import { warmPage } from "../pageImports";
@@ -19,21 +19,6 @@ const RoleUpgradeModal = lazy(() =>
 const MEGA_MENU_PANEL_WIDTH = 520;
 const MEGA_MENU_DROPDOWN_WIDTH = 240;
 const MEGA_MENU_VIEWPORT_MARGIN = 16;
-
-function englishSubItem(sub: MegaMenuSubItem): MegaMenuSubItem {
-  const label = sub.to === "/market/msrp-monitor" ? "MSRP Monitor" : sub.label;
-  return { ...sub, label, sublabel: "" };
-}
-
-function englishMenuItem(item: MegaMenuItem): MegaMenuItem {
-  if (item.type === "link") return { ...item, sublabel: "" };
-  if (item.type === "dropdown") return { ...item, sublabel: "", items: item.items.map(englishSubItem) };
-  const groups = item.groups.map(group => ({
-    title: group.title.split(" / ")[0],
-    items: group.items.map(englishSubItem),
-  }));
-  return { ...item, sublabel: "", groups };
-}
 
 function isSubItemActive(to: string, location: { pathname: string; search: string }): boolean {
   const [targetPath, targetSearch = ""] = to.split("?");
@@ -154,7 +139,6 @@ function MegaMenuDropdown({
 
 export function MegaMenu() {
   const location = useLocation();
-  const englishOnly = useMatch("/market/swiss-regions") !== null;
   const { user, logout } = useAuth();
   const [openId, setOpenId] = useState<string | null>(null);
   const [navOpen, setNavOpen] = useState(false);
@@ -165,11 +149,10 @@ export function MegaMenu() {
   const closeAll = useCallback(() => setOpenId(null), []);
 
   const filteredItems = useMemo(() => {
-    const items = filterMenuByRole(MEGA_MENU_ITEMS, user?.role ?? "viewer", [
+    return filterMenuByRole(MEGA_MENU_ITEMS, user?.role ?? "viewer", [
       user?.primaryCountry ?? "", ...(user?.secondaryCountries ?? []),
     ]);
-    return englishOnly ? items.map(englishMenuItem) : items;
-  }, [user, englishOnly]);
+  }, [user]);
 
   useEffect(() => { setNavOpen(false); setOpenId(null); }, [location.pathname]);
 
@@ -189,7 +172,7 @@ export function MegaMenu() {
   return (
     <>
       <button type="button" className={`top-bar-menu-toggle${navOpen ? " is-open" : ""}`} aria-expanded={navOpen} aria-controls="primary-navigation"
-        aria-label={englishOnly ? (navOpen ? "Close navigation" : "Open navigation") : (navOpen ? "收起主导航" : "展开主导航")} onClick={() => setNavOpen((c) => !c)}>
+        aria-label={navOpen ? "Close navigation" : "Open navigation"} onClick={() => setNavOpen((c) => !c)}>
         <span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" />
       </button>
 
@@ -279,8 +262,8 @@ export function MegaMenu() {
                 <span className="mega-menu-username">{user.displayName ?? user.username}</span>
                 <span className="mega-menu-role">{user.role}</span>
                 {user.email ? <span style={{ fontSize: 11, color: "#94a3b8" }}>{user.email}</span> : null}
-                <Link to="/account/profile" className="mega-menu-signin" onClick={() => setNavOpen(false)}>{englishOnly ? "Edit Profile" : "国家偏好"}</Link>
-                <Link to="/route-diagnostics" className="mega-menu-signin" onClick={() => setNavOpen(false)}>{englishOnly ? "Route Diagnostics" : "路由诊断"}</Link>
+                <Link to="/account/profile" className="mega-menu-signin" onClick={() => setNavOpen(false)}>Edit Profile</Link>
+                <Link to="/route-diagnostics" className="mega-menu-signin" onClick={() => setNavOpen(false)}>Route Diagnostics</Link>
                 <button type="button" className="mega-menu-signout" onClick={() => { logout(); setNavOpen(false); }}>Sign out</button>
               </div>
             ) : (
@@ -292,7 +275,7 @@ export function MegaMenu() {
 
       {showUpgrade && (
         <Suspense fallback={null}>
-          <RoleUpgradeModal currentRole={user?.role ?? "viewer"} englishOnly={englishOnly} onClose={() => setShowUpgrade(false)} />
+          <RoleUpgradeModal currentRole={user?.role ?? "viewer"} onClose={() => setShowUpgrade(false)} />
         </Suspense>
       )}
     </>

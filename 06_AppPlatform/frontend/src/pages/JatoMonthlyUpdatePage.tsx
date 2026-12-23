@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import {
   DragEvent,
   FormEvent,
@@ -134,23 +135,23 @@ function parseConfirmationError(error: unknown): ConfirmDialogError {
     structuredMessage || detailText
   );
   const message = containsHtmlDocument
-    ? "网关未返回结构化失败原因。请先刷新任务状态确认操作是否已受理，不要立即重复提交。"
+    ? "The gateway returned no details. Refresh the job status before resubmitting to check whether the request was accepted."
     : structuredMessage || detailText;
   const details = [
-    statusCode ? { label: "HTTP 状态", value: String(statusCode) } : null,
-    blockerType ? { label: "门禁类型", value: blockerType } : null,
-    ruleId ? { label: "规则", value: ruleId } : null,
-    target ? { label: "对象", value: target } : null,
-    suggestedAction ? { label: "建议处理", value: suggestedAction } : null,
+    statusCode ? { label: "HTTP status", value: String(statusCode) } : null,
+    blockerType ? { label: "Gate type", value: blockerType } : null,
+    ruleId ? { label: "Rule", value: ruleId } : null,
+    target ? { label: "Target", value: target } : null,
+    suggestedAction ? { label: "Suggested action", value: suggestedAction } : null,
   ].filter((item): item is { label: string; value: string } => item !== null);
 
-  let title = "操作未完成";
+  let title = "Action incomplete";
   if (statusCode === 401 || statusCode === 403) {
-    title = "当前账号无权执行";
+    title = "Your account cannot perform this action";
   } else if (statusCode === 409 || blockerType) {
-    title = "数据门禁阻止了本次操作";
+    title = "A data check blocked this action";
   } else if (statusCode !== undefined && statusCode >= 500) {
-    title = "服务暂时未完成操作";
+    title = "The service could not complete this action";
   }
   return {
     title,
@@ -159,7 +160,7 @@ function parseConfirmationError(error: unknown): ConfirmDialogError {
     sourceFeedback,
     retryBlocked: (
       (statusCode !== undefined && statusCode >= 500)
-      || rawMessage.startsWith("网络请求失败：")
+      || rawMessage.startsWith("Network request failed") || rawMessage.startsWith("网络请求失败：")
     ),
   };
 }
@@ -179,12 +180,12 @@ const historicalReclassificationDecisionCopy: Record<
   { title: string; description: string }
 > = {
   use_latest: {
-    title: "使用本次上传覆盖历史",
-    description: "明确修订该国家上传中提供的历史月份；未提供的旧月份仍保留 active，不会累加。",
+    title: "Replace history with this upload",
+    description: "Replace only the historical months provided for this country. Keep all other months from Active. Values are not added together.",
   },
   keep_active: {
-    title: "保留当前 active 历史",
-    description: "截至 active latest 的历史月份保持不变，只采用上传中的后续新月份。",
+    title: "Keep Active history",
+    description: "Keep all months through the latest month in Active. Use only newer months from the upload.",
   },
 };
 
@@ -388,15 +389,15 @@ function formatDigestPreview(value: string | null | undefined): string {
 function formatUploadRoute(value: string | null | undefined): string {
   switch (value) {
     case "swiss_regions":
-      return "瑞士分州预览";
+      return "Swiss canton preview";
     case "single_country":
-      return "单国分区 Review";
+      return "Single-country review";
     case "partial_country":
-      return "多国分区 Review";
+      return "Multi-country review";
     case "full_batch":
-      return "完整批次";
+      return "Full batch";
     default:
-      return "待识别";
+      return "Pending detection";
   }
 }
 
@@ -431,13 +432,13 @@ function formatSignedNumber(value: number): string {
 function formatMonthlySalesChangeStatus(value: string): string {
   switch (value) {
     case "unchanged":
-      return "持平";
+      return "Unchanged";
     case "changed":
-      return "变动";
+      return "Changed";
     case "added":
-      return "新增月份";
+      return "New month";
     case "removed":
-      return "候选缺失";
+      return "Missing from Candidate";
     default:
       return value || "-";
   }
@@ -448,7 +449,7 @@ function sumStorageMetricBytes(metrics: JatoMonthlyUpdateStorageMetric[]): numbe
 }
 
 function formatCleanupTierLabel(tier: "safe" | "cautious"): string {
-  return tier === "cautious" ? "谨慎删" : "安全删";
+  return tier === "cautious" ? "Cautious cleanup" : "Safe cleanup";
 }
 
 function isBaselinePromotionActive(
@@ -462,20 +463,20 @@ function formatBaselinePromotionStatus(
 ): string {
   switch (status) {
     case "queued":
-      return "排队中";
+      return "Queued";
     case "running":
-      return "保存中";
+      return "Saving";
     case "success":
-      return "已完成";
+      return "Completed";
     case "failed":
-      return "失败";
+      return "Failed";
   }
 }
 
 function formatBaselinePromotionSuccess(
   promotion: JatoMonthlyUpdateBaselinePromotionResult
 ): string {
-  return `已保存新的 baseline：${promotion.baselinePath ?? "-"}；latest month ${promotion.detectedLatestMonth ?? "-"}；自动归档旧 baseline ${promotion.archivedBaselineCount} 个。`;
+  return `Saved baseline: ${promotion.baselinePath ?? "-"}; latest month: ${promotion.detectedLatestMonth ?? "-"}; previous baselines archived: ${promotion.archivedBaselineCount}.`;
 }
 
 function formatBaselinePromotionFailure(
@@ -485,7 +486,7 @@ function formatBaselinePromotionFailure(
     promotion.failureDigest?.sourceFeedback
     || promotion.failureDigest?.message
     || promotion.error
-    || "baseline 保存失败，请查看 worker 日志后重试。"
+    || "Could not save the baseline. Check the worker logs and try again."
   );
 }
 
@@ -498,7 +499,7 @@ export default function JatoMonthlyUpdateRoute(): ReactElement {
   const admin = isAdminRole(user?.role);
   const [params] = useSearchParams();
   if (!admin && params.get("scope") === "swiss-regions") {
-    return <p className="alert" role="alert">瑞士分州月更仅限管理员。<Link to="/data/jato-monthly-update">返回全国月更</Link></p>;
+    return <p className="alert" role="alert">Only administrators can update Swiss canton data. <Link to="/data/jato-monthly-update">Back to national updates</Link></p>;
   }
   // Never mount the national status or job APIs in the isolated preview slot.
   return isCandidatePreviewOrigin(window.location)
@@ -517,13 +518,13 @@ function MonthlyFilePicker({ busy, file, candidate = false, onFile, onError }: {
   const [dragActive, setDragActive] = useState(false);
   function select(files: FileList | null) {
     if (busy || !files?.length) return;
-    if (files.length !== 1) return onError("月更入口一次只接受一个 JATO Excel 文件。");
+    if (files.length !== 1) return onError("Upload one JATO Excel file at a time.");
     const next = files[0];
     if (candidate && !next.name.toLowerCase().endsWith(".xlsx")) {
-      return onError("Candidate 仅支持验证瑞士分州 .xlsx 文件。");
+      return onError("Candidate accepts only Swiss canton .xlsx files for validation.");
     }
     if (!isMonthlyUpdateUploadFilenameAccepted(next.name)) {
-      return onError("只支持 .xlsx / .xlsm / .xls 文件。");
+      return onError("Supported files: .xlsx, .xlsm and .xls.");
     }
     onFile(next);
   }
@@ -550,9 +551,9 @@ function MonthlyFilePicker({ busy, file, candidate = false, onFile, onError }: {
         }
       }}
       onDragEnter={drag} onDragOver={drag} onDragLeave={drag} onDrop={drag}>
-      <strong>{file ? file.name : "拖拽 JATO Excel 到这里，或点击选择文件"}</strong>
+      <strong>{file ? file.name : "Drop a JATO Excel file here or click to browse"}</strong>
       <span>{file ? `${formatMonthlyUpdateFileSize(file.size)} · ` : ""}
-        {candidate ? "瑞士分州 .xlsx · 仅在 Candidate 验证" : "支持 .xlsx / .xlsm / .xls；自动分片上传，支持失败重试与刷新后续传。"}
+        {candidate ? "Swiss canton .xlsx · Candidate validation only" : "Accepts .xlsx, .xlsm and .xls. Uploads in parts, with retries and resume after refresh."}
       </span>
     </div>
   </div>;
@@ -570,18 +571,18 @@ function CandidateMonthlyUpdate({ admin }: { admin: boolean }): ReactElement {
     try {
       setPreview(await request<SwissRegionsPreview>("/msrp/swiss-regions/preview", { method: "POST", body }));
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "瑞士分州数据更新失败");
+      setError(reason instanceof Error ? reason.message : "Could not update Swiss canton data");
     } finally {
       setBusy(false);
     }
   }
   return <section className="crud-shell">
     <h1>JATO Monthly Update</h1>
-    <p className="alert">Candidate 已锁定全国月更，请到正式站操作。{admin && "瑞士分州可在此独立验证，不会同步至正式站。"}</p>
+    <p className="alert">Use the production site for national updates. {admin && "You can validate Swiss canton data here without syncing it to production."}</p>
     {admin && <div className="card monthly-update-field-grid">
       <MonthlyFilePicker busy={busy} file={null} candidate onFile={file => void upload(file)} onError={setError} />
     </div>}
-    {busy && <p role="status">正在上传并解析月度数据，请保持页面打开…</p>}
+    {busy && <p role="status">Uploading and reading monthly data. Keep this page open…</p>}
     {error && <p role="alert">{error}</p>}
     {admin && preview && <SwissConfirmation preview={preview} candidate onCancel={() => setPreview(null)} />}
   </section>;
@@ -604,17 +605,17 @@ function SwissConfirmation({ preview, candidate = false, onCancel }: {
       await request("/msrp/swiss-regions/publish", { method: "POST", body });
       navigate("/market/swiss-regions", { replace: true });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "瑞士分州数据更新失败");
+      setError(reason instanceof Error ? reason.message : "Could not update Swiss canton data");
       setBusy(false);
     }
   }
-  return <ConfirmDialog title={candidate ? "仅更新 Candidate 瑞士分州月报？" : "发布瑞士分州月报？"} description={preview.filename}
-    cancelLabel="取消" confirmLabel={candidate ? "确认更新 Candidate" : "确认发布"} loadingLabel="正在发布" submitting={busy}
-    error={error ? { title: "发布失败", message: error } : null}
+  return <ConfirmDialog title={candidate ? "Update the Swiss canton report on Candidate only?" : "Publish the Swiss canton report?"} description={preview.filename}
+    cancelLabel="Cancel" confirmLabel={candidate ? "Update Candidate" : "Confirm publication"} loadingLabel="Publishing" submitting={busy}
+    error={error ? { title: "Publication failed", message: error } : null}
     onCancel={onCancel} onConfirm={() => void publish()}>
-    <p>新增月份：{preview.added.join("、") || "无"}</p>
-    <p>整月替换：{preview.replaced.join("、") || "无"}</p>
-    <p>保留未列出的月份，不修改全国 JATO 数据。</p>
+    <p>New months: {preview.added.join(", ") || "None"}</p>
+    <p>Months replaced in full: {preview.replaced.join(", ") || "None"}</p>
+    <p>Unlisted months and national JATO data will not change.</p>
   </ConfirmDialog>;
 }
 
@@ -757,7 +758,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     if (!reviewRefreshBlocksMutation(job)) {
       return false;
     }
-    setError("Review 正在隔离重建；完成并重新核对前不能修改 Candidate、审批或 active。");
+    setError("Review is rebuilding in isolation. Check the result before changing Candidate, approvals or Active.");
     return true;
   }
 
@@ -901,7 +902,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       watchedBaselinePromotionIdRef.current = operationId;
       setMaintenanceError("");
       setMaintenanceNotice(
-        `baseline 保存任务 ${operationId || "-"} 已进入隔离队列，页面会自动刷新状态。`
+        `Baseline job ${operationId || "-"} is queued for isolated processing. Status updates automatically.`
       );
       return;
     }
@@ -909,7 +910,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       watchedBaselinePromotionIdRef.current = operationId;
       setMaintenanceError("");
       setMaintenanceNotice(
-        `baseline 保存任务 ${operationId || "-"} 正在隔离 worker 中导出，页面会自动刷新状态。`
+        `Baseline job ${operationId || "-"} is exporting in an isolated worker. Status updates automatically.`
       );
       return;
     }
@@ -934,7 +935,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       return;
     }
     if (!uploadFile) {
-      setError("请选择一个 JATO Excel 文件后再启动月更任务。");
+      setError("Select a JATO Excel file to start the monthly update.");
       return;
     }
     setSubmitting(true);
@@ -958,7 +959,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
         return;
       }
       setNotice(
-        `已创建任务 ${response.item.jobId}，自动识别最新数据月 ${response.item.month || "-"}，批次 ${response.item.batchId || "-"}；系统会按国家范围选择分区 Review 或完整批次管线。`
+        `Created job ${response.item.jobId}. Latest month detected: ${response.item.month || "-"}. Batch: ${response.item.batchId || "-"}. Country coverage determines whether to run a partition review or a full batch.`
       );
       selectJob(response.item.jobId);
       applyJob(response.item);
@@ -994,14 +995,14 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
   function requestUploadAction(upload: JatoMonthlyUpdateActivityUpload, retry: boolean): void {
     openConfirmation({
       action: retry ? "retry_upload" : "abandon_upload",
-      title: retry ? "Retry parsing / 重试解析" : "Cancel upload / 取消上传",
+      title: retry ? "Retry parsing" : "Cancel upload",
       description: retry
-        ? "重新解析保留的文件；不会创建月更任务或 Publish 数据。 Reparse the retained file only; no job creation or Publish."
-        : "停止本次上传／解析，保留审计记录；继续处理需重新上传。已发布数据不变。 Stop this upload/parser; re-upload to continue. Published data is unchanged.",
-      content: <ConfirmationFacts items={[{ label: "File / 文件", value: upload.filename }, { label: "Upload", value: upload.uploadId }]} />,
-      cancelLabel: "Back / 返回",
-      confirmLabel: retry ? "Retry parsing / 重试解析" : "Cancel upload / 取消上传",
-      loadingLabel: "Processing / 处理中…",
+        ? "Reparse the retained file only. This does not create a job or publish data."
+        : "Stop this upload or parsing task and retain its audit trail. Upload the file again to continue. Published data will not change.",
+      content: <ConfirmationFacts items={[{ label: "File", value: upload.filename }, { label: "Upload", value: upload.uploadId }]} />,
+      cancelLabel: "Back",
+      confirmLabel: retry ? "Retry parsing" : "Cancel upload",
+      loadingLabel: "Processing…",
       tone: retry ? undefined : "danger",
       execute: async () => {
         if (retry) {
@@ -1028,7 +1029,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     try {
       await api.abandonJatoMonthlyUpdateUpload(abandonableUploadId);
       setUploadProgress(null);
-      setNotice("已放弃本次上传并清除本地续传信息；candidate 与 active 均未修改。");
+      setNotice("Upload discarded and local resume information cleared. Candidate and Active are unchanged.");
       await refreshMaintenanceStatus(true);
     } catch (err) {
       abandonedUploadIdRef.current = null;
@@ -1040,7 +1041,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
 
   function requestCleanup() {
     if (uploadOrJobBusy) {
-      setMaintenanceError("上传、digest 或月更任务进行中，请等待完成后再执行一键清理。");
+      setMaintenanceError("Wait for the current upload, digest or monthly update to finish before cleanup.");
       setMaintenanceNotice("");
       return;
     }
@@ -1050,13 +1051,13 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     }
     setError("");
     setMaintenanceError("");
-    setMaintenanceNotice(`${formatCleanupTierLabel(selectedCleanupTier)}已就绪，请在下方确认执行。`);
+    setMaintenanceNotice(`${formatCleanupTierLabel(selectedCleanupTier)} is ready. Confirm below to proceed.`);
     setPendingMaintenanceAction({ kind: "cleanup", cleanupTier: selectedCleanupTier });
   }
 
   async function executeCleanup(cleanupTier: "safe" | "cautious") {
     if (uploadOrJobBusy) {
-      setMaintenanceError("上传、digest 或月更任务进行中，请等待完成后再执行一键清理。");
+      setMaintenanceError("Wait for the current upload, digest or monthly update to finish before cleanup.");
       return;
     }
     if (maintenanceBusy) {
@@ -1066,13 +1067,13 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     setError("");
     setNotice("");
     setMaintenanceError("");
-    setMaintenanceNotice(`${formatCleanupTierLabel(cleanupTier)}执行中，请等待结果返回。`);
+    setMaintenanceNotice(`${formatCleanupTierLabel(cleanupTier)} is in progress. Please wait.`);
     setPendingMaintenanceAction(null);
     try {
       const response = await api.runJatoMonthlyUpdateCleanup(cleanupTier);
       setCleanupResult(response.item);
       const successMessage =
-        `${formatCleanupTierLabel(response.item.cleanupTier)}完成：释放 ${formatMonthlyUpdateFileSize(response.item.freedBytes)}，归档 baseline ${response.item.archivedBaselineCount} 个，归档 patch 目录 ${response.item.archivedPatchDirCount} 个，清理 upload session ${response.item.removedUploadSessionDirCount} 个，清理上传副本 ${response.item.removedJobUploadDirCount} 个。`
+        `${formatCleanupTierLabel(response.item.cleanupTier)} complete. Space freed: ${formatMonthlyUpdateFileSize(response.item.freedBytes)}; baselines archived: ${response.item.archivedBaselineCount}; patch directories archived: ${response.item.archivedPatchDirCount}; upload sessions removed: ${response.item.removedUploadSessionDirCount}; upload copies removed: ${response.item.removedJobUploadDirCount}.`
       setMaintenanceNotice(successMessage);
       setNotice(successMessage);
       await refreshJobs(selectedJobId ?? undefined, true);
@@ -1089,7 +1090,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
 
   function requestPromoteBaseline() {
     if (uploadOrJobBusy) {
-      setMaintenanceError("上传、digest 或月更任务进行中，请等待完成后再保存新的 baseline。");
+      setMaintenanceError("Wait for the current upload, digest or monthly update to finish before saving a baseline.");
       setMaintenanceNotice("");
       return;
     }
@@ -1099,13 +1100,13 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     }
     setError("");
     setMaintenanceError("");
-    setMaintenanceNotice("保存当前 active 为 baseline 已就绪，请在下方确认执行。");
+    setMaintenanceNotice("Ready to save Active as the new baseline. Confirm below to proceed.");
     setPendingMaintenanceAction({ kind: "promote-baseline" });
   }
 
   async function executePromoteBaseline() {
     if (uploadOrJobBusy) {
-      setMaintenanceError("上传、digest 或月更任务进行中，请等待完成后再保存新的 baseline。");
+      setMaintenanceError("Wait for the current upload, digest or monthly update to finish before saving a baseline.");
       return;
     }
     if (maintenanceBusy) {
@@ -1115,7 +1116,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     setError("");
     setNotice("");
     setMaintenanceError("");
-    setMaintenanceNotice("正在提交 baseline 保存任务。");
+    setMaintenanceNotice("Submitting the baseline job.");
     setPendingMaintenanceAction(null);
     try {
       const response = await api.promoteCurrentActiveToJatoBaseline();
@@ -1131,8 +1132,8 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       } else {
         setMaintenanceNotice(
           response.item.status === "queued"
-            ? `baseline 保存任务 ${response.item.operationId || "-"} 已进入隔离队列，页面会自动刷新状态。`
-            : `baseline 保存任务 ${response.item.operationId || "-"} 正在隔离 worker 中导出，页面会自动刷新状态。`
+            ? `Baseline job ${response.item.operationId || "-"} is queued for isolated processing. Status updates automatically.`
+            : `Baseline job ${response.item.operationId || "-"} is exporting in an isolated worker. Status updates automatically.`
         );
       }
       await refreshMaintenanceStatus(true);
@@ -1153,8 +1154,8 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       const runtime = response.item.runtimeCheck;
       setNotice(
         runtime?.resolvedAs === "stale_failed"
-          ? `刷新查验完成：任务 ${job.jobId} 已标记为 stale_failed。`
-          : `刷新查验完成：任务 ${job.jobId} 状态已更新。`
+          ? `Job ${job.jobId} is marked stale_failed.`
+          : `Job ${job.jobId} status refreshed.`
       );
       await refreshJobs(response.item.jobId, true);
       await loadJobDetail(response.item.jobId, true);
@@ -1170,26 +1171,26 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     const stoppingOperation = operation?.status === "queued" || operation?.status === "running";
     openConfirmation({
       action: "cancel_job",
-      title: "确认终止月更任务",
+      title: "Stop the monthly update?",
       description: stoppingOperation
-        ? "终止当前子操作，不会发布任何临时产物。"
-        : "终止会停止当前后台任务，但不会发布任何临时产物。",
+        ? "Stop the current operation without publishing temporary files."
+        : "Stop the background job without publishing temporary files.",
       tone: "danger",
-      cancelLabel: "返回",
-      confirmLabel: "确认终止任务",
-      loadingLabel: "正在终止...",
+      cancelLabel: "Back",
+      confirmLabel: "Stop job",
+      loadingLabel: "Stopping…",
       content: (
         <>
           <ConfirmationFacts
             items={[
               { label: "Job", value: job.jobId },
-              { label: "当前阶段", value: formatMonthlyUpdatePhase(stoppingOperation ? operation.phase || operation.type : job.phase) },
-              { label: "批次", value: job.batchId || job.plan?.batchId || "-" },
+              { label: "Current stage", value: formatMonthlyUpdatePhase(stoppingOperation ? operation.phase || operation.type : job.phase) },
+              { label: "Batch", value: job.batchId || job.plan?.batchId || "-" },
             ]}
           />
           <div className="confirm-dialog-risk">
-            <strong>后台任务将被中断</strong>
-            <span>已生成的 staging / review 临时产物仍不会自动 Publish，active 数据不会因终止动作改变。</span>
+            <strong>The background job will stop</strong>
+            <span>Staging and review results will not be published automatically. Active data will not change.</span>
           </div>
         </>
       ),
@@ -1201,7 +1202,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           const response = await api.cancelJatoMonthlyUpdateJob(job.jobId);
           selectJob(response.item.jobId);
           applyJob(response.item);
-          setNotice(stoppingOperation ? `已终止任务 ${job.jobId} 的当前子操作。` : `已终止任务 ${job.jobId}。`);
+          setNotice(stoppingOperation ? `Stopped job ${job.jobId} (current operation only).` : `Stopped job ${job.jobId}.`);
           await handleRecheckActivity();
           await refreshMaintenanceStatus(true);
         } finally {
@@ -1217,7 +1218,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     setNotice("");
     try {
       const response = await api.retryFailedJatoMonthlyUpdateJob(job.jobId);
-      setNotice(`已基于失败任务 ${job.jobId} 重新创建任务 ${response.item.jobId}，直接复用原上传副本，无需重新上传。`);
+      setNotice(`Retried job ${job.jobId} as job ${response.item.jobId} using the original file. No new upload is needed.`);
       if (selectedJobIdRef.current === job.jobId) {
         selectJob(response.item.jobId);
         applyJob(response.item);
@@ -1242,7 +1243,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       || !recovery.reportFingerprint
       || !recovery.resolutionFingerprint
     ) {
-      setError("当前 Smart Merge 失败任务未通过安全续跑校验，请刷新任务状态后再检查。");
+      setError("This failed Smart Merge job cannot safely resume. Refresh the job status and check again.");
       return;
     }
     if (smartMergeResumeRequestRef.current?.jobId === job.jobId) {
@@ -1254,26 +1255,26 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     const resolutionFingerprint = recovery.resolutionFingerprint;
     openConfirmation({
       action: "resume_smart_merge",
-      title: "确认续跑 Smart Merge",
-      description: "只复用失败任务现有 Candidate 与已保存决策，从 Smart Merge 断点继续。",
+      title: "Resume Smart Merge?",
+      description: "Resume from the Smart Merge checkpoint using only the existing Candidate and saved decisions.",
       tone: "warning",
-      cancelLabel: "返回",
-      confirmLabel: "确认安全续跑",
-      loadingLabel: "正在提交续跑...",
+      cancelLabel: "Back",
+      confirmLabel: "Resume safely",
+      loadingLabel: "Submitting…",
       content: (
         <>
           <ConfirmationFacts
             items={[
               { label: "Job", value: job.jobId },
-              { label: "Candidate 校验", value: formatDigestPreview(sourceCandidateFingerprint) },
-              { label: "Active 校验", value: formatDigestPreview(activeBaseFingerprint) },
-              { label: "决策报告校验", value: formatDigestPreview(reportFingerprint) },
-              { label: "选择结果校验", value: formatDigestPreview(resolutionFingerprint) },
+              { label: "Candidate checksum", value: formatDigestPreview(sourceCandidateFingerprint) },
+              { label: "Active checksum", value: formatDigestPreview(activeBaseFingerprint) },
+              { label: "Decision report checksum", value: formatDigestPreview(reportFingerprint) },
+              { label: "Selection checksum", value: formatDigestPreview(resolutionFingerprint) },
             ]}
           />
           <div className="confirm-dialog-note">
-            <strong>本次只续跑 Smart Merge</strong>
-            <span>不会重新上传、不重跑 ETL、不会修改 active。完成后仍需重新 Review、批准并手动 Publish。</span>
+            <strong>Only Smart Merge will resume</strong>
+            <span>No new upload, ETL run or Active changes. Review, approve and publish manually after the merge.</span>
           </div>
         </>
       ),
@@ -1298,7 +1299,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           selectJob(response.item.jobId);
           applyJob(response.item);
           setNotice(
-            `任务 ${job.jobId} 已进入 Smart Merge 安全续跑队列；页面只读轮询，不会重新上传或重跑 ETL。`
+            `Job ${job.jobId} is queued to resume Smart Merge. Status checks are read-only. No new upload or ETL run.`
           );
           await refreshJobs(job.jobId, true);
           await loadJobDetail(job.jobId, true);
@@ -1311,7 +1312,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
             jobResponse = await api.getJatoMonthlyUpdateJob(job.jobId);
           } catch {
             throw new Error(
-              `${originalMessage}；状态回读失败，未自动重试写请求，请刷新任务状态后确认。`
+              `${originalMessage}. Could not read the status. No automatic retry was made. Refresh the job to verify.`
             );
           }
           applyJob(jobResponse.item);
@@ -1328,19 +1329,19 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
               throw new Error(
                 operation.failureDigest?.message
                 || operation.error
-                || "Smart Merge 安全续跑已受理，但隔离 worker 执行失败。"
+                || "Smart Merge resume was accepted but the isolated worker failed."
               );
             }
             if (operation.status === "success") {
-              setNotice("Smart Merge 安全续跑已完成，请重新打开并核对 Review。");
+              setNotice("Smart Merge resumed successfully. Reopen and check the review.");
             } else {
               setNotice(
-                "Smart Merge 安全续跑请求已被服务端受理；页面将只读轮询状态，不会重复提交。"
+                "Smart Merge resume accepted. Status will update without resubmitting the request."
               );
             }
             return;
           }
-          throw new Error(`${originalMessage}；未自动重试写请求，请刷新任务状态后确认。`);
+          throw new Error(`${originalMessage}. No automatic retry was made. Refresh the job status to verify.`);
         } finally {
           setSmartMergeResumeSubmittingJobId(null);
           smartMergeResumeRequestRef.current = null;
@@ -1408,7 +1409,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       );
       applyJob(response.item);
       setNotice(
-        `Review 已进入隔离重建队列；Candidate 与 active 均不会改变。`
+        `Review rebuild queued. Candidate and Active remain unchanged.`
       );
       await refreshJobs(job.jobId, true);
       await loadJobDetail(job.jobId, true);
@@ -1427,22 +1428,22 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           && operation.requestId === requestId
           && (operation.status === "queued" || operation.status === "running")
         ) {
-          setNotice("Review 重建请求已被服务端受理；页面将只读轮询状态，不会重复提交。");
+          setNotice("Review rebuild accepted. Status will update without resubmitting the request.");
         } else {
           const reviewResponse = await api.getJatoMonthlyUpdateReview(job.jobId);
           if (
             issue.candidateFingerprint
             && reviewResponse.item.candidateFingerprint !== issue.candidateFingerprint
           ) {
-            throw new Error("重建后的 Review 未绑定原 Candidate 指纹。");
+            throw new Error("The rebuilt review does not match the original Candidate fingerprint.");
           }
           setReviewBundle(reviewResponse.item);
           setHistoricalReclassificationDecisions({});
           setReviewIssue(null);
-          setNotice("Review 已重建完成。请重新核对后再执行任何决策或批准。");
+          setNotice("Review rebuilt. Recheck the results before making decisions or approving.");
         }
       } catch {
-        setError(`${originalMessage}；未自动重试写请求，请刷新任务状态后确认。`);
+        setError(`${originalMessage}. No automatic retry was made. Refresh the job status to verify.`);
       }
     } finally {
       setReviewRefreshSubmittingJobId(null);
@@ -1455,7 +1456,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       return;
     }
     if (!reviewBundle || reviewBundle.jobId !== job.jobId) {
-      setError("请先打开 Review Candidate，再处理历史数据变化。");
+      setError("Open Review Candidate before resolving historical changes.");
       return;
     }
     const blockingFindings = historicalReclassificationBlockingFindings(
@@ -1464,17 +1465,17 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     );
     if (blockingFindings.length > 0) {
       const blockerSummary = blockingFindings
-        .map((finding) => `${finding.ruleId || "未知规则"}（${finding.target || "未指定目标"}）`)
-        .join("、");
+        .map((finding) => `${finding.ruleId || "Unknown rule"} (${englishLabel(finding.target || "Unspecified target")})`)
+        .join(", ");
       setError(
-        `Review 仍有无法通过历史处理选择解决的 blocker：${blockerSummary}。请先按反馈修复上传文件并重新生成 Review。`
+        `History choices cannot resolve these blockers: ${blockerSummary}. Correct the upload and rebuild the review.`
       );
       return;
     }
     const requiredCountries = reviewBundle.historicalReclassificationReport.countries
       .filter((countryReport) => countryReport.decisionRequired);
     if (requiredCountries.length === 0) {
-      setError("Review 没有有效的逐国决策范围，已拒绝生成 Candidate。");
+      setError("Cannot create Candidate without a valid set of countries to review.");
       return;
     }
     const decisions: JatoHistoricalReclassificationDecisionInput[] = [];
@@ -1484,7 +1485,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
         historicalReclassificationDecisions,
       );
       if (!isAllowedHistoricalReclassificationDecision(countryReport, decision)) {
-        setError(`请先为所有历史数据变化国家选择后端允许的处理方式：${countryReport.country}。`);
+        setError(`Choose an allowed history option for every affected country, including ${englishLabel(countryReport.country)}.`);
         return;
       }
       decisions.push({ country: countryReport.country, decision });
@@ -1500,29 +1501,29 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     );
     openConfirmation({
       action: "resolve_historical_reclassification",
-      title: "确认生成完整 Candidate",
-      description: "请核对本批次逐国历史处理方式。默认保留 active 历史；只有明确选择 use_latest 的国家会改用本次上传历史。",
+      title: "Generate the full Candidate?",
+      description: "Check each country's history choice. Active history is kept by default. Only countries set to use_latest will use the uploaded history.",
       tone: useLatestCountries.length > 0 ? "warning" : "default",
-      cancelLabel: "返回修改",
-      confirmLabel: "确认并生成 Candidate",
-      loadingLabel: "正在生成 Candidate...",
+      cancelLabel: "Edit choices",
+      confirmLabel: "Generate Candidate",
+      loadingLabel: "Generating Candidate…",
       content: (
         <>
           <ConfirmationFacts
             items={[
               { label: "Job", value: job.jobId },
               {
-                label: "保留 active 历史",
-                value: `${formatMonthlyUpdateNumber(keepActiveCount)} 个国家`,
+                label: "Keep Active history",
+                value: `${formatMonthlyUpdateNumber(keepActiveCount)} ${keepActiveCount === 1 ? "country" : "countries"}`,
               },
               {
-                label: "使用上传覆盖历史",
-                value: `${formatMonthlyUpdateNumber(useLatestCountries.length)} 个国家`,
+                label: "Replace history from upload",
+                value: `${formatMonthlyUpdateNumber(useLatestCountries.length)} ${useLatestCountries.length === 1 ? "country" : "countries"}`,
               },
             ]}
           />
           <div className="confirm-dialog-choice-list">
-            <strong>逐国选择</strong>
+            <strong>Choices by country</strong>
             {requiredCountries.map((countryReport) => {
               const decision = decisionsByCountry.get(countryReport.country);
               const useLatest = decision === "use_latest";
@@ -1533,16 +1534,16 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
                   data-decision={decision}
                 >
                   <span className="confirm-dialog-choice-country">
-                    {countryReport.country}
+                    {englishLabel(countryReport.country)}
                   </span>
                   <span className="confirm-dialog-choice-copy">
                     <strong>
-                      {useLatest ? "使用本次上传覆盖历史" : "保留当前 active 历史"}
+                      {useLatest ? "Replace history with this upload" : "Keep Active history"}
                     </strong>
                     <span>
                       {useLatest
-                        ? `覆盖至 ${countryReport.comparedThrough || "active latest"} 的 ${formatMonthlyUpdateNumber(countryReport.historicalMonthCount)} 个历史月份；${countryReport.monthlyTotalsStable ? "逐月总销量保持一致，分析分类按新值" : "销量和分析分类均按新值，历史 Dashboard、同比与份额会变化"}。`
-                        : "已发布历史保持不变，只让本次上传中的后续新月份进入 Candidate。"}
+                        ? `Through ${countryReport.comparedThrough || "active latest"}, replace ${formatMonthlyUpdateNumber(countryReport.historicalMonthCount)} historical months. ${countryReport.monthlyTotalsStable ? "Monthly totals stay the same. Classifications will change" : "Volumes and classifications will change, affecting historical dashboards, year-over-year comparisons and market shares"}.`
+                        : "Keep published history and add only newer months to Candidate."}
                     </span>
                   </span>
                 </div>
@@ -1551,20 +1552,20 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           </div>
           {useLatestCountries.length > 0 ? (
             <div className="confirm-dialog-risk">
-              <strong>仅替换明确提供的历史月份，不与 active 累加</strong>
+              <strong>Replace supplied months without adding to Active</strong>
               <span>
-                use_latest 仅替换该国本次提供的历史月份；文件未提供的旧月份、未上传国家及选择 keep_active 的国家历史均保留 active。
+                use_latest replaces only the historical months supplied for that country. Keep Active data for omitted months, countries not uploaded and countries set to keep_active.
               </span>
             </div>
           ) : (
             <div className="confirm-dialog-note">
-              <strong>本批次全部保留 active 历史</strong>
-              <span>现有历史不会被上传文件覆盖；正常新增月份仍按月更规则写入 Candidate。</span>
+              <strong>Keep Active history for this entire batch</strong>
+              <span>Existing history will not be overwritten. New months still enter Candidate under the monthly update rules.</span>
             </div>
           )}
           <div className="confirm-dialog-note">
-            <strong>当前只重建 staging</strong>
-            <span>这一步不会修改 active；完成后核对完整结果，再确认发布。</span>
+            <strong>Rebuild staging only</strong>
+            <span>Active will not change. Check the full result before confirming publication.</span>
           </div>
         </>
       ),
@@ -1587,7 +1588,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           setReviewIssue(null);
           setHistoricalReclassificationDecisions({});
           setNotice(
-            `已应用 ${decisions.length} 个国家的历史处理选择，完整 Candidate 正在隔离重建；active 尚未改变。`
+            `Applied history choices for ${decisions.length} countries. The full Candidate is rebuilding in isolation. Active is unchanged.`
           );
         } finally {
           setResolvingHistoricalReclassificationJobId(null);
@@ -1640,7 +1641,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       || !hasVerifiedResolvedKeepActiveDecisions
       || reviewBundle.reviewFindings.some((finding) => finding.severity === "blocker")
     ) {
-      setError("请先核对完整 Review，并解决历史选择或 blocker。 / Review the complete candidate first.");
+      setError("Review the full Candidate and resolve history choices and blockers first.");
       return;
     }
     const candidateFingerprint = reviewBundle.candidateFingerprint;
@@ -1649,23 +1650,23 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       .filter((country) => country.decisionRequired);
     openConfirmation({
       action: "publish_candidate",
-      title: "确认发布 Candidate",
-      description: "确认本次 Review 并发布当前候选。系统会先备份 Active。 / Approve this review and publish this candidate.",
+      title: "Publish Candidate?",
+      description: "Approve this review and publish the current Candidate. Active will be backed up first.",
       tone: "danger",
-      cancelLabel: "返回检查",
-      confirmLabel: warnings.length > 0 ? "接受警告并发布 / Accept & publish" : "确认发布",
-      loadingLabel: "正在发布...",
+      cancelLabel: "Back to review",
+      confirmLabel: warnings.length > 0 ? "Accept warnings and publish" : "Confirm publication",
+      loadingLabel: "Publishing…",
       content: (
         <>
           <ConfirmationFacts
             items={[
               { label: "Job", value: job.jobId },
-              { label: "数据月份", value: job.month || "-" },
+              { label: "Data month", value: job.month || "-" },
               {
-                label: "国家范围",
+                label: "Countries",
                 value: job.countryScope?.length
-                  ? job.countryScope.join("、")
-                  : job.country || "完整数据集",
+                  ? job.countryScope.map(englishLabel).join(", ")
+                  : job.country || "Full dataset",
               },
               {
                 label: "Candidate",
@@ -1677,26 +1678,26 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
             <div className="confirm-dialog-choice-list">
               {historyChoices.map((country) => (
                 <div key={country.country} className="confirm-dialog-choice">
-                  <strong>{country.country}</strong>
-                  <span>{country.decision === "use_latest" ? "使用上传历史 / Use uploaded history" : "保留 Active 历史 / Keep Active history"}</span>
+                  <strong>{englishLabel(country.country)}</strong>
+                  <span>{country.decision === "use_latest" ? "Use uploaded history" : "Keep Active history"}</span>
                 </div>
               ))}
             </div>
           )}
           {warnings.length > 0 && (
             <div className="confirm-dialog-risk">
-              <strong>本次接受的警告 / Warnings accepted for this candidate</strong>
+              <strong>Warnings accepted for this Candidate</strong>
               {warnings.map((finding, index) => (
                 <details key={`${finding.ruleId}-${finding.target}-${index}`}>
-                  <summary>{finding.ruleId} · {finding.target} · {finding.message}</summary>
+                  <summary>{finding.ruleId} · {englishLabel(finding.target)} · {finding.message}</summary>
                   <pre>{formatReviewMetrics(finding.metrics)}</pre>
                 </details>
               ))}
             </div>
           )}
           <div className="confirm-dialog-risk">
-            <strong>确认后会改变 active 数据</strong>
-            <span>发布前会自动备份 active parquet、manifest、partitioned_dataset_v1 与 fingerprint；发布失败时旧 active 保持运行。</span>
+            <strong>This will change Active data</strong>
+            <span>The Active Parquet file, manifest, partitioned_dataset_v1 and fingerprint are backed up before publication. If publication fails, Active stays on the previous version.</span>
           </div>
         </>
       ),
@@ -1714,8 +1715,8 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           applyJob(response.item);
           const operation = response.item.pendingOperation;
           setNotice(operation?.status === "queued" || operation?.status === "running"
-            ? `任务 ${job.jobId} 已进入隔离 Publish 队列；active 尚未改变，页面会自动刷新结果。`
-            : `已将任务 ${job.jobId} 的 staging candidate promote 到 active 数据集。备份目录：${response.item.publication?.backupDir ?? "-"}`);
+            ? `Job ${job.jobId} is queued for publication. Active has not changed. Status updates automatically.`
+            : `Promoted job ${job.jobId} from staging to Active. Backup directory: ${response.item.publication?.backupDir ?? "-"}`);
           await refreshJobs(response.item.jobId, true);
           await refreshMaintenanceStatus(true);
           await loadJobDetail(response.item.jobId, true);
@@ -1738,28 +1739,28 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     }
     openConfirmation({
       action: "rollback_publish",
-      title: "确认回滚 active",
-      description: "回滚会把生产 active 恢复到本次 Publish 前的备份，并额外保存回滚前快照。",
+      title: "Roll back Active?",
+      description: "Save a snapshot of Active, then restore the production data from the backup taken before this publication.",
       tone: "danger",
-      cancelLabel: "返回",
-      confirmLabel: "确认回滚",
-      loadingLabel: "正在回滚...",
+      cancelLabel: "Back",
+      confirmLabel: "Confirm rollback",
+      loadingLabel: "Rolling back…",
       content: (
         <>
           <ConfirmationFacts
             items={[
               { label: "Job", value: job.jobId },
               {
-                label: "原发布时间",
+                label: "Published at",
                 value: formatMonthlyUpdateTimestamp(job.publication?.publishedAt ?? null),
               },
-              { label: "原发布人", value: job.publication?.publishedBy || "-" },
-              { label: "恢复来源", value: job.publication?.backupDir || "-" },
+              { label: "Published by", value: job.publication?.publishedBy || "-" },
+              { label: "Restore from", value: job.publication?.backupDir || "-" },
             ]}
           />
           <div className="confirm-dialog-risk">
-            <strong>确认后会改变 active 数据</strong>
-            <span>系统会先保留当前 active 的回滚前快照，再恢复指定备份；不会使用未验证的临时产物。</span>
+            <strong>This will change Active data</strong>
+            <span>The system saves a snapshot before restoring the selected backup. Unverified temporary files are never used.</span>
           </div>
         </>
       ),
@@ -1773,8 +1774,8 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           applyJob(response.item);
           const operation = response.item.pendingOperation;
           setNotice(operation?.status === "queued" || operation?.status === "running"
-            ? `任务 ${job.jobId} 已进入隔离 Rollback 队列；active 尚未改变，页面会自动刷新结果。`
-            : `已回滚任务 ${job.jobId} 的 publish。恢复来源：${response.item.publication?.backupDir ?? "-"}；回滚前快照：${response.item.publication?.rollbackBackupDir ?? "-"}`);
+            ? `Job ${job.jobId} is queued for rollback. Active has not changed. Status updates automatically.`
+            : `Rolled back job ${job.jobId}. Restored from: ${response.item.publication?.backupDir ?? "-"}; snapshot before rollback: ${response.item.publication?.rollbackBackupDir ?? "-"}`);
           await refreshJobs(response.item.jobId, true);
           await refreshMaintenanceStatus(true);
           await loadJobDetail(response.item.jobId, true);
@@ -1797,42 +1798,42 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       : [];
     openConfirmation({
       action: "smart_merge",
-      title: "确认生成 Smart-Merged Candidate",
-      description: "回归国家将继续使用 active 最新数据，前进或持平国家使用本次 patch，随后重建完整 staging。",
+      title: "Create a Smart Merge Candidate?",
+      description: "Keep the latest Active data for countries that would move backwards. Use this patch for countries that advance or stay current, then rebuild staging.",
       tone: "warning",
-      cancelLabel: "返回检查",
-      confirmLabel: "确认 Smart Merge",
-      loadingLabel: "正在合并...",
+      cancelLabel: "Back to review",
+      confirmLabel: "Confirm Smart Merge",
+      loadingLabel: "Merging…",
       content: (
         <>
           <ConfirmationFacts
             items={[
               { label: "Job", value: job.jobId },
               {
-                label: "回归国家",
+                label: "Countries moving backwards",
                 value: regressions.length > 0
-                  ? regressions.map((item) => item.country).join("、")
+                  ? regressions.map((item) => englishLabel(item.country)).join(", ")
                   : formatMonthlyUpdateNumber(
                     job.summaries?.rawCompare?.regressedCountryCount ?? 0
                   ),
               },
               {
-                label: "重建产物",
-                value: "分区 / manifest / fingerprint",
+                label: "Rebuild",
+                value: "Partitions / manifest / fingerprint",
               },
             ]}
           />
           {regressions.length > 0 ? (
             <div className="confirm-dialog-choice-list">
-              <strong>回归国家月份</strong>
+              <strong>Months by affected country</strong>
               {regressions.map((regression) => (
                 <div key={regression.country} className="confirm-dialog-choice">
                   <span className="confirm-dialog-choice-country">
-                    {regression.country}
+                    {englishLabel(regression.country)}
                   </span>
                   <span className="confirm-dialog-choice-copy">
                     <span>
-                      Candidate {regression.candidateLatestMonth || "-"}；保留 active {regression.activeLatestMonth || "-"}
+                      Candidate {regression.candidateLatestMonth || "-"}; keep Active {regression.activeLatestMonth || "-"}
                     </span>
                   </span>
                 </div>
@@ -1840,8 +1841,8 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
             </div>
           ) : null}
           <div className="confirm-dialog-note">
-            <strong>active 不会在此步骤改变</strong>
-            <span>合并后核对完整 Review，再确认发布；不会自动改动 Active。</span>
+            <strong>Active will not change in this step</strong>
+            <span>Review the full result after the merge and confirm publication. Active will not change automatically.</span>
           </div>
         </>
       ),
@@ -1857,7 +1858,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           setReviewBundle(null);
           setReviewIssue(null);
           setHistoricalReclassificationDecisions({});
-          setNotice(`已触发任务 ${job.jobId} 的 Smart Merge，后台合并中，请稍候刷新查看进度。`);
+          setNotice(`Job ${job.jobId} started Smart Merge. Refresh shortly to check progress.`);
           await refreshJobs(response.item.jobId, true);
           await loadJobDetail(response.item.jobId, true);
         } finally {
@@ -1971,7 +1972,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       handledReviewRefreshOperationIdRef.current = selectedReviewRefresh.operationId;
       setReviewIssue(null);
       setError("");
-      setNotice("Review 重建完成；请重新打开并核对 Review，旧审批不会沿用。");
+      setNotice("Review rebuilt. Reopen it and check the results. Previous approvals will not carry over.");
       return;
     }
     if (selectedReviewRefresh.status === "failed") {
@@ -1979,7 +1980,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       setError(
         selectedReviewRefresh.failureDigest?.message
         || selectedReviewRefresh.error
-        || "Review 重建失败；Candidate 与 active 均未修改。"
+        || "Review rebuild failed. Candidate and Active are unchanged."
       );
     }
   }, [selectedReviewRefresh]);
@@ -2151,15 +2152,15 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
   const cautiousCleanupMetrics = maintenanceStatus?.storageMetrics.filter((metric) => metric.cleanupTier === "cautious") ?? [];
   const protectedCleanupMetrics = maintenanceStatus?.storageMetrics.filter((metric) => metric.cleanupTier === "protected") ?? [];
   const pendingMaintenanceTitle = pendingMaintenanceAction?.kind === "promote-baseline"
-    ? "确认保存当前 active 为 baseline"
+    ? "Save current Active data as the baseline?"
     : pendingMaintenanceAction
-      ? `确认执行${formatCleanupTierLabel(pendingMaintenanceAction.cleanupTier)}`
+      ? `Confirm ${formatCleanupTierLabel(pendingMaintenanceAction.cleanupTier).toLowerCase()}`
       : "";
   const pendingMaintenanceDescription = pendingMaintenanceAction?.kind === "promote-baseline"
-    ? "系统会读取当前 active parquet，导出新的 baseline xlsx，并把旧 active baseline 自动归档。"
+    ? "Export the current Active Parquet file to a new baseline workbook and archive the previous baseline."
     : pendingMaintenanceAction?.cleanupTier === "cautious"
-      ? "谨慎删会在安全删之外删除 raw compare reviews、staging outputs、refresh backups 和 archived baselines/patches；当前 active baseline、active dataset 和最新 patch batch 会保留。"
-      : "安全删会归档旧 baseline/patch，删除 upload session cache 和已结束任务的临时上传副本；当前 active baseline、最新 patch batch、staging、refresh backups 和报告会保留。";
+      ? "Includes safe cleanup and deletes raw comparison reviews, staging outputs, refresh backups, and archived baselines and patches. Keeps the active baseline, Active dataset and latest patch batch."
+      : "Archives old baselines and patches. Removes upload session caches and temporary uploads for completed jobs. Keeps the active baseline, latest patch batch, staging, refresh backups and reports.";
 
   const stageLabel = uploadProgress?.ingestDigest?.route === "swiss_regions"
     ? formatUploadRoute(uploadProgress.ingestDigest.route)
@@ -2178,8 +2179,8 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       <CollapsibleDeckHero
         collapsed={heroCollapsed}
         onToggle={() => setHeroCollapsed((current) => !current)}
-        expandedLabel="展开 JATO 月更概览"
-        collapsedLabel="收起 JATO 月更概览"
+        expandedLabel="Expand JATO monthly update overview"
+        collapsedLabel="Collapse JATO monthly update overview"
         expandedTitle="Expand JATO monthly update overview"
         collapsedTitle="Collapse JATO monthly update overview"
         className="header-card dashboard-hero crud-hero"
@@ -2189,33 +2190,33 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
               <span className="page-kicker">06 / MSRP Admin</span>
               <h1>JATO Monthly Update</h1>
               <p>
-                上传月度数据，系统按工作簿内容区分全国补丁与瑞士分州上牌表，无需选择类型。
+                Upload monthly data. The workbook contents determine whether this is a national patch or a Swiss canton registration report.
               </p>
               <div className="dashboard-hero-inline-summary">
                 <span className="selection-ribbon-label">Publish</span>
-                <span className="selection-ribbon-value">保留人工确认，现已支持网页 review / promote / cleanup</span>
+                <span className="selection-ribbon-value">Review, publish and clean up here. Manual confirmation is required.</span>
               </div>
             </div>
             <div className="dashboard-hero-actions crud-hero-actions">
               <div className="hero-meta-block hero-meta-block-immersive">
                 <span className="hero-meta-label">Total jobs</span>
                 <strong className="hero-meta-value">{jobs.length}</strong>
-                <span className="hero-meta-subvalue">保留最近 30 条</span>
+                <span className="hero-meta-subvalue">Latest 30 jobs</span>
               </div>
               <div className="hero-meta-block hero-meta-block-immersive">
                 <span className="hero-meta-label">Running</span>
                 <strong className="hero-meta-value">{runningCount}</strong>
-                <span className="hero-meta-subvalue">自动轮询中</span>
+                <span className="hero-meta-subvalue">Auto-refresh on</span>
               </div>
               <div className="hero-meta-block hero-meta-block-immersive">
                 <span className="hero-meta-label">Success</span>
                 <strong className="hero-meta-value">{successCount}</strong>
-                <span className="hero-meta-subvalue">candidate refresh 完成</span>
+                <span className="hero-meta-subvalue">Candidate refresh complete</span>
               </div>
               <div className="hero-meta-block hero-meta-block-immersive">
                 <span className="hero-meta-label">Failed</span>
                 <strong className="hero-meta-value">{failedCount}</strong>
-                <span className="hero-meta-subvalue">显式保留错误日志</span>
+                <span className="hero-meta-subvalue">Error logs retained</span>
               </div>
             </div>
           </>
@@ -2237,7 +2238,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
                   setError("");
                 }}
               >
-                重置
+                Reset
               </button>
               <button
                 type="button"
@@ -2245,7 +2246,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
                 disabled={activityLoading || confirmationSubmitting}
                 onClick={() => void handleRecheckActivity()}
               >
-                {activityLoading ? "Checking / 核对中…" : "Refresh status / 刷新状态"}
+                {activityLoading ? "Checking…" : "Refresh status"}
               </button>
             </div>
           </div>
@@ -2256,32 +2257,32 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       {notice && <div className="alert">{notice}</div>}
       {activityError && <div className="alert alert-error" role="alert">{activityError}</div>}
       {activityResult && (
-        <section className="card crud-card" aria-label="JATO activity / 活动核对" aria-live="polite">
+        <section className="card crud-card" aria-label="JATO activity" aria-live="polite">
           <div className="detail-section-head">
-            <strong>{activityResult.busy === null ? "Unknown / 状态未确认"
-              : activityResult.busy ? "Busy / 有任务未结束"
-                : activityResult.message ? "Action needed / 需处理" : "Idle / 当前空闲"}</strong>
+            <strong>{activityResult.busy === null ? "Unknown"
+              : activityResult.busy ? "Busy"
+                : activityResult.message ? "Action needed" : "Idle"}</strong>
             <time>{formatMonthlyUpdateTimestamp(activityResult.checkedAt)}</time>
           </div>
           {activityResult.message && <p role="alert">{activityResult.message}</p>}
-          {activityResult.repairedUploads.length > 0 && <p>Reconciled finished uploads / 已收口结束记录：{activityResult.repairedUploads.length}</p>}
+          {activityResult.repairedUploads.length > 0 && <p>Finished uploads reconciled: {activityResult.repairedUploads.length}</p>}
           {activityResult.busyJobs.map((jobId) => (
-            <button key={jobId} className="btn btn-sm btn-secondary" onClick={() => selectJob(jobId)}>{jobId} · View job / 查看任务</button>
+            <button key={jobId} className="btn btn-sm btn-secondary" onClick={() => selectJob(jobId)}>{jobId} · View job</button>
           ))}
           {["queued", "running"].includes(activityResult.baselineStatus) && <p>Baseline · {activityResult.baselineStatus}</p>}
           {activityResult.uploads.length > 0 && (
             <div className="table-wrapper"><table className="data-table">
-              <thead><tr><th>File / 文件</th><th>State / 状态</th><th>Updated / 更新</th><th>Elapsed / 耗时</th><th>Actions / 操作</th></tr></thead>
+              <thead><tr><th>File</th><th>State</th><th>Updated</th><th>Elapsed</th><th>Actions</th></tr></thead>
               <tbody>{activityResult.uploads.map((upload) => (
                 <tr key={upload.uploadId}>
                   <td title={upload.filename}>{upload.filename}<br /><small>{upload.uploadId}</small></td>
-                  <td title={upload.message ?? undefined}>{({ running: "Parsing / 解析中", stalled: "Possibly stalled / 可能停滞", unknown: "Unknown / 待核验", failed: "Failed / 失败", finished: "Finished / 已结束", waiting: "Waiting / 待处理" })[upload.activity]} · {upload.status}{upload.message && <p>{upload.message}</p>}</td>
+                  <td title={upload.message ?? undefined}>{({ running: "Parsing", stalled: "Possibly stalled", unknown: "Unverified", failed: "Failed", finished: "Finished", waiting: "Waiting" })[upload.activity]} · {upload.status}{upload.message && <p>{upload.message}</p>}</td>
                   <td>{formatMonthlyUpdateTimestamp(upload.updatedAt)}</td>
                   <td>{upload.elapsedSeconds === null ? "—" : formatMonthlyUpdateSeconds(upload.elapsedSeconds)}</td>
                   <td>
-                    {upload.jobId && <button className="btn btn-sm btn-secondary" onClick={() => selectJob(upload.jobId)}>View job / 查看任务</button>}
-                    {upload.canAbandon && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, false)}>Cancel upload / 取消上传</button>}
-                    {upload.canRetry && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, true)}>Retry parsing / 重试解析</button>}
+                    {upload.jobId && <button className="btn btn-sm btn-secondary" onClick={() => selectJob(upload.jobId)}>View job</button>}
+                    {upload.canAbandon && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, false)}>Cancel upload</button>}
+                    {upload.canRetry && <button className="btn btn-sm btn-secondary" disabled={confirmationSubmitting} onClick={() => requestUploadAction(upload, true)}>Retry parsing</button>}
                   </td>
                 </tr>
               ))}</tbody>
@@ -2295,16 +2296,16 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           <div>
             <div className="card-title">Create Monthly Update Job</div>
             <p className="section-note">
-              全国补丁按国家识别最新有效月份，允许进度不同，不允许月份回退。已有历史默认保留，历史修订与正式发布须另行确认。
+              National patches use each country's latest valid month. Countries may advance at different rates but cannot move backwards. History is kept by default. Revisions and publication require separate confirmation.
             </p>
           </div>
           <div className="table-status-chip">
             <span>Current focus</span>
-            <strong>{selectedJob?.jobId ?? "Idle"}</strong>
+            <strong>{selectedJob?.jobId ?? "No job selected"}</strong>
           </div>
         </div>
 
-        <p>上传后按 Data Export 内容自动归类。全国 JATO 进入原月更流程；瑞士分州 .xlsx {admin ? "先预览新增和替换月份，确认后仅更新地图" : "仅限管理员上传"}。</p>
+        <p>The Data Export sheet determines the update type. National JATO data follows the monthly process. Swiss canton .xlsx files: {admin ? "Preview new and replaced months, then confirm to update the map only" : "Only administrators can upload"}.</p>
         <form className="monthly-update-upload-form" onSubmit={handleSubmit}>
           <div className="monthly-update-field-grid">
             <MonthlyFilePicker busy={monthlyUpdateBusy} file={uploadFile}
@@ -2319,14 +2320,14 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
 
           <div className="monthly-update-form-actions">
             <p className="monthly-update-note">
-              无需填写月份。全国补丁覆盖部分国家时进入分区 Review，覆盖全部国家时进入完整批次流程。瑞士分州表需含 Countries、Region level 1、Vehicle/Volumes type 和月度列。
+              No month is required. Patches for selected countries enter partition review. Patches covering all countries follow the full batch process. Swiss canton reports require Countries, Region level 1, Vehicle/Volumes type and monthly columns.
             </p>
             <button
               type="submit"
               className="btn btn-primary"
               disabled={monthlyUpdateBusy || uploadFile === null}
             >
-              {submitting ? "上传并启动中..." : maintenanceBusy ? "维护进行中..." : "上传并启动月更"}
+              {submitting ? "Uploading and starting…" : maintenanceBusy ? "Maintenance in progress…" : "Upload and start update"}
             </button>
           </div>
           {uploadProgress && (
@@ -2362,9 +2363,9 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
                       void handleAbandonUpload();
                     }}
                   >
-                    {abandoningUpload ? "正在放弃上传..." : "放弃本次上传"}
+                    {abandoningUpload ? "Discarding upload…" : "Discard upload"}
                   </button>
-                  <span> 放弃后只结束上传会话；candidate 与 active 不会修改。</span>
+                  <span> Only the upload session ends. Candidate and Active stay unchanged.</span>
                 </div>
               )}
               {uploadProgress.detail && (
@@ -2394,7 +2395,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
                   ].map((issue) => (
                     <div key={`${issue.code}-${issue.countries.join(",")}`}>
                       {issue.code}: {issue.message}
-                      {issue.sourceFeedback ? `｜给洗数人员：${issue.sourceFeedback}` : ""}
+                      {issue.sourceFeedback ? ` · For data preparation: ${issue.sourceFeedback}` : ""}
                     </div>
                   ))}
                 </div>
@@ -2414,7 +2415,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           <div>
             <div className="card-title">How JATO Monthly Update Works</div>
             <p className="section-note">
-              月更前向递增原则、严格 Publish 规则和 Smart Merge 选项的简要说明。
+              How forward-only updates, publication checks and Smart Merge work.
             </p>
           </div>
           <button
@@ -2422,37 +2423,37 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
             className="btn btn-sm btn-secondary"
             onClick={() => setInfoCollapsed((c) => !c)}
           >
-            {infoCollapsed ? "展开说明" : "收起说明"}
+            {infoCollapsed ? "Show details" : "Hide details"}
           </button>
         </div>
         {!infoCollapsed && (
           <div className="monthly-update-info-body">
             <section>
-              <h4>Forward-Only Principle（前向递增原则）</h4>
+              <h4>Forward-only updates</h4>
               <p>
-                每次 JATO 月更上传的数据只会推进国家的 latest month，不会回退。如果 candidate 中某个国家的最新数据月比 active 更早，视为 <strong>regression</strong>，普通 Publish 会被阻止。
+                A monthly update cannot move a country's latest month backwards. If a country's latest month in Candidate is earlier than in Active, this is a <strong>regression</strong> and normal publication is blocked.
               </p>
             </section>
             <section>
-              <h4>Country Regression Check（国家回退检查）</h4>
+              <h4>Country regression check</h4>
               <p>
-                Publish 前系统逐国家比较 active 与 candidate 的 latest month。如果 candidate 的 latest month 早于 active 的 latest month，Publish 被阻止。此时需要重新上传包含该国家正确月份的 Excel，或使用 Smart Merge。
+                Before publication, each country's latest month in Candidate is compared with Active. An earlier month blocks publication. Upload a corrected Excel file or use Smart Merge.
               </p>
             </section>
             <section>
-              <h4>Smart-Merged Candidate（Smart Merge 候选）</h4>
+              <h4>Smart Merge Candidate</h4>
               <p>
-                Smart Merge 保留未上传国家和回退国家；推进国家默认保留 active 历史，只接入新月份。若明确选择修订历史，仅替换上传提供的月份，缺失旧月份仍保留。Smart Merge 创建完整 candidate，<em>仍需要 Review → Publish，不直接修改 active。</em>
+                Smart Merge keeps data for missing countries and those that would regress. By default, advancing countries retain their history and add new months only. Explicit revisions replace only supplied months. Smart Merge creates a full Candidate. <em>Review and publish it manually. Active is not changed directly.</em>
               </p>
             </section>
             <section>
-              <h4>Sales Doubling Protection（2x 重复销量防护）</h4>
+              <h4>Double-counting check</h4>
               <p>
-                Publish 前还会检查 candidate 中重叠月份的销量是否接近 active 的 2x。如果多个重叠月份疑似翻倍，说明可能存在分区文件重复合并或 active/staging 状态不一致。<strong>这种情况 Smart Merge 不可用。</strong>必须重建 candidate 或回滚到正确 active。
+                Sales near twice the Active figure across multiple overlapping months can indicate duplicate partitions or a staging mismatch. <strong>Smart Merge is unavailable in this case.</strong> Rebuild Candidate or restore the correct Active version.
               </p>
             </section>
             <section>
-              <h4>Worked Example（示例）</h4>
+              <h4>Worked example</h4>
               <pre className="monthly-update-pre">
 {`Active:       [SE:2026-03] [DE:2026-03] [FR:2026-03] [NL:2026-01]
 Upload:       [SE:2026-02] [DE:2026-03] [NL:2026-02] (FR not in upload)
@@ -2471,7 +2472,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
           <div>
             <div className="card-title">Cleanup Reminder</div>
             <p className="section-note">
-              这块会固定显示，作为你每次月更前后的清理提醒、baseline 固化入口和磁盘占用概览。
+              Check disk usage, clean up files and save a baseline before or after each monthly update.
             </p>
           </div>
           <div className="monthly-update-cleanup-actions">
@@ -2482,20 +2483,20 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
               disabled={monthlyUpdateBusy}
 	            >
 	              {baselinePromotion?.status === "queued"
-	                ? "保存排队中..."
+	                ? "Save queued…"
 	                : promotingBaseline
-	                  ? "保存中..."
-	                  : "保存当前 active 为 baseline"}
+	                  ? "Saving…"
+	                  : "Save Active as baseline"}
 	            </button>
             <div className="filter-group" style={{ minWidth: 180 }}>
-              <label>一键清理级别</label>
+              <label>Cleanup level</label>
               <select
 	                value={selectedCleanupTier}
 	                onChange={(event) => setSelectedCleanupTier(event.target.value as "safe" | "cautious")}
                 disabled={monthlyUpdateBusy}
 	              >
-	                <option value="safe">安全删（推荐）</option>
-	                <option value="cautious">谨慎删</option>
+	                <option value="safe">Safe cleanup (recommended)</option>
+	                <option value="cautious">Cautious cleanup</option>
               </select>
             </div>
             <button
@@ -2504,13 +2505,13 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 	              onClick={requestCleanup}
               disabled={monthlyUpdateBusy}
 	            >
-	              {cleanupRunning ? "清理中..." : `执行${formatCleanupTierLabel(selectedCleanupTier)}`}
+	              {cleanupRunning ? "Cleaning…" : `Run ${formatCleanupTierLabel(selectedCleanupTier).toLowerCase()}`}
 	            </button>
           </div>
         </div>
 	        <div className="alert alert-warning monthly-update-reminder">
-	          <strong>建议保留策略：</strong> baseline 目录只保留一个当前激活最新 baseline；旧 baseline 和旧 patch 做归档，
-	          不要继续堆在 active 目录里；job 目录中的已结束任务临时上传副本可清理。
+	          <strong>Recommended retention:</strong>  Keep only the current baseline in the active directory. Archive older baselines and patches, and remove temporary uploads for finished jobs.
+
 	        </div>
 	        {maintenanceError && (
 	          <div className="alert alert-error monthly-update-maintenance-feedback">
@@ -2541,7 +2542,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 	                  void executeCleanup(pendingMaintenanceAction.cleanupTier);
 	                }}
 	              >
-	                确认执行
+	                Confirm
 	              </button>
 	              <button
 	                type="button"
@@ -2553,7 +2554,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 	                  setMaintenanceError("");
 	                }}
 	              >
-	                取消
+	                Cancel
 	              </button>
 	            </div>
 	          </div>
@@ -2564,7 +2565,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
               <span className="card-title">Runtime Snapshot</span>
               <span className="section-note">
                 {formatMonthlyUpdateTimestamp(maintenanceStatus.checkedAt)}
-                {maintenanceLoading ? " · 刷新中" : ""}
+                {maintenanceLoading ? " · Refreshing" : ""}
               </span>
             </div>
             <div className="monthly-update-cleanup-summary">
@@ -2649,27 +2650,27 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
         )}
         <div className="monthly-update-cleanup-grid">
           <article className="monthly-update-cleanup-card">
-            <span>安全删</span>
+            <span>Safe cleanup</span>
             <strong>{formatMonthlyUpdateFileSize(sumStorageMetricBytes(safeCleanupMetrics))}</strong>
             <small>
               {safeCleanupMetrics.map((metric) => metric.label).join(" / ") || "upload session cache / job upload copies"}
-              。会归档旧 baseline / patch，并删除 upload session 与已结束任务上传副本。
+              . Archive old baselines and patches. Remove upload sessions and temporary copies from finished jobs.
             </small>
           </article>
           <article className="monthly-update-cleanup-card">
-            <span>谨慎删</span>
+            <span>Cautious cleanup</span>
             <strong>{formatMonthlyUpdateFileSize(sumStorageMetricBytes(cautiousCleanupMetrics))}</strong>
             <small>
               {cautiousCleanupMetrics.map((metric) => metric.label).join(" / ") || "archived baselines / raw compare reviews / staging outputs / refresh backups"}
-              。可明显降盘，但会影响回看、重建和 rollback。
+              . Free more space at the expense of review, rebuild and rollback options.
             </small>
           </article>
           <article className="monthly-update-cleanup-card">
-            <span>不要删</span>
+            <span>Keep</span>
             <strong>{formatMonthlyUpdateFileSize(sumStorageMetricBytes(protectedCleanupMetrics))}</strong>
             <small>
               {protectedCleanupMetrics.map((metric) => metric.label).join(" / ") || "active baseline / patch batches / active dataset"}
-              。这部分是当前运行或重建所需核心数据，不进入一键删除。
+              . Required for current operations or rebuilds. Excluded from cleanup.
             </small>
           </article>
         </div>
@@ -2680,7 +2681,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
           <div className="detail-section-head">
             <div>
               <div className="card-title">Recent Jobs</div>
-              <p className="section-note">列表用于切换查看详情，运行中的任务会自动刷新。</p>
+              <p className="section-note">Select a job for details. Running jobs refresh automatically.</p>
             </div>
             <div className="table-status-chip">
               <span>Count</span>
@@ -2689,7 +2690,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
           </div>
 
           {jobsLoading && jobs.length === 0 ? (
-            <LoadingSurface mode="inline" label="正在加载任务" detail="同步月更作业列表" kicker="JATO" />
+            <LoadingSurface mode="inline" label="Loading jobs" detail="Syncing monthly update jobs" kicker="JATO" />
           ) : (
             <div className="table-wrapper">
               <table className="data-table">
@@ -2701,7 +2702,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                     <th>Phase</th>
                     <th>Updated</th>
                     <th>Triggered By</th>
-                    <th style={{ width: 96 }}>操作</th>
+                    <th style={{ width: 96 }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2734,7 +2735,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                             className="btn btn-sm btn-secondary"
                             onClick={() => selectJob(job.jobId)}
                           >
-                            详情
+                            Details
                           </button>
                         </div>
                       </td>
@@ -2743,7 +2744,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                   {jobs.length === 0 && (
                     <tr>
                       <td colSpan={7}>
-                        <div className="crud-empty-state">暂无月更任务</div>
+                        <div className="crud-empty-state">No monthly updates yet</div>
                       </td>
                     </tr>
                   )}
@@ -2757,7 +2758,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
           <div className="detail-section-head">
             <div>
               <div className="card-title">Job Detail</div>
-              <p className="section-note">状态、摘要、路径和日志都集中在这里查看。</p>
+              <p className="section-note">View status, summaries, file paths and logs here.</p>
             </div>
             {selectedJob && (
                 <div className="crud-row-actions">
@@ -2767,7 +2768,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                     onClick={() => void handleRecheckJob(selectedJob)}
                     disabled={recheckingJobId === selectedJob.jobId}
                   >
-                    {recheckingJobId === selectedJob.jobId ? "刷新中..." : "刷新任务状态"}
+                    {recheckingJobId === selectedJob.jobId ? "Refreshing…" : "Refresh job status"}
                   </button>
                   {canCancelSelectedJob && (
                     <button
@@ -2776,7 +2777,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       onClick={() => void handleCancelJob(selectedJob)}
                       disabled={cancellingJobId === selectedJob.jobId}
                     >
-                      {cancellingJobId === selectedJob.jobId ? "终止中..." : "终止任务"}
+                      {cancellingJobId === selectedJob.jobId ? "Stopping…" : "Stop job"}
                     </button>
                   )}
                   {canReviewSelectedJob && (
@@ -2787,9 +2788,9 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       disabled={reviewLoadingJobId === selectedJob.jobId || isReviewRefreshActionLocked}
                     >
                       {reviewLoadingJobId === selectedJob.jobId
-                        ? "加载 review..."
+                        ? "Loading review…"
                         : reviewBundle?.jobId === selectedJob.jobId
-                          ? "收起 Review"
+                          ? "Hide review"
                           : "Review Candidate"}
                     </button>
                   )}
@@ -2802,7 +2803,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       disabled={isSmartMerging || hasActiveJob || isReviewRefreshActionLocked
                         || Boolean(reviewBundle?.reviewFindings.some((finding) => finding.severity === "blocker"))}
                     >
-                      生成完整候选 / Prepare candidate
+                      Prepare candidate
                     </button>
                   )}
                   {hasReviewedSelectedJob
@@ -2824,16 +2825,16 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       }
                     >
                       {resolvingHistoricalReclassificationJobId === selectedJob.jobId
-                        ? "正在生成完整 Candidate..."
+                        ? "Generating full Candidate…"
                         : unresolvedHistoricalReclassificationBlockers.length > 0
-                          ? "先修复 Review blocker 再生成 Candidate"
+                          ? "Resolve review blockers before creating Candidate"
                         : requiredHistoricalReclassificationCountries.length === 0
-                          ? "Review 决策契约无效"
+                          ? "Invalid review decision contract"
                         : !hasCompletedHistoricalReclassificationDecisions
-                          ? `还需选择 ${missingHistoricalReclassificationCountries.length} 个国家`
+                          ? `Choices still needed: ${missingHistoricalReclassificationCountries.length} ${missingHistoricalReclassificationCountries.length === 1 ? "country" : "countries"}`
                           : allHistoricalReclassificationDecisionsAreKeepActive
-                            ? "按默认保留 active 并生成完整 Candidate"
-                            : "应用选择并生成完整 Candidate"}
+                            ? "Keep Active history and generate Candidate"
+                            : "Apply choices and generate Candidate"}
                     </button>
                   )}
                   {canPublishSelectedJob && (
@@ -2858,7 +2859,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       {isSelectedJobPublished
                         ? "Published"
                         : !hasReviewedSelectedJob
-                          ? "先查看 Review / Review first"
+                          ? "Review first"
                           : publishingJobId === selectedJob.jobId
                             ? "Publishing..."
                             : "Publish Candidate"}
@@ -2895,8 +2896,8 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       }
                     >
                       {smartMergeResumeSubmittingJobId === selectedJob.jobId
-                        ? "提交续跑中..."
-                        : "仅续跑 Smart Merge"}
+                        ? "Submitting…"
+                        : "Resume Smart Merge only"}
                     </button>
                   )}
                   {selectedJob.status === "failed" && !isSelectedSmartMergeFailure && (
@@ -2906,7 +2907,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       onClick={() => void handleRetryFailedJob(selectedJob)}
                       disabled={retryingJobId === selectedJob.jobId || !selectedJob.upload?.storedPath}
                     >
-                      {retryingJobId === selectedJob.jobId ? "重试中..." : "Retry Failed Job"}
+                      {retryingJobId === selectedJob.jobId ? "Retrying…" : "Retry Failed Job"}
                     </button>
                   )}
                 <div className="table-status-chip">
@@ -2926,27 +2927,27 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
               className="monthly-update-blocker-panel"
               role="alert"
             >
-              <strong>当前 Review 有规则 blocker，历史选择不能消解，暂不能生成完整 Candidate。</strong>
+              <strong>History choices cannot resolve the current review blockers. Candidate cannot be generated yet.</strong>
               <p className="section-note">
-                请先修复下列数据问题并重新上传；SC011 historical_sales_changed 仍可通过 keep_active / use_latest 正常决策。
+                Fix the issues below and upload again. For SC011 historical_sales_changed, you can still choose keep_active or use_latest.
               </p>
               {unresolvedHistoricalReclassificationBlockers.map((finding, index) => (
                 <div
                   key={`${finding.ruleId}-${finding.target}-${index}`}
                   className="monthly-update-feedback-cell"
                 >
-                  <strong>规则 {finding.ruleId || "-"} · 目标 {finding.target || "-"}</strong>
+                  <strong>Rule {finding.ruleId || "-"} · Target {englishLabel(finding.target || "-")}</strong>
                   <div>{finding.message || "-"}</div>
-                  <div>给洗数方：{finding.sourceFeedback || "-"}</div>
+                  <div>For data preparation: {finding.sourceFeedback || "-"}</div>
                 </div>
               ))}
             </div>
           )}
 
           {detailLoading && !selectedJob ? (
-            <LoadingSurface mode="inline" label="正在加载详情" detail="同步当前任务状态" kicker="JATO" />
+            <LoadingSurface mode="inline" label="Loading details" detail="Syncing job status" kicker="JATO" />
           ) : !selectedJob ? (
-            <div className="crud-empty-state">选择左侧任务查看详情</div>
+            <div className="crud-empty-state">Select a job on the left to view details</div>
           ) : (
             <div className="monthly-update-detail-stack">
               <div className="admin-detail-grid">
@@ -2984,12 +2985,12 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                 <div className="monthly-update-feedback-cell is-review">
                   <strong>
                     {selectedReviewIssue.blockerType === "review_bundle_stale"
-                      ? "Review 已过期"
-                      : "Review 尚未就绪"}
+                      ? "Review expired"
+                      : "Review not ready"}
                   </strong>
                   <div>{selectedReviewIssue.message}</div>
                   <div>
-                    原因：{selectedReviewIssue.reason}
+                    Reason: {selectedReviewIssue.reason}
                     {selectedReviewIssue.candidateFingerprint
                       ? ` · Candidate ${selectedReviewIssue.candidateFingerprint.slice(0, 12)}…`
                       : ""}
@@ -3007,16 +3008,16 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       >
                         {isReviewRefreshPending
                           || reviewRefreshSubmittingJobId === selectedJob.jobId
-                          ? "正在重建 Review…"
-                          : "重建 Review（不改 Candidate）"}
+                          ? "Rebuilding review…"
+                          : "Rebuild review (keep Candidate)"}
                       </button>
                     </div>
                   ) : (
                     <div>
-                      当前安全门禁不允许重建
+                      Rebuild blocked by current checks
                       {selectedReviewIssue.rebuildBlockerReason
-                        ? `：${selectedReviewIssue.rebuildBlockerReason}`
-                        : "；请先处理上述原因。"}
+                        ? `: ${selectedReviewIssue.rebuildBlockerReason}`
+                        : ". Resolve the issues above first."}
                     </div>
                   )}
                 </div>
@@ -3024,7 +3025,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 
               {selectedJob.currentProcess && (
                 <div className="alert alert-info">
-                  当前子进程：PID {selectedJob.currentProcess.pid}
+                  Current worker PID: {selectedJob.currentProcess.pid}
                   {" · "}
                   {selectedJob.currentProcess.label || "-"}
                   {" · heartbeat "}
@@ -3034,7 +3035,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 
               {selectedJob.runtimeCheck && (
                 <div className="alert alert-info">
-                  刷新查验：{formatMonthlyUpdateTimestamp(selectedJob.runtimeCheck.checkedAt)}
+                  Status check: {formatMonthlyUpdateTimestamp(selectedJob.runtimeCheck.checkedAt)}
                   {" · process "}
                   {selectedJob.runtimeCheck.processAlive ? "alive" : "not found"}
                   {" · worker "}
@@ -3058,7 +3059,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                   </strong>
                   <div>{selectedJob.failureDigest.message}</div>
                   {selectedJob.failureDigest.sourceFeedback && (
-                    <div>处理建议：{selectedJob.failureDigest.sourceFeedback}</div>
+                    <div>Recommended action: {selectedJob.failureDigest.sourceFeedback}</div>
                   )}
                 </div>
               )}
@@ -3073,15 +3074,15 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                     {selectedJob.pendingOperation.type === "publish"
                       ? "Publish"
                       : selectedJob.pendingOperation.type === "smart_merge_resume"
-                        ? "Smart Merge 安全续跑"
+                        ? "Safe Smart Merge resume"
                       : selectedJob.pendingOperation.type === "review_refresh"
-                        ? "Review 重建"
+                        ? "Review rebuild"
                         : "Rollback"}
                     {" · "}
                     {selectedJob.pendingOperation.status}
                   </strong>
                   <div>
-                    请求人：{selectedJob.pendingOperation.requestedBy || "-"}
+                    Requested by: {selectedJob.pendingOperation.requestedBy || "-"}
                     {" · "}
                     {formatMonthlyUpdateTimestamp(selectedJob.pendingOperation.requestedAt)}
                   </div>
@@ -3089,17 +3090,17 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                     || selectedJob.pendingOperation.status === "running") && (
                     <div>
                       {selectedJob.pendingOperation.type === "review_refresh"
-                        ? "正在独立 worker 中校验并重建报告；不会重跑 ETL、Smart Merge，也不会修改 Candidate 或 active。"
+                        ? "A separate worker is validating and rebuilding the report. It will not rerun ETL or Smart Merge or change Candidate or Active."
                         : selectedJob.pendingOperation.type === "smart_merge_resume"
-                          ? "正在独立 worker 中仅续跑 Smart Merge；复用当前 Candidate 与已保存决策，不重新上传、不重跑 ETL，也不会修改 active。"
-                          : "正在独立 worker 中执行；active 只会在全部校验和预复制完成后切换。"}
+                          ? "A separate worker is resuming Smart Merge using the current Candidate and saved decisions. No re-upload, ETL rerun or Active change."
+                          : "Running in a separate worker. Active will switch only after all checks and pre-copy steps are complete."}
                     </div>
                   )}
                   {selectedJob.pendingOperation.failureDigest && (
                     <>
                       <div>{selectedJob.pendingOperation.failureDigest.message}</div>
                       {selectedJob.pendingOperation.failureDigest.sourceFeedback && (
-                        <div>处理建议：{selectedJob.pendingOperation.failureDigest.sourceFeedback}</div>
+                        <div>Recommended action: {selectedJob.pendingOperation.failureDigest.sourceFeedback}</div>
                       )}
                     </>
                   )}
@@ -3108,7 +3109,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 
               {isSelectedJobPublished && (
                 <div className="alert alert-success">
-                  已 publish 到 active：{formatMonthlyUpdateTimestamp(selectedJob.publication?.publishedAt ?? null)}
+                  Published to Active: {formatMonthlyUpdateTimestamp(selectedJob.publication?.publishedAt ?? null)}
                   {" · "}
                   {selectedJob.publication?.publishedBy || "-"}
                   {" · backup "}
@@ -3118,7 +3119,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 
               {hasSelectedJobBeenRolledBack && (
                 <div className="alert alert-warning">
-                  已从 active 回滚本次 publish：{formatMonthlyUpdateTimestamp(selectedJob.publication?.rolledBackAt ?? null)}
+                  Rolled back from Active: {formatMonthlyUpdateTimestamp(selectedJob.publication?.rolledBackAt ?? null)}
                   {" · "}
                   {selectedJob.publication?.rolledBackBy || "-"}
                   {" · restore-pre backup "}
@@ -3134,7 +3135,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       <p className="section-note">{publishBlocker.message}</p>
                       {publishBlocker.sourceFeedback && (
                         <p className="section-note">
-                          给洗数人员：{publishBlocker.sourceFeedback}
+                          For data preparation: {publishBlocker.sourceFeedback}
                         </p>
                       )}
                     </div>
@@ -3143,7 +3144,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       className="btn btn-sm btn-ghost"
                       onClick={() => setPublishBlocker(null)}
                     >
-                      关闭
+                      Close
                     </button>
                   </div>
 
@@ -3162,7 +3163,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                           <tbody>
                             {publishBlocker.regressions.map((reg) => (
                               <tr key={reg.country}>
-                                <td><strong>{reg.country}</strong></td>
+                                <td><strong>{englishLabel(reg.country)}</strong></td>
                                 <td>{reg.activeLatestMonth ?? "-"}</td>
                                 <td>{reg.candidateLatestMonth ?? "-"}</td>
                               </tr>
@@ -3172,16 +3173,16 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       </div>
                       <div className="monthly-update-blocker-actions" style={{ marginTop: 12 }}>
                         <button type="button" className="btn btn-secondary" disabled>
-                          重新上传修正 Excel
+                          Upload corrected Excel file
                         </button>
                         <button
                           type="button"
                           className="btn btn-secondary"
                           disabled={isSmartMerging || hasSmartMerge || isReviewRefreshActionLocked}
                           onClick={() => void handleSmartMerge(selectedJob!)}
-                          title={hasSmartMerge ? "已执行过 Smart Merge" : "对回归国家使用 active 数据创建合并候选"}
+                          title={hasSmartMerge ? "Smart Merge already performed" : "Create a merged Candidate using Active data for countries moving backwards"}
                         >
-                          {isSmartMerging ? "合并中..." : hasSmartMerge ? "Smart Merge 已完成" : "创建 Smart-Merged Candidate"}
+                          {isSmartMerging ? "Merging…" : hasSmartMerge ? "Smart Merge completed" : "Create Smart Merge Candidate"}
                         </button>
                       </div>
                     </>
@@ -3192,16 +3193,16 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       <div className="alert alert-warning" style={{ marginTop: 10 }}>
                         <strong>Sales Doubling Detected</strong>
                         <p style={{ margin: "4px 0 0" }}>
-                          注意：candidate 数据疑似重复合并，重叠月份销量约为当前 active 的 2x。
-                          在重建 candidate 之前不要执行 publish。
+                          Warning: Candidate sales for overlapping months are nearly twice the Active figures. A duplicate merge is possible. Do not publish until Candidate has been rebuilt.
+
                         </p>
                       </div>
                       <div className="monthly-update-blocker-actions" style={{ marginTop: 12 }}>
                         <button type="button" className="btn btn-secondary" disabled>
-                          重新上传 / 重建 Candidate
+                          Upload again / rebuild Candidate
                         </button>
                         <button type="button" className="btn btn-secondary" disabled>
-                          查看 Integrity 详情
+                          View integrity details
                         </button>
                       </div>
                     </>
@@ -3239,8 +3240,8 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       <div className="card-title">Review Candidate</div>
                       <p className="section-note">
                         {isPartitionScopedReview
-                          ? "部分国家任务 success 只表示分区 Review 候选已生成；它没有改动 active，因此 Dashboard 仍显示原月份。"
-                          : "核对结果后，确认发布。 / Review the results, then confirm publication."}
+                          ? "A successful partial-country job creates a review only. Active is unchanged, so the dashboard still shows the previous month."
+                          : "Review the results, then confirm publication."}
                       </p>
                     </div>
                     <div className="table-status-chip">
@@ -3250,10 +3251,10 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                   </div>
                   <div className={reviewBundle.approval?.decision === "approved" ? "alert alert-success" : "alert alert-info"}>
                     {isPartitionScopedReview
-                      ? "部分国家候选为隔离 Review 产物，只读验证上传国家和未上传分区；不能直接 Publish。"
+                      ? "A partial-country Candidate is for read-only validation of included and omitted countries. It cannot be published directly."
                       : reviewBundle.approval?.decision === "approved"
-                        ? `Review 已由 ${reviewBundle.approval.reviewedBy || "-"} 批准（${formatMonthlyUpdateTimestamp(reviewBundle.approval.reviewedAt)}）。`
-                        : "尚未发布 / Not published"}
+                        ? `Review approved by ${reviewBundle.approval.reviewedBy || "-"} (${formatMonthlyUpdateTimestamp(reviewBundle.approval.reviewedAt)}).`
+                        : "Not published"}
                   </div>
                   {historicalReclassificationReport && historicalReclassificationReport.countries.length > 0 && (
                     <section className="monthly-update-reclassification">
@@ -3262,15 +3263,15 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                           <div className="card-title">Historical Data Changes</div>
                           <p className="section-note">
                             {historicalReclassificationReport.status === "decision_required"
-                              ? "这里展示 washed 文件与 active 的历史销量和分析分类差异。系统已安全默认保留 active 历史；需要时可批量或逐国切换为使用本次上传覆盖历史。"
-                              : "这里展示 washed 文件与 active 的历史销量和分析分类差异，以及已经写入当前 Candidate 的逐国处理选择。"}
+                              ? "Compare historical sales and classifications in the cleaned file with Active. Keep Active history by default or replace it for all or selected countries."
+                              : "Compare historical sales and classifications with Active and check the history choices applied to Candidate."}
                           </p>
                         </div>
                         <div className="table-status-chip">
                           <span>
                             {historicalReclassificationReport.status === "decision_required"
-                              ? "当前待提交选择"
-                              : "已应用选择"}
+                              ? "Pending choices"
+                              : "Applied choices"}
                           </span>
                           <strong>
                             {appliedHistoricalReclassificationDecisionCount}
@@ -3281,16 +3282,16 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       {historicalReclassificationReport.status === "decision_required" && (
                         <div className="monthly-update-reclassification-bulk">
                           <div>
-                            <strong>安全默认：保留当前 active 历史</strong>
+                            <strong>Default: keep Active history</strong>
                             <small>
-                              已为 {requiredHistoricalReclassificationCountries.length} 个国家应用待提交默认值；
-                              直接生成 Candidate 即可。只有应用选择并完成重建后，策略才会写入 Candidate。
+                              Countries with defaults: {requiredHistoricalReclassificationCountries.length}.
+                              You can now generate Candidate. Choices only take effect after the rebuild.
                             </small>
                           </div>
                           <div
                             className="monthly-update-reclassification-bulk-actions"
                             role="group"
-                            aria-label="批量设置所有国家的历史数据处理方式"
+                            aria-label="Set history choices for all countries"
                           >
                             <button
                               type="button"
@@ -3304,7 +3305,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                               }
                               onClick={() => handleSetAllHistoricalReclassificationDecisions("keep_active")}
                             >
-                              全部保留 active 历史
+                              Keep Active history for all
                             </button>
                             <button
                               type="button"
@@ -3316,15 +3317,15 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                               }
                               onClick={() => handleSetAllHistoricalReclassificationDecisions("use_latest")}
                             >
-                              高风险：全部使用上传覆盖历史
+                              High risk: replace history for all countries
                             </button>
                           </div>
                         </div>
                       )}
                       {missingHistoricalReclassificationCountries.length > 0 && (
                         <div className="alert alert-warning">
-                          以下国家没有可用的 keep_active 默认策略，不能生成 Candidate：
-                          {missingHistoricalReclassificationCountries.join("、")}。请先修复后端决策契约。
+                          Candidate cannot be generated because keep_active is unavailable for:
+                          {missingHistoricalReclassificationCountries.map(englishLabel).join(", ")}. Fix the decision contract on the server first.
                         </div>
                       )}
                       {historicalReclassificationReport.status === "resolved" && (
@@ -3336,10 +3337,10 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                         }>
                           {hasRecordedResolvedHistoricalReclassificationDecisions
                             && hasVerifiedResolvedKeepActiveDecisions
-                            ? "历史处理已应用。核对完整结果后确认发布；Active 尚未改变。"
+                            ? "Choices applied. Review the complete result before publication. Active has not changed."
                             : !hasRecordedResolvedHistoricalReclassificationDecisions
-                              ? "缺少部分国家的历史选择，暂不能发布；请刷新 Review。"
-                              : "keep_active 最终复核缺失或失败，暂不能发布；请查看 SC011。"}
+                              ? "Some countries need history choices. Refresh the review before publishing."
+                              : "The final keep_active check is missing or failed. Check SC011 before publishing."}
                         </div>
                       )}
                       <div className="monthly-update-reclassification-list">
@@ -3360,24 +3361,24 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                             >
                               <div className="monthly-update-reclassification-country-head">
                                 <div>
-                                  <h4>{countryReport.country}</h4>
+                                  <h4>{englishLabel(countryReport.country)}</h4>
                                   <p>
-                                    比较至 {countryReport.comparedThrough || "-"} ·
-                                    {" "}{formatMonthlyUpdateNumber(countryReport.historicalMonthCount)} 个历史月份
+                                    Compared through {countryReport.comparedThrough || "-"} ·
+                                    {" "}{formatMonthlyUpdateNumber(countryReport.historicalMonthCount)} historical months
                                   </p>
                                 </div>
                                 <div className="monthly-update-reclassification-kpis">
                                   <span>
-                                    组合差异格
+                                    Changed combinations
                                     <strong>{formatMonthlyUpdateNumber(countryReport.jointMismatchCellCount)}</strong>
                                   </span>
                                   <span>
-                                    重新分桶销量
+                                    Reclassified sales
                                     <strong>{formatMonthlyUpdateNumber(countryReport.jointMovedSales)}</strong>
                                   </span>
                                   <span className={countryReport.monthlyTotalsStable ? "is-safe" : "is-danger"}>
-                                    逐月总销量
-                                    <strong>{countryReport.monthlyTotalsStable ? "一致" : "不一致"}</strong>
+                                    Monthly sales totals
+                                    <strong>{countryReport.monthlyTotalsStable ? "Match" : "Mismatch"}</strong>
                                   </span>
                                 </div>
                               </div>
@@ -3390,7 +3391,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                                     resolvingHistoricalReclassificationJobId === selectedJob.jobId
                                   }
                                 >
-                                  <legend>选择 {countryReport.country} 的历史数据处理方式</legend>
+                                  <legend>Select {englishLabel(countryReport.country)} history policy</legend>
                                   {countryReport.allowedDecisions.map((decision) => (
                                     <label
                                       key={decision}
@@ -3427,11 +3428,10 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                                       id={riskDescriptionId}
                                       className="alert alert-danger monthly-update-reclassification-risk"
                                     >
-                                      本次上传与 active 的历史逐月总销量不一致。
-                                      选择「使用本次上传覆盖历史」会替换截至 {countryReport.comparedThrough || "active latest"} 的
-                                      {" "}{formatMonthlyUpdateNumber(countryReport.historicalMonthCount)} 个已发布月份，包括销量与分类；
-                                      历史 Dashboard、同比和份额会变化。选择「保留当前 active 历史」则历史不变。
-                                      当前默认保留 active；只有切换为覆盖并完成后续批准与 Publish 才会改变历史。
+                                      Monthly totals differ from Active. Replacing history through {countryReport.comparedThrough || "the latest month in Active"} affects
+                                      {" "}{formatMonthlyUpdateNumber(countryReport.historicalMonthCount)} published months, including sales and classifications.
+                                      Past dashboards, year-over-year comparisons and shares will change.
+                                      Keep Active history (default) to leave them unchanged. Overwrites require approval and publication.
                                     </div>
                                   )}
                                 </fieldset>
@@ -3452,13 +3452,13 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                                 }>
                                   {countryReport.decision === "use_latest"
                                     ? countryReport.monthlyTotalsStable
-                                      ? "已应用选择：当前完整 Candidate 使用本次 washed 文件中的历史分析分类，国家逐月总量与 active 一致。"
-                                      : "高风险选择已应用：当前完整 Candidate 以本次 washed 文件整国覆盖已发布历史，包括历史销量和分析分类；尚未修改 active。若后续批准并 Publish，历史 Dashboard、同比和份额会变化。"
+                                      ? "Choice applied: Candidate uses the uploaded historical classifications. Monthly country totals match Active."
+                                      : "High-risk choice applied: Candidate replaces the country's historical sales and classifications with the cleaned file. Active is unchanged. Past dashboards, year-over-year comparisons and shares will change after approval and publication."
                                     : countryReport.decision === "keep_active"
                                       ? keepActiveValidation?.status === "pass"
-                                        ? "最终 Candidate 复核通过：已保留当前 active 历史，active latest 之后月份来自本次上传。"
-                                        : "keep_active 选择已记录，但最终 Candidate 历史复核缺失或失败；当前不能批准 Publish。"
-                                      : "当前报告已标记 resolved，但未返回该国家的已应用选择；请刷新 Review 后再批准。"}
+                                        ? "Candidate verified: Active history retained. Newer months come from this upload."
+                                        : "keep_active was recorded but final verification is missing or failed. Approval is blocked."
+                                      : "The report is marked resolved but this country's applied choice is missing. Refresh the review before approving."}
                                 </div>
                               )}
 
@@ -3466,11 +3466,11 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                                 <table className="data-table">
                                   <thead>
                                     <tr>
-                                      <th>分析字段</th>
-                                      <th>差异格</th>
-                                      <th>重新分桶销量</th>
-                                      <th>主要旧值</th>
-                                      <th>主要新值</th>
+                                      <th>Analysis field</th>
+                                      <th>Changed cells</th>
+                                      <th>Reclassified sales</th>
+                                      <th>Top previous values</th>
+                                      <th>Top new values</th>
                                     </tr>
                                   </thead>
                                   <tbody>
@@ -3497,22 +3497,20 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
 
                               <details className="monthly-update-reclassification-details">
                                 <summary>
-                                  查看可精确配对的 old → new 明细
-                                  （展示 {formatMonthlyUpdateNumber(countryReport.exactChanges.length)}
-                                  /{formatMonthlyUpdateNumber(countryReport.exactChangeCount)} 项）
+                                  View exact matches: old → new ({formatMonthlyUpdateNumber(countryReport.exactChanges.length)}/{formatMonthlyUpdateNumber(countryReport.exactChangeCount)} items)
                                 </summary>
                                 {countryReport.exactChanges.length === 0 ? (
-                                  <div className="crud-empty-state">暂无可精确配对的变化</div>
+                                  <div className="crud-empty-state">No exact matches available</div>
                                 ) : (
                                   <div className="table-wrapper">
                                     <table className="data-table">
                                       <thead>
                                         <tr>
-                                          <th>字段</th>
+                                          <th>Field</th>
                                           <th>Make / Model</th>
                                           <th>Old → New</th>
-                                          <th>月份</th>
-                                          <th>销量</th>
+                                          <th>Month</th>
+                                          <th>Sales</th>
                                         </tr>
                                       </thead>
                                       <tbody>
@@ -3555,18 +3553,18 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                               </details>
                               {countryReport.truncation.truncated && (
                                 <div className="alert alert-info">
-                                  为控制 Review 体积，页面最多展示
+                                  For readability, this review shows up to
                                   {" "}{formatMonthlyUpdateNumber(countryReport.truncation.exactChangeLimit)}
-                                  {" "}条精确变化，并为每个方向展示前
+                                  {" "}exact changes and the top
                                   {" "}{formatMonthlyUpdateNumber(
                                     countryReport.truncation.valueLimitPerDirection
-                                  )} 个主要值；上方总数仍为完整统计。
+                                  )} values in each direction. Totals above include all changes.
                                 </div>
                               )}
                               {countryReport.complexChangeCount > 0 && (
                                 <div className="alert alert-info">
-                                  另有 {formatMonthlyUpdateNumber(countryReport.complexChangeCount)} 项属于合并、
-                                  拆分或交叉抵消，无法可靠地一一配对；请选择时以字段汇总和洗数说明为准。
+                                  Another {formatMonthlyUpdateNumber(countryReport.complexChangeCount)} changes involve merges, splits or offsets that cannot be paired reliably. Use the field summary and data preparation notes to decide.
+
                                 </div>
                               )}
                             </article>
@@ -3589,7 +3587,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                     <article className="monthly-update-summary-card">
                       <span>Conflict samples</span>
                       <strong>{formatMonthlyUpdateNumber(reviewBundle.conflictSampleCount)}</strong>
-                      <small>{availableReviewCountries.join(", ") || "-"}</small>
+                      <small>{availableReviewCountries.map(englishLabel).join(", ") || "-"}</small>
                     </article>
                     <article className="monthly-update-summary-card">
                       <span>Refresh status</span>
@@ -3608,7 +3606,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                           >
                             {availableReviewCountries.map((country) => (
                               <option key={country} value={country}>
-                                {country}
+                                {englishLabel(country)}
                               </option>
                             ))}
                           </select>
@@ -3619,7 +3617,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       <div className="monthly-update-summary-grid" style={{ marginBottom: 16 }}>
                         <article className="monthly-update-summary-card">
                           <span>Selected country</span>
-                          <strong>{activeReviewCountry || "-"}</strong>
+                          <strong>{englishLabel(activeReviewCountry || "-")}</strong>
                           <small>
                             candidate {activeFreshnessSummary?.newLatestMonth || "-"}
                             {" / "}
@@ -3636,7 +3634,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                         <article className="monthly-update-summary-card">
                           <span>Added months</span>
                           <strong>{formatMonthlyUpdateNumber(activeCoverageSummary?.addedMonths.length ?? 0)}</strong>
-                          <small>{activeCoverageSummary?.addedMonths.join(", ") || "无新增月份"}</small>
+                          <small>{activeCoverageSummary?.addedMonths.join(", ") || "No new months"}</small>
                         </article>
                         <article className="monthly-update-summary-card">
                           <span>Change rate</span>
@@ -3673,9 +3671,9 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       </div>
                     )}
                     {!activeReviewCountry ? (
-                      <div className="crud-empty-state">先选择一个国家查看逐月销量</div>
+                      <div className="crud-empty-state">Select a country to view monthly sales</div>
                     ) : !activeMonthlySalesSummary || activeMonthlySalesSummary.rows.length === 0 ? (
-                      <div className="crud-empty-state">当前国家暂无逐月销量汇总</div>
+                      <div className="crud-empty-state">No monthly sales summary for this country</div>
                     ) : (
                       <div className="table-wrapper">
                         <table className="data-table">
@@ -3710,7 +3708,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                   <div>
                     <div className="card-title">Review Findings</div>
                     {reviewBundle.reviewFindings.length === 0 ? (
-                      <div className="crud-empty-state">暂无需要人工确认的 findings</div>
+                      <div className="crud-empty-state">No findings need manual review</div>
                     ) : (
                       <div className="table-wrapper">
                         <table className="data-table">
@@ -3721,7 +3719,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                               <th>Rule</th>
                               <th>Message</th>
                               <th>Details</th>
-                              <th>给洗数方反馈</th>
+                              <th>Feedback for data preparation</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -3730,7 +3728,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                               return (
                                 <tr key={findingKey}>
                                   <td>{finding.severity}</td>
-                                  <td>{finding.target || "-"}</td>
+                                  <td>{englishLabel(finding.target || "-")}</td>
                                   <td>{finding.ruleId || "-"}</td>
                                   <td>{finding.message || "-"}</td>
                                   <td>{formatReviewMetrics(finding.metrics)}</td>
@@ -3747,7 +3745,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                                             });
                                           }}
                                         >
-                                          {copiedSourceFeedbackKey === findingKey ? "已复制" : "复制反馈"}
+                                          {copiedSourceFeedbackKey === findingKey ? "Copied" : "Copy feedback"}
                                         </button>
                                       </div>
                                     ) : "-"}
@@ -3764,7 +3762,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                     <div className="card-title">Conflict Samples</div>
                     {activeConflictSamples.length === 0 ? (
                       <div className="crud-empty-state">
-                        当前国家暂无字段级样本；可先参考下方 sample key snapshots。后续新任务会按国家保留样本。
+                        No field samples for this country yet. See sample key snapshots below. New jobs retain samples by country.
                       </div>
                     ) : (
                       <div className="table-wrapper">
@@ -3781,7 +3779,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                           <tbody>
                             {activeConflictSamples.map((sample, index) => (
                               <tr key={`${sample.country}-${index}`}>
-                                <td>{sample.country || "-"}</td>
+                                <td>{englishLabel(sample.country || "-")}</td>
                                 <td>{formatConflictSampleBusinessKey(sample.businessKey)}</td>
                                 <td>{sample.changedFields.join(", ") || "-"}</td>
                                 <td title={sample.oldValueDigest || undefined}>
@@ -3828,7 +3826,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                   <div>
                     <div className="card-title">Review Checklist</div>
                     <pre className="monthly-update-pre">
-                      {reviewBundle.checklistMarkdown || "暂无 checklist 输出"}
+                      {reviewBundle.checklistMarkdown || "No checklist available"}
                     </pre>
                   </div>
                 </div>
@@ -3837,7 +3835,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
               <div>
                 <div className="card-title">Artifacts</div>
                 {artifactEntries.length === 0 ? (
-                  <div className="crud-empty-state">暂无产物路径</div>
+                  <div className="crud-empty-state">No output paths</div>
                 ) : (
                   <dl className="monthly-update-artifact-list">
                     {artifactEntries.map(([label, value]) => (
@@ -3868,7 +3866,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
               <div>
                 <div className="card-title">Log Tail</div>
                 <pre className="monthly-update-pre monthly-update-log">
-                  {selectedJob.logTail || "暂无日志输出"}
+                  {selectedJob.logTail || "No logs available"}
                 </pre>
               </div>
             </div>

@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
@@ -80,9 +81,9 @@ const VISIBLE_HINT = 22;       // px visible when auto-hidden at edge
 const SNAP_THRESHOLD = 70;     // px from edge to trigger snap
 const AUTO_HIDE_MS = 5000;     // ms idle before auto-hiding
 const WIDGET_SIZE_PRESETS = [
-  { id: "compact", label: "紧凑", width: 360, height: 500 },
-  { id: "default", label: "标准", width: 420, height: 620 },
-  { id: "expanded", label: "展开", width: 520, height: 760 },
+  { id: "compact", label: "Compact", width: 360, height: 500 },
+  { id: "default", label: "Standard", width: 420, height: 620 },
+  { id: "expanded", label: "Expanded", width: 520, height: 760 },
 ] as const;
 
 type WidgetSizePresetId = typeof WIDGET_SIZE_PRESETS[number]["id"];
@@ -90,13 +91,13 @@ type WidgetSizePresetId = typeof WIDGET_SIZE_PRESETS[number]["id"];
 function formatOpsTime(value: string | null | undefined): string {
   const text = String(value ?? "").trim();
   if (!text) {
-    return "未同步";
+    return "Not synced";
   }
   const parsed = new Date(text);
   if (Number.isNaN(parsed.getTime())) {
     return text;
   }
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat("en-GB", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -413,7 +414,7 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onMouseEnter={onFabHover}
-        aria-label="打开国家助手"
+        aria-label="Open country assistant"
       >
         <AssistantMark active={false} size={FAB_SIZE - 8} />
         {unreadCount > 0 ? (
@@ -446,25 +447,25 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
           <button
             type="button"
             className="ccw-resize-handle"
-            aria-label="从左上角细调助手窗口"
-            title="从左上角细调窗口"
+            aria-label="Resize the assistant from the top left"
+            title="Resize from the top left"
             onPointerDown={onResizePointerDown}
             onPointerMove={onResizePointerMove}
             onPointerUp={onResizePointerUp}
           />
           <div className="ccw-popup-header-info">
-            <strong>国家助手</strong>
+            <strong>Country assistant</strong>
             <span className="ccw-popup-provider">{providerSummary}</span>
           </div>
           <div className="ccw-popup-header-actions">
-            <Link to="/copilot" className="btn btn-sm btn-secondary" title="全屏工作台">
+            <Link to="/copilot" className="btn btn-sm btn-secondary" title="Full-screen workspace">
               ⛶
             </Link>
             <button
               type="button"
               className="ccw-close-btn"
               onClick={() => setWidgetExpanded(false)}
-              aria-label="关闭助手"
+              aria-label="Close assistant"
             >
               ✕
             </button>
@@ -476,16 +477,16 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
             value={selectedCountry}
             onChange={(e) => setSelectedCountry(e.target.value)}
             disabled={sending}
-            aria-label="选择国家"
+            aria-label="Select country"
           >
             {countryOptions.map((item) => (
               <option key={item.value} value={item.value}>
-                {item.label}
+                {englishLabel(item.label)}
               </option>
             ))}
           </select>
           <CountryChatModelSelect compact />
-          <div className="ccw-size-control" aria-label="窗口大小">
+          <div className="ccw-size-control" aria-label="Window size">
             {WIDGET_SIZE_PRESETS.map((preset) => (
               <button
                 key={preset.id}
@@ -493,7 +494,7 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
                 className={`ccw-size-btn${activeWidgetPreset === preset.id ? " is-active" : ""}`}
                 onClick={() => applyWidgetPreset(preset.id)}
                 disabled={sending}
-                aria-label={`切换到${preset.label}窗口`}
+                aria-label={`Switch to ${preset.label} window`}
                 title={preset.label}
               >
                 {preset.label}
@@ -523,11 +524,11 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
       <div className="ccw-transcript">
         {loadingMetadata && !metadata ? (
           <div className="ccw-empty">
-            <p>正在准备助手…</p>
+            <p>Preparing assistant…</p>
           </div>
         ) : messages.length === 0 ? (
           <div className="ccw-empty">
-            <p>从当前国家直接问市场趋势、定价、续航或竞品。</p>
+            <p>Ask about market trends, pricing, range or competitors in this country.</p>
           </div>
         ) : (
           messages.map((message) => (
@@ -564,7 +565,7 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
           <span className={`copilot-ops-pill${newsStatus?.stale ? " is-stale" : ""}`}>
             {newsStatus?.hasSnapshot
               ? `${newsStatus.summaryProvider ?? "snapshot"} · ${formatOpsTime(newsStatus.syncTimestamp)}`
-              : "尚无新闻快照"}
+              : "No news snapshot yet"}
           </span>
           <button
             type="button"
@@ -574,7 +575,7 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
             }}
             disabled={refreshingNews || sending}
           >
-            {refreshingNews ? "刷新中…" : "在线刷新新闻"}
+            {refreshingNews ? "Refreshing…" : "Refresh news"}
           </button>
           {latestResponse ? (
             <button
@@ -585,7 +586,7 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
               }}
               disabled={refreshingNews || sending}
             >
-              刷新后重答
+              Refresh and answer again
             </button>
           ) : null}
         </div>
@@ -605,7 +606,7 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
                 void sendQuestion();
               }
             }}
-            placeholder="输入问题…"
+            placeholder="Ask a question…"
             rows={2}
             disabled={sending || !selectedCountry}
           />
@@ -616,7 +617,7 @@ function CountryChatWidgetInner({ countryChat }: { countryChat: CountryChatConte
               void sendQuestion();
             }}
             disabled={sending || !selectedCountry || !draft.trim()}
-            aria-label="发送"
+            aria-label="Send"
           >
             {sending ? (
               <span className="ccw-spinner" />

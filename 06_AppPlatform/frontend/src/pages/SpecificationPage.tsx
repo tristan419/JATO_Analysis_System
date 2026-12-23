@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
@@ -219,18 +220,18 @@ export function SpecificationPage() {
         collapsed={sidebarCollapsed}
         onToggle={() => setSidebarCollapsed((current) => !current)}
         kicker="02 / Filter Stack"
-        title="规格明细"
+        title="Specifications"
         summary={activeFilterSummary}
-        expandedLabel="展开规格筛选面板"
-        collapsedLabel="收起规格筛选面板"
+        expandedLabel="Expand specification filters"
+        collapsedLabel="Collapse specification filters"
         expandedTitle="Expand specification filters"
         collapsedTitle="Collapse specification filters"
         className="sidebar sidebar-panel"
       >
         <div className="sidebar-header">
           <span className="panel-kicker">02 / Filter Stack</span>
-          <h2>规格明细</h2>
-          <p>共享 Dashboard 的筛选口径，只在这里承载明细表、列选择和 CSV 导出。</p>
+          <h2>Specifications</h2>
+          <p>Choose columns and export records using the dashboard filters.</p>
         </div>
 
         <div className="sidebar-meta">
@@ -250,10 +251,10 @@ export function SpecificationPage() {
 
         <div className="sidebar-actions">
           <Link className="btn btn-secondary" to={dashboardHref}>
-            返回 Dashboard
+            Back to Dashboard
           </Link>
           <button className="btn btn-ghost" onClick={resetFilters}>
-            重置筛选
+            Reset filters
           </button>
         </div>
 
@@ -272,15 +273,15 @@ export function SpecificationPage() {
       <section className="content specification-content">
         <PageBannerStack
           items={[
-            ...(combinedError ? [{ id: "specification-error", tone: "error" as const, title: "Specification 加载失败", message: combinedError }] : []),
+            ...(combinedError ? [{ id: "specification-error", tone: "error" as const, title: "Could not load specifications", message: combinedError }] : []),
           ]}
         />
 
         <CollapsibleDeckHero
           collapsed={heroCollapsed}
           onToggle={() => setHeroCollapsed((current) => !current)}
-          expandedLabel="展开规格概览面板"
-          collapsedLabel="收起规格概览面板"
+          expandedLabel="Expand specification summary"
+          collapsedLabel="Collapse specification summary"
           expandedTitle="Expand specification overview"
           collapsedTitle="Collapse specification overview"
           className="header-card dashboard-hero specification-deck-hero"
@@ -340,25 +341,25 @@ export function SpecificationPage() {
 
         <div className="metrics-grid">
           <div className="kpi-card">
-            <span className="kpi-label">筛选后记录数</span>
+            <span className="kpi-label">Filtered records</span>
             <strong className="kpi-value">
               {overview?.kpis.totalRows?.toLocaleString() ?? "-"}
             </strong>
           </div>
           <div className="kpi-card">
-            <span className="kpi-label">品牌数</span>
+            <span className="kpi-label">Brands</span>
             <strong className="kpi-value">
               {overview?.kpis.brandCount?.toLocaleString() ?? "-"}
             </strong>
           </div>
           <div className="kpi-card">
-            <span className="kpi-label">Model 数</span>
+            <span className="kpi-label">Models</span>
             <strong className="kpi-value">
               {overview?.kpis.modelCount?.toLocaleString() ?? "-"}
             </strong>
           </div>
           <div className="kpi-card">
-            <span className="kpi-label">Version 数</span>
+            <span className="kpi-label">Versions</span>
             <strong className="kpi-value">
               {overview?.kpis.versionCount?.toLocaleString() ?? "-"}
             </strong>
@@ -367,8 +368,8 @@ export function SpecificationPage() {
 
         {sharedLoading && !overview && (
           <PageLoadingShell
-            label="正在初始化规格页"
-            detail="复用共享筛选作用域，并同步概览指标与首屏字段配置"
+            label="Loading specifications"
+            detail="Applying shared filters and loading summary metrics and columns"
             kicker="Spec"
           />
         )}
@@ -378,7 +379,7 @@ export function SpecificationPage() {
             <div className="analysis-deck-copy">
               <span className="panel-kicker">03 / Detail Grid</span>
               <h3>Specification Detail Preview</h3>
-              <p>列选择、分页和 CSV 导出在本页集中处理，适合在共享筛选口径下做按需明细查询和字段投影。</p>
+              <p>Choose which fields to display and export.</p>
               <div className="analysis-chip-row">
                 <span className="analysis-chip">{activeFilterSummary}</span>
                 <span className="analysis-chip">Visible columns {visibleCols.length}</span>
@@ -395,17 +396,17 @@ export function SpecificationPage() {
               <div className="analysis-deck-stat">
                 <span className="analysis-deck-stat-label">Selected Columns</span>
                 <strong className="analysis-deck-stat-value">{String(selectedCols.length).padStart(2, "0")}</strong>
-                <span className="analysis-deck-stat-subvalue">自动补齐默认关键列</span>
+                <span className="analysis-deck-stat-subvalue">Includes default columns</span>
               </div>
               <div className="analysis-deck-stat">
                 <span className="analysis-deck-stat-label">Row Volume</span>
                 <strong className="analysis-deck-stat-value">{detailDeckRows.toLocaleString()}</strong>
-                <span className="analysis-deck-stat-subvalue">当前筛选下总记录数</span>
+                <span className="analysis-deck-stat-subvalue">Total filtered records</span>
               </div>
               <div className="analysis-deck-stat">
                 <span className="analysis-deck-stat-label">Page Window</span>
                 <strong className="analysis-deck-stat-value">{detailDeckPageLabel}</strong>
-                <span className="analysis-deck-stat-subvalue">分页状态与导出共用同一列配置</span>
+                <span className="analysis-deck-stat-subvalue">The table and export use the same columns</span>
               </div>
             </div>
           </div>
@@ -414,7 +415,7 @@ export function SpecificationPage() {
             <div className="detail-toolbar specification-toolbar">
               <div className="detail-toolbar-cluster">
                 <button className="btn btn-accent" disabled={!selectedCols.length || detailLoading} onClick={exportCsv}>
-                  CSV 下载
+                  Download CSV
                 </button>
                 <label className="toolbar-checkbox">
                   <input
@@ -422,12 +423,12 @@ export function SpecificationPage() {
                     checked={excludeZeroSales}
                     onChange={(event) => setExcludeZeroSales(event.target.checked)}
                   />
-                  仅显示有销量版型
+                  Only versions with sales
                 </label>
               </div>
               <div className="detail-toolbar-cluster detail-toolbar-cluster--push">
                 <div className="filter-group">
-                  <label>每页</label>
+                  <label>Rows per page</label>
                   <select
                     value={detailPageSize}
                     onChange={(event) => setDetailPageSize(Number(event.target.value))}
@@ -445,7 +446,7 @@ export function SpecificationPage() {
             <div className="analysis-subsection-head">
               <div>
                 <div className="analysis-subsection-title">Column Projection</div>
-                <p className="analysis-inline-note">点击列名切换可见字段。当前未选择时，会自动显示默认关键列。</p>
+                <p className="analysis-inline-note">Select column names to show or hide fields. Clear all selections to restore the defaults.</p>
               </div>
             </div>
             <div className="col-picker">
@@ -461,7 +462,7 @@ export function SpecificationPage() {
                     )
                   }
                 >
-                  {column}
+                  {englishLabel(column)}
                 </span>
               ))}
             </div>
@@ -471,14 +472,14 @@ export function SpecificationPage() {
             <div className="analysis-subsection-head">
               <div>
                 <div className="analysis-subsection-title">Detail Table</div>
-                <p className="analysis-inline-note">当前显示第 {detail?.page ?? detailPage} 页，按共享筛选结果回填明细与导出范围。</p>
+                <p className="analysis-inline-note">Page {detail?.page ?? detailPage}. Filters apply to both the table and export.</p>
               </div>
             </div>
 
             {detailLoading && (
               <LoadingSurface
-                label="正在刷新明细"
-                detail="按当前列选择、分页和销量过滤条件更新结果"
+                label="Updating records"
+                detail="Applying columns, page size and sales filters"
                 kicker="Detail"
               />
             )}
@@ -489,7 +490,7 @@ export function SpecificationPage() {
                   <thead>
                     <tr>
                       {visibleCols.map((column) => (
-                        <th key={column}>{column}</th>
+                        <th key={column}>{englishLabel(column)}</th>
                       ))}
                     </tr>
                   </thead>
@@ -498,7 +499,7 @@ export function SpecificationPage() {
                       <tr key={index}>
                         {visibleCols.map((column) => (
                           <td key={column}>
-                            {String((row as Record<string, unknown>)[column] ?? "")}
+                            {englishLabel(String((row as Record<string, unknown>)[column] ?? ""))}
                           </td>
                         ))}
                       </tr>
@@ -509,7 +510,7 @@ export function SpecificationPage() {
                           colSpan={Math.max(visibleCols.length, 1)}
                           className="table-empty-cell"
                         >
-                          当前筛选下暂无明细数据
+                          No records match the filters
                         </td>
                       </tr>
                     )}
@@ -520,7 +521,7 @@ export function SpecificationPage() {
 
             <div className="pagination">
               <span className="pagination-status">
-                第 {detail?.page ?? detailPage} 页 · 共 {(detail?.total ?? 0).toLocaleString()} 条
+                Page {detail?.page ?? detailPage} · {(detail?.total ?? 0).toLocaleString()} records
               </span>
               <div className="btn-group">
                 <button
@@ -528,14 +529,14 @@ export function SpecificationPage() {
                   disabled={!canPage || detailPage <= 1}
                   onClick={() => setDetailPage(detailPage - 1)}
                 >
-                  上一页
+                  Previous
                 </button>
                 <button
                   className="btn btn-sm btn-secondary"
                   disabled={!canPage || detailPage * detailPageSize >= detailDeckRows}
                   onClick={() => setDetailPage(detailPage + 1)}
                 >
-                  下一页
+                  Next
                 </button>
               </div>
             </div>

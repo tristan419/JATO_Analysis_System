@@ -11,6 +11,7 @@ import { AgGridReact } from "ag-grid-react";
 import { useSearchParams } from "react-router-dom";
 
 import { api } from "../api/client";
+import { englishLabel } from "../utils/englishLabel";
 import { DeckExportDrawer, DeckFloatingDrawer } from "../components/deckControls";
 import { DeckSubpageNav } from "../components/DeckSubpageNav";
 import { PageLoadingShell } from "../components/PageFeedback";
@@ -148,12 +149,12 @@ interface HeroProductPricePanelGridRow {
 }
 
 const HERO_PAGE_ITEMS: Array<{ key: HeroProductPageKey; code: string; label: string; sublabel: string }> = [
-  { key: "benchmark", code: "01", label: "Benchmark", sublabel: "动总对标" },
-  { key: "benchmarkWithChannel", code: "02", label: "Channel Benchmark", sublabel: "渠道对标" },
-  { key: "topTrend", code: "03", label: "Top Trend", sublabel: "Top 趋势" },
-  { key: "topDistribution", code: "04", label: "Top Markets", sublabel: "Top 分布" },
-  { key: "heroTrend", code: "05", label: "China Trend", sublabel: "中国车趋势" },
-  { key: "heroDistribution", code: "06", label: "China Markets", sublabel: "中国车分布" },
+  { key: "benchmark", code: "01", label: "Benchmark", sublabel: "Powertrains" },
+  { key: "benchmarkWithChannel", code: "02", label: "Channel Benchmark", sublabel: "Channels" },
+  { key: "topTrend", code: "03", label: "Top Trend", sublabel: "Top models" },
+  { key: "topDistribution", code: "04", label: "Top Markets", sublabel: "Country mix" },
+  { key: "heroTrend", code: "05", label: "China Trend", sublabel: "Chinese models" },
+  { key: "heroDistribution", code: "06", label: "China Markets", sublabel: "Country mix" },
 ];
 
 const DEFAULT_HERO_EXPORT: ExportSettings = {
@@ -174,17 +175,17 @@ const DEFAULT_HERO_LAYOUTS: Record<HeroProductPageKey, SlideLayoutSettings> = {
   heroDistribution: DEFAULT_SLIDE_LAYOUT,
 };
 const SALES_MODES: Array<{ value: HeroProductSalesMode; label: string }> = [
-  { value: "month", label: "当月" },
+  { value: "month", label: "Current month" },
   { value: "ytd", label: "YTD" },
-  { value: "rolling12", label: "近12月" },
+  { value: "rolling12", label: "Rolling 12 months" },
 ];
 const PRICE_SOURCES: Array<{ value: HeroProductPriceSource; label: string }> = [
-  { value: "msrp", label: "MSRP 抓取价" },
-  { value: "jato", label: "JATO 价格" },
+  { value: "msrp", label: "Tracked MSRP" },
+  { value: "jato", label: "JATO price" },
 ];
 const DISTRIBUTION_LAYOUTS: Array<{ value: HeroProductDistributionLayout; label: string }> = [
-  { value: "ranked", label: "独立排序" },
-  { value: "aligned", label: "国家对齐" },
+  { value: "ranked", label: "Rank by model" },
+  { value: "aligned", label: "Align countries" },
 ];
 const DEFAULT_HERO_PRODUCT_FUEL_TYPES = ["BEV"];
 const FALLBACK_HERO_PRODUCT_FUEL_OPTIONS: MarketScanCountryOption[] = [
@@ -199,19 +200,19 @@ const HERO_PRODUCT_TOP_N_PRESETS = [10, 20, 30] as const;
 const HERO_PRODUCT_MIN_TOP_N = 10;
 const HERO_PRODUCT_MAX_TOP_N = 30;
 const HERO_PRODUCT_SPEC_COLUMN_OPTIONS: Array<{ key: HeroProductSystemSpecColumnKey; label: string }> = [
-  { key: "brand", label: "品牌" },
-  { key: "model", label: "车型" },
-  { key: "sales", label: "销量" },
-  { key: "sharePct", label: "份额" },
+  { key: "brand", label: "Brand" },
+  { key: "model", label: "Model" },
+  { key: "sales", label: "Sales" },
+  { key: "sharePct", label: "Share" },
   { key: "yoy", label: "YoY" },
   { key: "fourWd", label: "4WD" },
   { key: "business", label: "Business" },
-  { key: "rangeKm", label: "续航" },
-  { key: "batteryKwh", label: "电池" },
-  { key: "consumptionKwh100km", label: "电耗" },
-  { key: "accelerationSec", label: "零百" },
-  { key: "chargingText", label: "充电" },
-  { key: "price", label: "价格" },
+  { key: "rangeKm", label: "Range" },
+  { key: "batteryKwh", label: "Battery" },
+  { key: "consumptionKwh100km", label: "Consumption" },
+  { key: "accelerationSec", label: "0–100 km/h" },
+  { key: "chargingText", label: "Charging" },
+  { key: "price", label: "Price" },
 ];
 const ALL_HERO_PRODUCT_SPEC_COLUMNS = HERO_PRODUCT_SPEC_COLUMN_OPTIONS.map((option) => option.key);
 const DEFAULT_HERO_PRODUCT_SPEC_COLUMNS: HeroProductSystemSpecColumnKey[] = [
@@ -325,8 +326,8 @@ function isEditableSpecGridField(field: string | undefined): field is HeroProduc
 }
 
 function salesModeColumnPrefix(mode: HeroProductSalesMode): string {
-  if (mode === "month") return "当月";
-  if (mode === "rolling12") return "近12月";
+  if (mode === "month") return "Current month";
+  if (mode === "rolling12") return "Rolling 12 months";
   return "YTD";
 }
 
@@ -353,7 +354,7 @@ function sanitizeCustomSpecColumnLabel(value: string): string {
 }
 
 function customSpecColumnLabelFromKey(key: HeroProductCustomSpecColumnKey): string {
-  return sanitizeCustomSpecColumnLabel(key.replace(/^custom:/, "")) || "自定义列";
+  return sanitizeCustomSpecColumnLabel(key.replace(/^custom:/, "")) || "Custom column";
 }
 
 function makeCustomSpecColumn(label: string, existingKeys: Iterable<HeroProductSpecColumnKey>): HeroProductSpecColumnOption | null {
@@ -503,7 +504,7 @@ function rowKey(row: Pick<HeroProductModelRow, "brand" | "model">, source: HeroP
 
 function priceStatusLabel(status: string): string {
   if (status === "manual_override") return "manual";
-  if (status === "missing") return "待录入";
+  if (status === "missing") return "Not entered";
   return "source";
 }
 
@@ -581,7 +582,7 @@ function channelMixText(row: HeroProductModelRow): string {
     const share = channelShare(row, channel);
     return share > 0 ? `${HERO_PRODUCT_CHANNEL_META[channel].label} ${formatWholePercent(share)}` : null;
   }).filter((value): value is string => Boolean(value));
-  return parts.length > 0 ? parts.join(" · ") : "渠道暂无";
+  return parts.length > 0 ? parts.join(" · ") : "No channel data";
 }
 
 function driveTotal(row: HeroProductModelRow): number {
@@ -701,22 +702,22 @@ function buildBenchmarkInsight(rows: HeroProductModelRow[], productRows: HeroPro
   const privateLeader = maxBy(rows, (row) => channelShare(row, "Private"));
   const fourWheelLeader = maxBy(rows, fourWheelShare);
   const missingSpecs = [
-    rangeLeader ? null : "续航",
-    accelerationLeader ? null : "零百",
-    priceLeader ? null : `${priceSource.toUpperCase()}价格`,
+    rangeLeader ? null : "Range",
+    accelerationLeader ? null : "0–100 km/h",
+    priceLeader ? null : `${priceSource.toUpperCase()} price`,
   ].filter((value): value is string => Boolean(value));
   const benchmarkHeadline = missingSpecs.length > 0
-    ? `${batteryLeader?.model ?? salesLeader?.model ?? "中国车型"}已有电池/销量基准，${missingSpecs.join("、")}仍待补齐；先用现有规格表定位对标缺口。`
-    : `${rangeLeader?.model ?? "续航领先车型"}续航领先，${accelerationLeader?.model ?? "性能领先车型"}零百最快；规格表用于定位动总、能耗和价格短板。`;
+      ? `${batteryLeader?.model ?? salesLeader?.model ?? "Chinese models"}: battery or sales data available. Missing: ${missingSpecs.join(", ")}.`
+      : `${rangeLeader?.model ?? "Range leader"} leads on range; ${accelerationLeader?.model ?? "Performance leader"} is quickest to 100 km/h.`;
   const rangeOrBatteryCard = rangeLeader
     ? { label: "Range", value: modelLabel(rangeLeader), detail: `${specDisplay(rangeLeader.specs.rangeKm, "km")}`, tone: "positive" as const }
-    : { label: "Battery", value: modelLabel(batteryLeader), detail: batteryLeader ? `${specDisplay(batteryLeader.specs.batteryKwh, "kWh")}` : "待补齐", tone: batteryLeader ? "positive" as const : "new" as const };
+    : { label: "Battery", value: modelLabel(batteryLeader), detail: batteryLeader ? `${specDisplay(batteryLeader.specs.batteryKwh, "kWh")}` : "Missing", tone: batteryLeader ? "positive" as const : "new" as const };
 
   if (showChannel) {
     return {
       eyebrow: "Channel judgement",
-      headline: `${privateLeader?.model ?? "Private主力"}零售占比${formatWholePercent(privateLeader ? channelShare(privateLeader, "Private") : null)}，${businessLeader?.model ?? "Business主力"}商务占比${formatWholePercent(businessLeader ? businessShare(businessLeader) : null)}。`,
-      summary: `左侧保留 ${topLabel} 销量排序和渠道结构，右侧用中国车型规格表复核续航、性能、充电和 ${priceSource.toUpperCase()} 价格，判断渠道放量是否有产品力支撑。`,
+      headline: `${privateLeader?.model ?? "Private leader"}: ${formatWholePercent(privateLeader ? channelShare(privateLeader, "Private") : null)} private sales. ${businessLeader?.model ?? "Business leader"}: ${formatWholePercent(businessLeader ? businessShare(businessLeader) : null)} business sales.`,
+      summary: `Compare the ${topLabel} sales and channel mix with Chinese models on range, performance, charging and ${priceSource.toUpperCase()} price.`,
       cards: [
         { label: "Private Leader", value: modelLabel(privateLeader), detail: `Private ${formatWholePercent(privateLeader ? channelShare(privateLeader, "Private") : null)}`, tone: "positive" },
         { label: "Business Leader", value: modelLabel(businessLeader), detail: `Business ${formatWholePercent(businessLeader ? businessShare(businessLeader) : null)}` },
@@ -729,11 +730,11 @@ function buildBenchmarkInsight(rows: HeroProductModelRow[], productRows: HeroPro
   return {
     eyebrow: "Powertrain benchmark",
     headline: benchmarkHeadline,
-    summary: `左侧复刻 ${topLabel} 销量基准，右侧中国车型下沉到续航、电池、电耗、零百、充电和 ${priceSource.toUpperCase()} 价格，先看结论再看单项差距。`,
+    summary: `Compare ${topLabel} sales with range, battery size, efficiency, acceleration, charging and ${priceSource.toUpperCase()} prices for Chinese models.`,
     cards: [
       rangeOrBatteryCard,
-      { label: "Acceleration", value: modelLabel(accelerationLeader), detail: accelerationLeader ? `${specDisplay(accelerationLeader.specs.accelerationSec, "s")}` : "待补齐", tone: accelerationLeader ? "positive" : "new" },
-      { label: "Price Floor", value: modelLabel(priceLeader), detail: priceLeader ? (formatPrice(selectedPrice(priceLeader, priceSource).value, selectedPrice(priceLeader, priceSource).currency) || "空白") : "空白" },
+      { label: "Acceleration", value: modelLabel(accelerationLeader), detail: accelerationLeader ? `${specDisplay(accelerationLeader.specs.accelerationSec, "s")}` : "Missing", tone: accelerationLeader ? "positive" : "new" },
+      { label: "Price Floor", value: modelLabel(priceLeader), detail: priceLeader ? (formatPrice(selectedPrice(priceLeader, priceSource).value, selectedPrice(priceLeader, priceSource).currency) || "Missing") : "Missing" },
       { label: "Sales Leader", value: modelLabel(salesLeader), detail: `${formatNumber(salesLeader?.sales)} units · MS ${formatPercent(salesLeader?.sharePct)}` },
     ],
   };
@@ -752,18 +753,18 @@ function buildTrendInsight(page: HeroProductDeckResponse["pages"]["topTrend"], p
   const risingDelta = risingSeries ? trendDelta(risingSeries) : null;
   const fallingDelta = fallingSeries ? trendDelta(fallingSeries) : null;
   const headline = variant === "hero"
-    ? `${seriesLabel(risingSeries)}中国车型拉升最明显，${seriesLabel(fallingSeries)}承压；价格变化需要和销量曲线同步解释。`
-    : `${seriesLabel(endLeader)}当前领先，${seriesLabel(risingSeries)}近窗口增量最大；政策退坡后重点看渠道和价格承接。`;
+    ? `${seriesLabel(risingSeries)} gained the most among Chinese models; ${seriesLabel(fallingSeries)} lost ground. Compare prices with sales trends.`
+    : `${seriesLabel(endLeader)} leads today; ${seriesLabel(risingSeries)} gained the most over this period.`;
 
   return {
     eyebrow: variant === "hero" ? "Hero model trend" : "Top model trend",
     headline,
-    summary: `上方用 Business / Private 渠道条解释结构差异，中间趋势线保留 TOP1 share 参照，右侧价格列可在 MSRP 抓取价和 JATO 价格之间切换。`,
+    summary: "Compare business and private channels against the leading model’s share. Switch between MSRP and JATO prices.",
     cards: [
       { label: "Current Leader", value: seriesLabel(endLeader), detail: `${formatNumber(endLeader ? lastTrendVolume(endLeader) : null)} units`, tone: "positive" },
       { label: "Biggest Rise", value: seriesLabel(risingSeries), detail: `${formatSignedNumber(risingDelta)} units`, tone: "positive" },
       { label: "Biggest Drop", value: seriesLabel(fallingSeries), detail: `${formatSignedNumber(fallingDelta)} units`, tone: "negative" },
-      { label: "Price Coverage", value: missingPriceCount > 0 ? `${missingPriceCount} 空白` : (priceLeader?.model ?? "-"), detail: missingPriceCount > 0 ? "等待 Editor 补录" : `最低 ${priceLeaderValue ? formatPrice(priceLeaderValue.value, priceLeaderValue.currency) : "-"}`, tone: missingPriceCount > 0 ? "new" : "neutral" },
+      { label: "Price Coverage", value: missingPriceCount > 0 ? `${missingPriceCount} Missing` : (priceLeader?.model ?? "-"), detail: missingPriceCount > 0 ? "Editor input needed" : `Lowest ${priceLeaderValue ? formatPrice(priceLeaderValue.value, priceLeaderValue.currency) : "-"}`, tone: missingPriceCount > 0 ? "new" : "neutral" },
     ],
   };
 }
@@ -775,13 +776,13 @@ function buildDistributionInsight(page: HeroProductDeckResponse["pages"]["topDis
   const coverageLeader = maxBy(items, (item) => item.countries.filter((country) => country.sales > 0).length);
   const fourWheelLeader = maxBy(items, distributionFourWheelShare);
   const headline = variant === "hero"
-    ? `${topCountry?.country ?? "核心市场"}是中国车型放量核心，${salesLeader?.model ?? "主力车型"}总量最高；同级判断要看国家覆盖和驱动结构。`
-    : `${topCountry?.country ?? "核心市场"}是 TOP 车型核心市场，${salesLeader?.model ?? "主力车型"}总量最高；优先识别 Western Europe 的前驱/4WD机会。`;
+    ? `${topCountry?.country ?? "The leading market"} drives Chinese model sales. ${salesLeader?.model ?? "The top model"} leads on volume. Compare reach and drivetrain mix.`
+    : `${topCountry?.country ?? "The leading market"} leads for top models. ${salesLeader?.model ?? "The top model"} has the highest volume. Check FWD and 4WD demand in Western Europe.`;
 
   return {
     eyebrow: variant === "hero" ? "Hero market split" : "Top market split",
     headline,
-    summary: "每列对应一个车型，每行下沉到国家销量，并用 front / rear / 4x4 堆叠条解释市场分布，避免只看全市场均值。",
+    summary: "Compare each model’s sales by country, split into front-, rear- and all-wheel drive.",
     cards: [
       { label: "Core Market", value: topCountry?.country ?? "-", detail: `${formatNumber(topCountry?.sales)} units`, tone: "positive" },
       { label: "Volume Leader", value: salesLeader?.model ?? "-", detail: `${formatNumber(salesLeader?.totalSales)} units`, tone: "positive" },
@@ -1245,8 +1246,8 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
     const trimmed = valueText.trim();
     const nextValue = trimmed ? Number(trimmed) : null;
     if (trimmed && (!Number.isFinite(nextValue) || Number(nextValue) < 0)) {
-      setSaveMessage("价格必须是大于等于 0 的数字。");
-      throw new Error("价格必须是大于等于 0 的数字。");
+      setSaveMessage("Enter a price of zero or more.");
+      throw new Error("Enter a price of zero or more.");
     }
     const current = selectedPricePayload(row.price, priceSource);
     try {
@@ -1266,7 +1267,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
         delete next[key];
         return next;
       });
-      setSaveMessage(nextValue === null ? "价格补录已清除。" : "价格已保存，所有人刷新后可见。");
+      setSaveMessage(nextValue === null ? "Price override cleared." : "Price saved. Refresh to see the change.");
       refreshDeck();
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
@@ -1298,7 +1299,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
         field_name: fieldName,
         field_value: trimmed || null,
       });
-      setSaveMessage(trimmed ? "规格已保存，所有人刷新后可见。" : "规格补录已清除。");
+      setSaveMessage(trimmed ? "Specifications saved. Refresh to see the change." : "Specification override cleared.");
       refreshDeck();
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason);
@@ -1315,8 +1316,8 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
   const activePeriodLabel = shortPeriodLabel(activePeriodValue);
   const requestedPeriodLabel = `${activeSalesModeLabel}${activePeriodLabel ? ` · ${activePeriodLabel}` : ""}`;
   const narrative = deck
-    ? `${deck.metadata.labels.marketScopeLabel} · ${requestedPeriodLabel} · 价格市场 ${deck.metadata.selectedPriceCountry.label}`
-    : `按 ${selectedFuelLabel} / SUV A0 生成 Hero Product 六页分析。`;
+    ? `${deck.metadata.labels.marketScopeLabel} · ${requestedPeriodLabel} · Price market ${deck.metadata.selectedPriceCountry.label}`
+    : `Six-slide Hero Product analysis for ${selectedFuelLabel} / SUV A0.`;
   const priceEditor: HeroProductPriceEditorBinding = {
     canEdit,
     priceDrafts,
@@ -1336,11 +1337,11 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
           <div className="dashboard-hero-head">
             <div className="dashboard-hero-copy market-scan-hero-copy">
               <span className="page-kicker">Advanced Analysis</span>
-              <h1>Hero Product 分析</h1>
-              <p>从 SUV A0 {selectedFuelLabel} 动总下钻到 Top 车型和中国车型，复刻六页产品、趋势、价格和市场分布分析。</p>
+              <h1>Hero Product Analysis</h1>
+              <p>Compare leading and Chinese SUV A0 {selectedFuelLabel} models across products, trends, prices and markets.</p>
               <div className="market-scan-hero-ribbon">
                 <span className="market-scan-hero-chip">Mode Hero Product</span>
-                <span className="market-scan-hero-chip">{deck?.metadata.labels.marketScopeLabel ?? "全部市场"}</span>
+                <span className="market-scan-hero-chip">{deck?.metadata.labels.marketScopeLabel ?? "All markets"}</span>
                 <span className="market-scan-hero-chip">Top {topN}</span>
                 <span className="market-scan-hero-chip">Price {priceSource.toUpperCase()}</span>
                 <button type="button" className="btn btn-ghost btn-sm hero-product-mode-btn" onClick={onSwitchToTransfer}>
@@ -1354,18 +1355,18 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
         <DeckFloatingDrawer
           open={controlOpen}
           onOpenChange={handleDrawerOpen}
-          triggerPrimary="Hero Product 控制"
-          triggerSecondaryOpen="收起"
-          triggerSecondaryClosed="打开"
+          triggerPrimary="Hero Product controls"
+          triggerSecondaryOpen="Collapse"
+          triggerSecondaryClosed="Open"
           eyebrow="Controls"
-          title="分析与价格编辑"
+          title="Analysis and pricing"
           ariaLabel="Hero Product controls"
           footer={(
             <>
               <span className="market-scan-toolbar-chip">{selectedFuelLabel}</span>
               <span className="market-scan-toolbar-chip">{deck?.metadata.selectedSegment ?? "SUV A0"}</span>
               <span className="market-scan-toolbar-chip">Top {topN}</span>
-              <span className="market-scan-toolbar-chip">价格 {priceSource.toUpperCase()}</span>
+              <span className="market-scan-toolbar-chip">Price {priceSource.toUpperCase()}</span>
               <span className={`market-scan-toolbar-chip hero-product-control-state${loading ? " is-updating" : ""}`}>{loading ? "Updating" : "Live"}</span>
               <span className="market-scan-toolbar-chip">{canEdit ? "Editor" : "Read only"}</span>
             </>
@@ -1374,7 +1375,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
           <div className="deck-panel-grid">
             <div className="hero-product-control-section-head deck-panel-grid__wide">
               <span>Live</span>
-              <small>本地切换</small>
+              <small>Switch locally</small>
             </div>
             <label className="market-scan-field">
               <span>Track Country</span>
@@ -1383,7 +1384,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                   <option key={option.value} value={option.value}>{option.label}</option>
                 ))}
               </select>
-              <small className="hero-product-control-hint">第 03/05 页使用已缓存的单国 ranking。</small>
+              <small className="hero-product-control-hint">Slides 03 and 05 use cached country rankings.</small>
             </label>
             <div className="market-scan-field">
               <span>Price Source</span>
@@ -1404,14 +1405,14 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                   </button>
                 ))}
               </div>
-              <small className="hero-product-control-hint">默认独立排序；国家对齐会统一 04/06 国家行轴，缺失国家保留空行。</small>
+              <small className="hero-product-control-hint">Models rank separately by default. Align countries on slides 04 and 06 to leave missing markets blank.</small>
             </div>
             <div className="market-scan-field deck-panel-grid__wide hero-product-spec-column-control">
               <div className="hero-product-column-control-head">
                 <span>Spec Columns</span>
                 <div className="btn-group">
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSpecColumns(DEFAULT_HERO_PRODUCT_SPEC_COLUMNS)}>默认</button>
-                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSpecColumns(allSpecColumnKeys)}>全部列</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSpecColumns(DEFAULT_HERO_PRODUCT_SPEC_COLUMNS)}>Default</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSpecColumns(allSpecColumnKeys)}>All columns</button>
                 </div>
               </div>
               <div className="hero-product-column-toggle-grid">
@@ -1431,7 +1432,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                 <input
                   value={customColumnDraft}
                   maxLength={32}
-                  placeholder="新增自定义列名"
+                  placeholder="New column name"
                   onChange={(event) => setCustomColumnDraft(event.target.value)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -1440,7 +1441,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                     }
                   }}
                 />
-                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddCustomSpecColumn}>新增列</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddCustomSpecColumn}>Add column</button>
               </div>
               {customSpecColumnOptions.length > 0 ? (
                 <div className="hero-product-custom-column-list" aria-label="Custom spec columns">
@@ -1449,19 +1450,19 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                       <input
                         value={column.label}
                         maxLength={32}
-                        aria-label={`${column.label} 自定义列名`}
+                        aria-label={`${column.label} Custom column name`}
                         onChange={(event) => handleCustomSpecColumnLabelChange(column, event.target.value)}
                       />
-                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleRemoveCustomSpecColumn(column)}>移除</button>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleRemoveCustomSpecColumn(column)}>Remove</button>
                     </div>
                   ))}
                 </div>
               ) : null}
-              <small className="hero-product-control-hint">系统指标列跟随 Sales Mode 切换口径；自定义列可直接在表格内编辑保存。</small>
+              <small className="hero-product-control-hint">Metrics follow Sales Mode. Edit and save custom columns in the table.</small>
             </div>
             <div className="hero-product-control-section-head deck-panel-grid__wide">
               <span>Recompute</span>
-              <small>{loading ? "正在更新当前页" : "重算销量口径"}</small>
+              <small>{loading ? "Refreshing slide" : "Recalculate sales"}</small>
             </div>
             <div className="market-scan-fuel-bank deck-panel-grid__wide hero-product-fuel-bank">
               <span className="market-scan-fuel-bank-label">Powertrain</span>
@@ -1476,7 +1477,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                       type="button"
                       className={`market-scan-fuel-chip${checked ? " is-active" : ""}`}
                       onClick={(event) => handleFuelTypeClick(value, event)}
-                      title="单击多选，双击只看此动总"
+                      title="Click to select multiple powertrains. Double-click to isolate one."
                       style={{
                         borderColor: checked ? color : undefined,
                         background: checked ? `${color}16` : undefined,
@@ -1488,7 +1489,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                   );
                 })}
               </div>
-              <small className="hero-product-control-hint">单击多选，双击 isolate；至少保留 1 个动总，六页按组合口径重算。</small>
+              <small className="hero-product-control-hint">Click to select, double-click to isolate. Choose at least one powertrain for all six slides.</small>
             </div>
             <div className="market-scan-field deck-panel-grid__wide">
               <span>Top Models</span>
@@ -1510,7 +1511,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                   onChange={(event) => updateTopN(Number(event.target.value))}
                 />
               </div>
-              <small className="hero-product-control-hint">TopN 联动 01/03/04/06；06 默认中国车池，Hero Models 有输入时覆盖 05/06。</small>
+              <small className="hero-product-control-hint">Top N applies to slides 01, 03, 04 and 06. Hero Models overrides the Chinese model list on 05 and 06.</small>
             </div>
             <label className="market-scan-field">
               <span>Price Market</span>
@@ -1541,8 +1542,8 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
             <div className="market-scan-field deck-panel-grid__wide">
               <span>Market Scope</span>
               <div className="btn-group">
-                <button type="button" className={`btn btn-sm ${scopeMode === "all" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScopeMode("all")}>全部市场</button>
-                <button type="button" className={`btn btn-sm ${scopeMode === "price" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScopeMode("price")}>只看价格市场</button>
+                <button type="button" className={`btn btn-sm ${scopeMode === "all" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScopeMode("all")}>All markets</button>
+                <button type="button" className={`btn btn-sm ${scopeMode === "price" ? "btn-primary" : "btn-ghost"}`} onClick={() => setScopeMode("price")}>Price market only</button>
               </div>
             </div>
             <label className="market-scan-field deck-panel-grid__wide">
@@ -1554,18 +1555,18 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                 step={1}
                 inputMode="numeric"
                 value={countryLimitText}
-                placeholder="全部国家"
+                placeholder="All countries"
                 onChange={(event) => setCountryLimitText(event.target.value)}
               />
-              <small className="hero-product-control-hint">空白或 0 = 每个车型展示全部有销量国家；输入数字则按销量截取前 N 个国家。</small>
+              <small className="hero-product-control-hint">Leave blank or enter 0 for all markets with sales. Enter N for the top N countries per model.</small>
             </label>
             <label className="market-scan-field deck-panel-grid__wide">
               <span>Top Model Override</span>
-              <input value={topModelText} onChange={(event) => setTopModelText(event.target.value)} placeholder="可选，覆盖 04 全部 Top 车型" />
+              <input value={topModelText} onChange={(event) => setTopModelText(event.target.value)} placeholder="Optional: replace slide 04 models" />
             </label>
             <label className="market-scan-field deck-panel-grid__wide">
               <span>Hero Models</span>
-              <input value={heroModelText} onChange={(event) => setHeroModelText(event.target.value)} placeholder="可选，覆盖 05/06；空白则默认中国车 TopN" />
+              <input value={heroModelText} onChange={(event) => setHeroModelText(event.target.value)} placeholder="Optional: override the top Chinese models on 05 and 06" />
             </label>
             <div className="market-scan-field market-scan-field-actions deck-panel-grid__wide">
               <span>Deck</span>
@@ -1576,8 +1577,8 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
             </div>
             <div className="hero-product-price-editor deck-panel-grid__wide">
               <div className="hero-product-price-editor-head">
-                <strong>价格补录</strong>
-                <span>{canEdit ? "Editor 及以上可保存" : "当前只读"}</span>
+                <strong>Price override</strong>
+                <span>{canEdit ? "Editors and admins can save" : "Read only"}</span>
               </div>
               {editableRows.map((row) => {
                 return (
@@ -1602,7 +1603,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
 
         {exportError ? (
           <section className="market-scan-state-card market-scan-state-card--error">
-            <strong>PNG 导出失败</strong>
+            <strong>PNG export failed</strong>
             <p>{exportError}</p>
           </section>
         ) : null}
@@ -1616,10 +1617,10 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                 <span className={`market-scan-toolbar-chip slide-edit-shell-chip${slideEditMode ? " is-active" : ""}`}>
                   {slideEditMode ? "Edit Mode" : "Preview"}
                 </span>
-                <span className="market-scan-slide-shell-note">当前页为固定 16:9 画布，导出复用 MarketScan PNG 流程。</span>
+                <span className="market-scan-slide-shell-note">Exports a fixed 16:9 PNG.</span>
               </div>
               <button type="button" className={`btn btn-sm ${slideEditMode ? "btn-secondary" : "btn-primary"}`} onClick={() => { setSlideEditMode((value) => !value); setExportOpen(true); setControlOpen(false); }}>
-                {slideEditMode ? "返回 Preview" : "一键 Edit"}
+                {slideEditMode ? "Preview" : "Edit"}
               </button>
             </div>
             {!deck ? <PageLoadingShell preview={slidePreview} label="Loading Hero Product…" /> : (
@@ -1630,7 +1631,7 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
                   className={`market-scan-slide-frame hero-product-slide-frame hero-product-slide-frame--${activePage}${exportingSlide ? " is-exporting" : ""}${slideEditMode && !exportingSlide ? " is-editing" : ""}${loading && !exportingSlide ? " is-updating" : ""}`}
                   style={slideFrameStyle}
                 >
-                  {loading && !exportingSlide ? <span className="hero-product-slide-refresh-status" role="status" aria-live="polite">刷新中 · {requestedPeriodLabel}</span> : null}
+                  {loading && !exportingSlide ? <span className="hero-product-slide-refresh-status" role="status" aria-live="polite">Refreshing · {requestedPeriodLabel}</span> : null}
                   <header className="market-scan-slide-head hero-product-slide-head">
                     <div className="market-scan-slide-copy">
                       <span className="market-scan-slide-kicker">{activeTab.code} {activeTab.label}</span>
@@ -1674,26 +1675,26 @@ export function HeroProductAnalysisView({ onSwitchToTransfer }: { onSwitchToTran
         <DeckExportDrawer
           open={exportOpen}
           onOpenChange={handleExportOpen}
-          triggerPrimary="导出当前页 / 导出图设置"
-          triggerSecondaryOpen="收起"
-          triggerSecondaryClosed="展开"
+          triggerPrimary="Export slide / Settings"
+          triggerSecondaryOpen="Collapse"
+          triggerSecondaryClosed="Expand"
           eyebrow="Export"
-          title="导出与版式"
+          title="Export and layout"
           ariaLabel="Hero Product export settings"
           footer={(
             <>
               <span className="market-scan-toolbar-chip">{previewWidth} x {previewHeight}</span>
-              <span className="market-scan-toolbar-chip">{deck ? activeTab.label : "等待数据"}</span>
+              <span className="market-scan-toolbar-chip">{deck ? activeTab.label : "Waiting for data"}</span>
             </>
           )}
         >
           <button type="button" className={`btn btn-primary btn-liquid deck-export-primary${exportingSlide ? " is-loading" : ""}`} onClick={() => { void handleExportSlide(); }} disabled={!deck || exportingSlide}>
-            <span className="btn-liquid-label">{exportingSlide ? "正在导出 PNG..." : deck ? "导出当前页 PNG" : "等待 deck 数据"}</span>
+            <span className="btn-liquid-label">{exportingSlide ? "Exporting PNG…" : deck ? "Export slide as PNG" : "Waiting for slides"}</span>
             {exportingSlide ? <span className="btn-liquid-loader" aria-hidden="true" /> : null}
           </button>
           <div className="deck-export-quick-grid">
             <button type="button" className={`btn btn-sm ${slideEditMode ? "btn-secondary" : "btn-ghost"}`} onClick={() => setSlideEditMode((value) => !value)}>
-              {slideEditMode ? "退出 Edit" : "一键 Edit"}
+              {slideEditMode ? "Exit edit mode" : "Edit"}
             </button>
           </div>
           {slideEditMode ? (
@@ -1725,8 +1726,8 @@ function HeroProductDeckFallback({ error, onRetry }: { error: string; onRetry: (
         <section className="hero-product-fallback-frame is-error">
           <div className="hero-product-fallback-copy">
             <span>Request failed</span>
-            <h2>Hero Product 数据没有加载成功</h2>
-            <p>请确认当前前端代理连接的是包含 Hero Product API 的后端服务。</p>
+            <h2>Could not load Hero Product</h2>
+            <p>Check the connection to the Hero Product API.</p>
             <code>{error}</code>
             <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>
               Retry
@@ -1807,7 +1808,7 @@ function HeroProductPageContent({ deck, pageKey, priceSource, priceEditor, sales
 
 function BenchmarkSlide({ rows, productRows, priceSource, priceEditor, salesMode, specColumns, customColumns, fuelLabel, segmentLabel, showChannel }: { rows: HeroProductModelRow[]; productRows: HeroProductModelRow[]; priceSource: HeroProductPriceSource; priceEditor: HeroProductPriceEditorBinding; salesMode: HeroProductSalesMode; specColumns: HeroProductSpecColumnKey[]; customColumns: HeroProductSpecColumnOption[]; fuelLabel: string; segmentLabel: string; showChannel: boolean }) {
   const insight = buildBenchmarkInsight(rows, productRows, priceSource, showChannel);
-  const rankingTitle = `${segmentLabel} ${fuelLabel} TOP${rows.length} 销量`;
+  const rankingTitle = `${segmentLabel} ${fuelLabel} TOP${rows.length} Sales`;
 
   return (
     <div className="hero-product-page-stack hero-product-page-stack--benchmark">
@@ -1816,15 +1817,15 @@ function BenchmarkSlide({ rows, productRows, priceSource, priceEditor, salesMode
         <HeroProductPanel
           eyebrow={showChannel ? "Ranking · Channel" : "Ranking · Volume"}
           title={rankingTitle}
-          subtitle={showChannel ? "用 Business / Private 与 4WD 标记解释排行背后的渠道结构。" : "用销量、份额、YoY 和 4WD 暴露度建立动总对标基准。"}
+          subtitle={showChannel ? "Compare business, private and 4WD shares." : "Compare powertrains by sales, share, YoY and 4WD mix."}
           className="hero-product-ranking-panel"
         >
           <RankingList rows={rows} />
         </HeroProductPanel>
         <HeroProductPanel
           eyebrow="Product · Spec"
-          title="续航、性能、技术、价格对标"
-          subtitle={`中国车型下沉到核心规格，并用 ${priceSource.toUpperCase()} 价格源对齐。`}
+          title="Range, performance, technology and pricing"
+          subtitle={`Compare Chinese model specifications using ${priceSource.toUpperCase()} prices.`}
           className="hero-product-spec-panel"
         >
           <ProductSpecTable rows={productRows} priceSource={priceSource} priceEditor={priceEditor} salesMode={salesMode} visibleColumns={specColumns} customColumns={customColumns} />
@@ -1836,7 +1837,7 @@ function BenchmarkSlide({ rows, productRows, priceSource, priceEditor, salesMode
 
 function RankingList({ rows }: { rows: HeroProductModelRow[] }) {
   if (rows.length === 0) {
-    return <div className="market-scan-empty">暂无排行数据。</div>;
+    return <div className="market-scan-empty">No ranking data.</div>;
   }
   const densityClass = rows.length >= 28 ? " is-top-30" : rows.length >= 18 ? " is-top-20" : "";
 
@@ -1957,10 +1958,10 @@ function ProductSpecTable({ rows, priceSource, priceEditor, salesMode, visibleCo
 
   const allColumnDefs = useMemo<Map<HeroProductSpecColumnKey, ColDef<HeroProductSpecGridRow>>>(() => {
     const entries: Array<[HeroProductSpecColumnKey, ColDef<HeroProductSpecGridRow>]> = [
-      ["brand", { headerName: "品牌", field: "brand", width: 112, editable, cellClass: "hero-product-ag-brand-cell" }],
-      ["model", { headerName: "车型", field: "model", width: 136, editable, cellClass: "hero-product-ag-model-cell" }],
-      ["sales", { headerName: `${salesPrefix}销量`, field: "sales", width: 106, editable: false, cellClass: "hero-product-ag-metric-cell" }],
-      ["sharePct", { headerName: `${salesPrefix}份额`, field: "sharePct", width: 102, editable: false, cellClass: "hero-product-ag-metric-cell" }],
+      ["brand", { headerName: "Brand", field: "brand", width: 112, editable, cellClass: "hero-product-ag-brand-cell" }],
+      ["model", { headerName: "Model", field: "model", width: 136, editable, cellClass: "hero-product-ag-model-cell" }],
+      ["sales", { headerName: `${salesPrefix} Sales`, field: "sales", width: 106, editable: false, cellClass: "hero-product-ag-metric-cell" }],
+      ["sharePct", { headerName: `${salesPrefix} Share`, field: "sharePct", width: 102, editable: false, cellClass: "hero-product-ag-metric-cell" }],
       ["yoy", {
         headerName: `${salesPrefix} YoY`,
         field: "yoy",
@@ -1970,12 +1971,12 @@ function ProductSpecTable({ rows, priceSource, priceEditor, salesMode, visibleCo
       }],
       ["fourWd", { headerName: `${salesPrefix} 4WD`, field: "fourWd", width: 96, editable: false, cellClass: "hero-product-ag-metric-cell" }],
       ["business", { headerName: `${salesPrefix} Business`, field: "business", width: 126, editable: false, cellClass: "hero-product-ag-metric-cell" }],
-      ["rangeKm", { headerName: "续航 km", field: "rangeKm", width: 118, editable, cellClass: (params) => cellTone("rangeKm", params.value) }],
-      ["batteryKwh", { headerName: "电池 kWh", field: "batteryKwh", width: 124, editable, cellClass: (params) => cellTone("batteryKwh", params.value) }],
-      ["consumptionKwh100km", { headerName: "电耗", field: "consumptionKwh100km", width: 110, editable, cellClass: (params) => cellTone("consumptionKwh100km", params.value) }],
-      ["accelerationSec", { headerName: "零百", field: "accelerationSec", width: 104, editable, cellClass: (params) => cellTone("accelerationSec", params.value) }],
-      ["chargingText", { headerName: "充电", field: "chargingText", width: 126, editable }],
-      ["price", { headerName: "价格", field: "price", width: 116, editable, cellClass: (params) => cellTone("price", params.value) }],
+      ["rangeKm", { headerName: "Range km", field: "rangeKm", width: 118, editable, cellClass: (params) => cellTone("rangeKm", params.value) }],
+      ["batteryKwh", { headerName: "Battery kWh", field: "batteryKwh", width: 124, editable, cellClass: (params) => cellTone("batteryKwh", params.value) }],
+      ["consumptionKwh100km", { headerName: "Consumption", field: "consumptionKwh100km", width: 110, editable, cellClass: (params) => cellTone("consumptionKwh100km", params.value) }],
+      ["accelerationSec", { headerName: "0–100 km/h", field: "accelerationSec", width: 104, editable, cellClass: (params) => cellTone("accelerationSec", params.value) }],
+      ["chargingText", { headerName: "Charging", field: "chargingText", width: 126, editable }],
+      ["price", { headerName: "Price", field: "price", width: 116, editable, cellClass: (params) => cellTone("price", params.value) }],
     ];
     for (const column of customColumns) {
       if (isCustomSpecColumnKey(column.key)) {
@@ -2064,9 +2065,9 @@ function InlinePriceEditor({ row, priceSource, binding, variant }: { row: HeroPr
         inputMode="decimal"
         value={draft}
         disabled={disabled}
-        placeholder="空白"
-        aria-label={`${row.model} ${priceSource.toUpperCase()} 价格`}
-        title={binding.canEdit ? "输入价格后保存" : "Editor 及以上可编辑"}
+        placeholder="Missing"
+        aria-label={`${row.model} ${priceSource.toUpperCase()} Price`}
+        title={binding.canEdit ? "Enter a price and save" : "Editors and admins can edit"}
         onChange={(event) => binding.onDraftChange(row, event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Enter" && !disabled) {
@@ -2076,7 +2077,7 @@ function InlinePriceEditor({ row, priceSource, binding, variant }: { row: HeroPr
         }}
       />
       <button type="button" className="btn btn-secondary btn-sm" disabled={disabled} onClick={() => binding.onSavePrice(row)}>
-        {isSaving ? "保存中" : "保存"}
+        {isSaving ? "Saving" : "Save"}
       </button>
       <small title={`${price.currency || "EUR"} · ${status}`}>{status}</small>
     </div>
@@ -2096,7 +2097,7 @@ function TrendSlide({ page, priceSource, priceEditor, variant, selectedTrackingC
         <HeroProductPanel
           eyebrow={variant === "hero" ? "Trend · Fixed Models" : "Trend · Top Models"}
           title={page.title}
-          subtitle={`顶部解释渠道结构；下方左侧看销量趋势，右侧追踪 ${trackingCountryLabel} 单国排名变化。`}
+          subtitle={`Compare channel mix above, sales trends on the left and ${trackingCountryLabel} rankings on the right.`}
           className="hero-product-trend-panel"
         >
           <ChannelMixStrip rows={channelRows} />
@@ -2122,7 +2123,7 @@ function TrendSvg({ series }: { series: HeroProductTrendSeries[] }) {
     item.points.length > longest.length ? item.points : longest
   ), []);
   if (periods.length === 0 || series.length === 0) {
-    return <div className="market-scan-empty">暂无趋势数据。</div>;
+    return <div className="market-scan-empty">No trend data.</div>;
   }
 
   const maxValue = Math.max(1, ...series.flatMap((item) => item.points.map((point) => point.volume)));
@@ -2170,7 +2171,7 @@ function TrendSvg({ series }: { series: HeroProductTrendSeries[] }) {
   const labelYBySeries = new Map(labelRows.map((item) => [item.key, item.y]));
 
   return (
-    <svg className="hero-product-trend-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="销量趋势">
+    <svg className="hero-product-trend-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Sales trend">
       {[0, 0.25, 0.5, 0.75, 1].map((ratio) => (
         <g key={ratio}>
           <line className="hero-product-trend-gridline" x1={padLeft} y1={height - padBottom - ratio * chartHeight} x2={width - padRight} y2={height - padBottom - ratio * chartHeight} />
@@ -2215,7 +2216,7 @@ function CountryRankTrace({ ranking }: { ranking: HeroProductDeckResponse["pages
       <div className="hero-product-rank-trace is-empty">
         <span>Rank Trace</span>
         <strong>{ranking.country.label || ranking.country.value}</strong>
-        <p>暂无单国排名数据。</p>
+        <p>No ranking data for this country.</p>
       </div>
     );
   }
@@ -2273,7 +2274,7 @@ function CountryRankTrace({ ranking }: { ranking: HeroProductDeckResponse["pages
         <span>Country Rank Trace</span>
         <strong>{ranking.country.label || ranking.country.value}</strong>
       </div>
-      <svg className="hero-product-rank-trace-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${ranking.country.label || ranking.country.value} 单国排名追踪`}>
+      <svg className="hero-product-rank-trace-svg" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${ranking.country.label || ranking.country.value} rank history`}>
         {gridRanks.map((rank) => (
           <g key={rank} className={rank === outRank ? "is-out" : undefined}>
             <line className="hero-product-rank-gridline" x1={padLeft} y1={y(rank)} x2={width - padRight} y2={y(rank)} />
@@ -2357,7 +2358,7 @@ function PricePanel({ rows, priceSource, priceEditor }: { rows: HeroProductDeckR
         return (
           <span className="hero-product-price-grid-model-cell">
             <strong>{params.data.model}</strong>
-            <small>{params.data.origin}</small>
+            <small>{englishLabel(params.data.origin ?? "")}</small>
           </span>
         );
       },
@@ -2369,7 +2370,7 @@ function PricePanel({ rows, priceSource, priceEditor }: { rows: HeroProductDeckR
       flex: 0.95,
       cellClass: "hero-product-price-grid-source",
       cellRenderer: (params: { value?: string }) => (
-        <span className="hero-product-price-grid-value">{params.value || "空白"}</span>
+        <span className="hero-product-price-grid-value">{params.value || "Missing"}</span>
       ),
     },
     {
@@ -2385,7 +2386,7 @@ function PricePanel({ rows, priceSource, priceEditor }: { rows: HeroProductDeckR
       },
       cellRenderer: (params: { data?: HeroProductPricePanelGridRow; value?: string }) => (
         <span className="hero-product-price-grid-saved-cell">
-          <strong>{params.value || "空白"}</strong>
+          <strong>{params.value || "Missing"}</strong>
           <small>{params.data?.status || "source"}</small>
         </span>
       ),
@@ -2422,8 +2423,8 @@ function PricePanel({ rows, priceSource, priceEditor }: { rows: HeroProductDeckR
   return (
     <HeroProductPanel
       eyebrow="Price"
-      title="价格"
-      subtitle={`${priceSource.toUpperCase()} 可切换；空白项等待 Editor 补录。`}
+      title="Price"
+      subtitle={`${priceSource.toUpperCase()} prices. Editors can add missing prices.`}
       className="hero-product-price-panel"
     >
       <div className="hero-product-price-grid-wrap">
@@ -2514,7 +2515,7 @@ function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingC
     "--hero-product-distribution-cols": String(Math.max(1, visibleItems.length)),
   } as CSSProperties;
   const modeLabel = salesModeLabel(salesMode);
-  const layoutLabel = layout === "aligned" ? "国家对齐" : "独立排序";
+  const layoutLabel = layout === "aligned" ? "Align countries" : "Rank by model";
   const trackingCountryLabel = selectedTrackingCountry.label || selectedTrackingCountry.value;
   const activeCountryLabel = dragCountry || trackingCountryLabel;
 
@@ -2582,7 +2583,7 @@ function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingC
       <HeroProductPanel
         eyebrow={variant === "hero" ? "Market · China Models" : "Market · Top Models"}
         title={page.title}
-        subtitle={`${modeLabel}口径 · ${layoutLabel}；双击车型列头打开销量折线图；点击或拖动国家行更新追踪国家，当前 ${trackingCountryLabel}。${layout === "aligned" ? "按国家顺序统一行轴，缺失国家保留空行。" : "每个车型独立成列，按国家销量排序。"}`}
+        subtitle={`${modeLabel} · ${layoutLabel}. Double-click a model for its sales trend. Click or drag a country to track it (now ${trackingCountryLabel}). ${layout === "aligned" ? "Rows align by country; missing markets stay blank." : "Countries rank by sales for each model."}`}
         className={`hero-product-distribution-panel hero-product-distribution-panel--${variant}${layout === "aligned" ? " is-country-aligned" : ""}${countryDensityClass}${columnDensityClass}`}
       >
         <div className="hero-product-distribution-wrap">
@@ -2601,7 +2602,7 @@ function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingC
             <section key={`${item.brand}-${item.model}`} className="hero-product-distribution-card">
               <header
                 className="hero-product-distribution-card-head"
-                title={`双击查看 ${item.model} 销量折线图`}
+                title={`Double-click for the ${item.model} sales trend`}
                 role="button"
                 tabIndex={0}
                 onDoubleClick={() => onModelTrendOpen(trendBrand, trendModel)}
@@ -2612,7 +2613,7 @@ function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingC
                   }
                 }}
               >
-                <strong title={item.model}>{item.model}</strong><span>总计 {formatNumber(item.totalSales)}</span>
+                <strong title={item.model}>{item.model}</strong><span>Total {formatNumber(item.totalSales)}</span>
               </header>
               <div className="hero-product-country-list">
                 {countryRows.map((country) => (
@@ -2628,7 +2629,7 @@ function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingC
                 ))}
               </div>
               <footer className="hero-product-distribution-total">
-                <span>总计</span>
+                <span>Total</span>
                 <strong>{formatNumber(item.totalSales)}</strong>
               </footer>
             </section>
@@ -2676,7 +2677,7 @@ function CountryDriveRow({ country, maxSales, isTracking, onPointerDown, onPoint
     <button
       type="button"
       className={`hero-product-country-row${isEmpty ? " is-empty" : ""}${isTracking ? " is-tracking" : ""}`}
-      title={`追踪 ${country.country} ranking`}
+      title={`Track ${country.country} ranking`}
       data-hero-country={country.country}
       onPointerDown={handlePointerDown}
       onPointerEnter={handlePointerEnter}

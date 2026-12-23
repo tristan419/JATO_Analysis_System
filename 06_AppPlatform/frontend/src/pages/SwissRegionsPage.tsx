@@ -11,8 +11,9 @@ import { LoadingSurface } from "../components/LoadingSurface";
 import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
-import { segmentLabel, SwissMarketShare } from "./SwissMarketShare";
-import { SwissCantonMix } from "./SwissCantonMix";
+import { englishLabel } from "../utils/englishLabel";
+import { SwissMarketShare } from "./SwissMarketShare";
+import { RegionalSpikes, SwissCantonMix } from "./SwissCantonMix";
 import type { MapNote } from "./SwissMapNotes";
 import type { ReachMethod } from "./swissDriveTime";
 import { shiftPeriod } from "../utils/marketScanInsights";
@@ -42,16 +43,6 @@ const dimensionLabels: Record<Dimension, string> = {
 const dimensions = FILTER_ORDER.filter(
   (field): field is { key: Exclude<FilterKey, "country">; label: string } => field.key !== "country",
 ).map<Dimension>(({ key }) => key).concat("registration").map(key => ({ key, label: dimensionLabels[key] }));
-
-// Keep the exact JATO option value in requests, even when the filter shows an English label.
-const originLabels = new Map([
-  ["中系", "Chinese"], ["中系2", "Chinese (2)"], ["中国", "China"], ["欧系", "European"],
-  ["日系", "Japanese"], ["韩系", "Korean"], ["美系", "American"], ["其他", "Other"], ["未知", "Unknown"],
-]);
-const optionLabels: Partial<Record<Dimension, (value: string) => string>> = {
-  origin: value => originLabels.get(value) ?? value,
-  segment: segmentLabel,
-};
 
 const names: Record<string, string> = {
   AG: "Aargau", AI: "Appenzell Innerrhoden", AR: "Appenzell Ausserrhoden", BE: "Bern",
@@ -586,14 +577,14 @@ function SwissMap(): ReactElement {
         {!collapsed && filtering && <div className="swiss-applied">
           {active.map(({ key, label }) => <button key={key} type="button"
             onClick={() => setFilters({ ...filters, [key]: [] })}>
-            {label} · {filters[key]?.slice(0, 2).map(value => optionLabels[key]?.(value) ?? value).join(" / ")}{(filters[key]?.length ?? 0) > 2 && "…"} ×
+            {label} · {filters[key]?.slice(0, 2).map(value => englishLabel(value)).join(" / ")}{(filters[key]?.length ?? 0) > 2 && "…"} ×
           </button>)}
         </div>}
         {!collapsed && dimensions.map(({ key, label }) => {
           if (!report.options?.[key]?.length) return null;
           const selectedValues = filters[key] ?? [];
           const choices = (response?.data?.options ?? report.options)[key] ?? [];
-          return <SearchSelectFilter key={key} label={label} english optionLabel={optionLabels[key]}
+          return <SearchSelectFilter key={key} label={label}
             options={selectedValues.length ? [...new Set([...selectedValues, ...choices])] : choices}
             selected={selectedValues} showSuvShortcut={key === "segment"}
             onChange={values => {
@@ -603,7 +594,8 @@ function SwissMap(): ReactElement {
         })}
       </CollapsibleFilterSidebar>}
     <Suspense fallback={<PageLoadingShell label="Loading Swiss map…" />}>
-      <SwissBusinessMap navigation={navigation} dealers={dealers} notes={report?.mapNotes}
+      <SwissBusinessMap navigation={navigation} dealers={dealers}
+        testSites={!planning ? { locations, setLocations, invalid, cantonAt } : undefined} notes={report?.mapNotes}
         changeNotes={mapNotes => setReport(current => current && { ...current, mapNotes })} layer={registrations ? {
         counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
         network: view === "network" ? {
@@ -686,11 +678,13 @@ function SwissMap(): ReactElement {
                 className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
             </div>
             {selected && period && (report?.options?.powertrain?.length || report?.options?.segment?.length) ? (
-              <SwissCantonMix canton={selected} name={names[selected]} filters={filters}
+              <SwissCantonMix comparison={{ vehicle, names, select: setSelected }} canton={selected} name={names[selected]} filters={filters}
                 defaultDimension={report.options.powertrain?.length ? "powertrain" : "segment"}
                 periods={periods.slice(startIndex, endIndex + 1)} total={registrationTotal(current, vehicle, selected)}
                 countsFor={month => countsFor(month, vehicle)} />
             ) : null}
+            {!selected && period && report?.options?.segment?.length ? <RegionalSpikes period={period}
+              vehicle={vehicle} names={names} select={setSelected} filters={filters} /> : null}
             {vehicle === "deck" && <small>SwissDeck: cars, SUVs, MPVs and pickups.</small>}
             {period && vehicle === "deck" && periods.some(p => p >= start && p <= period && !report?.months[p]?.deck)
               ? <p role="status">Missing vehicle categories. Reimport the canton report in JATO Monthly Update.</p>
@@ -778,20 +772,12 @@ function SwissMap(): ReactElement {
             <b>{code}</b><span>{names[code]}{pinned.has(code) && " · Pinned"}</span><strong>{format(count)}</strong>
           </button>)}</div>
         </>}
+        {registrations && <small className="swiss-attribution">JATO · Swiss registrations
+          {data?.updatedAt && ` · ${new Date(data.updatedAt).toLocaleDateString("en-GB")} `}
+          <a href={geo.source}>© swisstopo · geoBoundaries (2022)</a></small>}
         </>
       </SwissBusinessMap>
     </Suspense>
     </div>
-    {registrations && <p>JATO · Swiss registrations
-      {data?.updatedAt && ` · ${new Date(data.updatedAt).toLocaleDateString("en-GB")}`}
-      <a href={geo.source}> © swisstopo · geoBoundaries (2022)</a></p>}
-    {!planning && <details className="card swiss-tools">
-      <summary>Test site locations · Not saved</summary>
-      <p>Only external map links share site names and addresses.</p>
-      <label>One site per line: name, latitude, longitude, optional address (WGS84).
-        <textarea rows={4} value={locations} onChange={event => setLocations(event.target.value)} />
-      </label>
-      {invalid > 0 && <p role="alert">{invalid} invalid or out-of-range.</p>}
-    </details>}
   </section>;
 }

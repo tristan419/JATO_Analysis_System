@@ -202,13 +202,13 @@ export function ConfirmDialog({
               ) : null}
               {error.sourceFeedback ? (
                 <div className="confirm-dialog-source-feedback">
-                  <span>给洗数人员</span>
+                  <span>For data preparation</span>
                   <p>{error.sourceFeedback}</p>
                 </div>
               ) : null}
               {error.retryBlocked ? (
                 <p className="confirm-dialog-retry-blocked">
-                  为防止未知状态下重复写入，本弹窗已锁定再次提交；请返回并刷新任务状态。
+                  Resubmission is locked to prevent duplicate writes. Go back and refresh the job status.
                 </p>
               ) : null}
             </section>

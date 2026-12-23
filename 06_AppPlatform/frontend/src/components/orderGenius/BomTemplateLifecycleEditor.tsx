@@ -89,7 +89,7 @@ export function BomTemplateLifecycleEditor({ materialCode, bomTemplate, status, 
             {preview.affectedPeriods.map((period) => <p key={period.periodId}>
               {period.countryCode}: {period.validFrom} → {period.validTo || "Open"} exceeds the proposed dates.<br />
               Edit this country's price period, extend the template dates, or cancel.<br />
-              国家价格区间越界：请修改国家区间、延长模板日期或取消。
+              Country pricing periods fall outside the template dates. Adjust the periods, extend the template dates or cancel.
             </p>)}
             <button type="button" className="btn btn-sm btn-primary" disabled={busy || !preview.canApply} onClick={() => void submit(false)}>Confirm template dates</button>
             <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => setPreview(null)}>Cancel preview</button>

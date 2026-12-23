@@ -446,7 +446,7 @@ export function CountryChatProvider({ children }: { children: ReactNode }) {
       ].filter(Boolean).join(" · ")
     : (metadata?.providerAvailable
       ? getChatModelLabel(metadata, selectedChatModel)
-      : (metadata?.providerReason ?? "当前使用本地降级回答"));
+      : (metadata?.providerReason ?? "Using a local answer"));
 
   const setSelectedCountry = useCallback((country: string) => {
     userPickedRef.current = true;
@@ -620,7 +620,7 @@ export function CountryChatProvider({ children }: { children: ReactNode }) {
         (error) => {
           setError(error);
           updateMessage({
-            content: streamedContent || `回答失败：${error}`,
+            content: streamedContent || `Could not answer: ${error}`,
             answerMode: "error",
             provider: "fallback",
           });
@@ -630,7 +630,7 @@ export function CountryChatProvider({ children }: { children: ReactNode }) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
       updateMessage({
-        content: streamedContent || `网络错误: ${msg}`,
+        content: streamedContent || `Network error: ${msg}`,
         answerMode: "error",
         provider: "fallback",
       });

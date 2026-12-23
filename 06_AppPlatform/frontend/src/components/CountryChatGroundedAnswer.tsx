@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import type { ReactNode } from "react";
 
 import type { CountryChatTranscriptMessage } from "../contexts/CountryChatContext";
@@ -58,7 +59,7 @@ function TokenCostDetail({ usage }: { usage: CountryChatModelUsage }) {
         <span style={{ marginLeft: 8 }}>¥{cost.outputCost.toFixed(4)}</span>
       </div>
       <div style={{ fontWeight: 600, color: "#334155", marginTop: 2 }}>
-        合计: {usage.totalTokens?.toLocaleString() ?? 0} tokens · ¥{cost.totalCost.toFixed(4)}
+        Total: {usage.totalTokens?.toLocaleString() ?? 0} tokens · ¥{cost.totalCost.toFixed(4)}
       </div>
     </div>
   );
@@ -73,7 +74,7 @@ function formatFreshness(value: string | null | undefined): string {
   if (Number.isNaN(parsed.getTime())) {
     return text;
   }
-  return new Intl.DateTimeFormat("zh-CN", {
+  return new Intl.DateTimeFormat("en-GB", {
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
@@ -84,54 +85,54 @@ function formatFreshness(value: string | null | undefined): string {
 function answerModeLabel(value: string | null | undefined): string {
   switch (value) {
     case "grounded-direct":
-      return "直接回答";
+      return "Direct answer";
     case "grounded-model":
-      return "证据润色";
+      return "Refined with evidence";
     case "grounded-fallback":
-      return "证据回答";
+      return "Answer from evidence";
     default:
-      return "综合回答";
+      return "Combined response";
   }
 }
 
 function confidenceLabel(value: string | null | undefined): string {
   switch (value) {
     case "high":
-      return "高可信";
+      return "High confidence";
     case "medium":
-      return "中可信";
+      return "Moderate confidence";
     case "low":
-      return "低可信";
+      return "Low confidence";
     default:
-      return "可信度";
+      return "Confidence";
   }
 }
 
 function sufficiencyLabel(value: string | null | undefined): string {
   switch (value) {
     case "strong":
-      return "证据充分";
+      return "Strong evidence";
     case "partial":
-      return "证据部分充分";
+      return "Partial evidence";
     case "thin":
-      return "证据偏薄";
+      return "Limited evidence";
     default:
-      return "证据状态";
+      return "Evidence coverage";
   }
 }
 
 function sourceStatusLabel(value: string | null | undefined): string {
   switch (value) {
     case "ready":
-      return "已就绪";
+      return "Ready";
     case "prefetched":
-      return "已预取";
+      return "Prefetched";
     case "prefetch":
-      return "待预取";
+      return "Awaiting retrieval";
     case "planned":
-      return "待补充";
+      return "Missing";
     default:
-      return String(value ?? "").trim() || "未知";
+      return String(value ?? "").trim() || "Unknown";
   }
 }
 
@@ -152,7 +153,7 @@ function renderEvidenceCell(cell: string, column: string): ReactNode {
         target="_blank"
         rel="noreferrer"
       >
-        {column === "链接" ? "打开来源" : text}
+        {column === "Link" ? "Open source" : text}
       </a>
     );
   }
@@ -244,16 +245,16 @@ export function CountryChatGroundedAnswer({
       {answerSections.lead ? (
         <div className="copilot-answer-section is-primary">
           <div className="copilot-answer-section-head">
-            <strong>{grounding ? "直接回答" : "助手回答"}</strong>
+            <strong>{grounding ? "Direct answer" : "Assistant answer"}</strong>
           </div>
           <div className="copilot-answer-lead" dangerouslySetInnerHTML={{ __html: renderMarkdown(answerSections.lead) }} />
           {answerPath.focusTags.length > 0 ? (
             <div className="copilot-answer-focus">
-              <span className="copilot-answer-focus-label">范围</span>
+              <span className="copilot-answer-focus-label">Scope</span>
               <div className="copilot-answer-focus-tags">
                 {answerPath.focusTags.map((tag) => (
                   <span key={tag} className="copilot-answer-focus-tag">
-                    {tag}
+                    {englishLabel(tag)}
                   </span>
                 ))}
               </div>
@@ -265,7 +266,7 @@ export function CountryChatGroundedAnswer({
       {keyFindings.length > 0 ? (
         <div className="copilot-answer-section">
           <div className="copilot-answer-section-head">
-            <strong>关键结论</strong>
+            <strong>Key findings</strong>
           </div>
           <div className="copilot-answer-finding-grid">
             {keyFindings.map((item) => (
@@ -280,7 +281,7 @@ export function CountryChatGroundedAnswer({
       {showAnswerPath ? (
         <div className="copilot-answer-section">
           <div className="copilot-answer-section-head">
-            <strong>回答路径</strong>
+            <strong>Answer method</strong>
             <span className="copilot-answer-section-kicker">Evidence path</span>
           </div>
           <div className="copilot-answer-path-head">
@@ -288,7 +289,7 @@ export function CountryChatGroundedAnswer({
             <span className="copilot-answer-path-pill is-muted">{answerPath.outputLabel}</span>
             {answerPath.focusTags.map((tag) => (
               <span key={tag} className="copilot-answer-path-pill is-soft">
-                {tag}
+                {englishLabel(tag)}
               </span>
             ))}
           </div>
@@ -306,7 +307,7 @@ export function CountryChatGroundedAnswer({
       {trust ? (
         <details className="copilot-answer-section is-collapsible">
           <summary className="copilot-answer-section-head">
-            <strong>可信度</strong>
+            <strong>Confidence</strong>
             <span className="copilot-answer-section-kicker">Trust layer</span>
           </summary>
           <div className="copilot-answer-path-head">
@@ -317,13 +318,13 @@ export function CountryChatGroundedAnswer({
               {sufficiencyLabel(trust.evidenceSufficiency)}
             </span>
             <span className="copilot-answer-path-pill is-soft">
-              证据分 {trust.evidenceScore}
+              Evidence score: {trust.evidenceScore}
             </span>
           </div>
           {trust.sourceCoverage ? (
             <div className="copilot-answer-note">
-              必需来源命中 {trust.sourceCoverage.requiredReady}/{trust.sourceCoverage.requiredTotal}
-              ，预取 {trust.sourceCoverage.prefetchedCount} 个来源。
+              Required sources: {trust.sourceCoverage.requiredReady}/{trust.sourceCoverage.requiredTotal}
+              ; prefetched {trust.sourceCoverage.prefetchedCount} sources.
             </div>
           ) : null}
           {trust.routeRationale ? (
@@ -342,7 +343,7 @@ export function CountryChatGroundedAnswer({
       {executionSources.length > 0 ? (
         <details className="copilot-answer-section is-collapsible">
           <summary className="copilot-answer-section-head">
-            <strong>执行计划</strong>
+            <strong>Execution plan</strong>
             <span className="copilot-answer-section-kicker">Planner</span>
           </summary>
           <div className="copilot-answer-path-head">
@@ -358,7 +359,7 @@ export function CountryChatGroundedAnswer({
             ) : null}
             {prefetchedToolNames.length > 0 ? (
               <span className="copilot-answer-path-pill is-soft">
-                已预取 {prefetchedToolNames.join(" / ")}
+                Prefetched: {prefetchedToolNames.join(" / ")}
               </span>
             ) : null}
           </div>
@@ -375,7 +376,7 @@ export function CountryChatGroundedAnswer({
                   </span>
                 </div>
                 <div className="copilot-plan-card-meta">
-                  {source.required ? "必需来源" : "补充来源"}
+                  {source.required ? "Required sources" : "Additional sources"}
                   {source.toolName ? ` · ${source.toolName}` : ""}
                 </div>
                 {source.reason ? (
@@ -386,7 +387,7 @@ export function CountryChatGroundedAnswer({
           </div>
           {allowedToolNames.length > 0 ? (
             <div className="copilot-answer-focus">
-              <span className="copilot-answer-focus-label">允许工具</span>
+              <span className="copilot-answer-focus-label">Allowed tools</span>
               <div className="copilot-answer-focus-tags">
                 {allowedToolNames.map((toolName) => (
                   <span key={toolName} className="copilot-answer-focus-tag">
@@ -402,7 +403,7 @@ export function CountryChatGroundedAnswer({
       {answerSections.reasoningNotes.length > 0 ? (
         <div className="copilot-answer-section">
           <div className="copilot-answer-section-head">
-            <strong>{grounding ? "回答说明" : "补充说明"}</strong>
+            <strong>{grounding ? "About this answer" : "Notes"}</strong>
           </div>
           <div className="copilot-answer-notes">
             {answerSections.reasoningNotes.map((item) => (
@@ -417,11 +418,11 @@ export function CountryChatGroundedAnswer({
       {evidenceTables.length > 0 ? (
         <div className="copilot-answer-section">
           <div className="copilot-answer-section-head">
-            <strong>数据依据</strong>
+            <strong>Evidence</strong>
           </div>
           <div className="copilot-grounded-answer-tables">
             {evidenceTables.map((table) => {
-              const columns = table.columns ?? [];
+              const columns = (table.columns ?? []).map(column => column === "链接" ? "Link" : column);
               const rows = table.rows ?? [];
               return (
                 <div key={table.title} className="copilot-grounded-answer-table-wrap">
@@ -458,7 +459,7 @@ export function CountryChatGroundedAnswer({
       {message.contextSnapshot?.analysisMeta?.modelUsage ? (
         <details className="copilot-answer-section is-collapsible">
           <summary className="copilot-answer-section-head">
-            <strong>Token 花费</strong>
+            <strong>Token cost</strong>
             <TokenCostSummary usage={message.contextSnapshot.analysisMeta.modelUsage} />
           </summary>
           <TokenCostDetail usage={message.contextSnapshot.analysisMeta.modelUsage} />
@@ -476,7 +477,7 @@ export function CountryChatGroundedAnswer({
       {layers.length > 0 ? (
         <div className="copilot-answer-section">
           <div className="copilot-answer-section-head">
-            <strong>数据来源层</strong>
+            <strong>Source layers</strong>
           </div>
           <div className="copilot-grounded-answer-layers">
             {layers.map((layer) => (

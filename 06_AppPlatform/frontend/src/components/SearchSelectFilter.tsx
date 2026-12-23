@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { englishLabel } from "../utils/englishLabel";
 import { matchesCompactSearch } from "../utils/searchMatching";
 
 interface SearchSelectShortcut {
@@ -14,8 +15,7 @@ export function SearchSelectFilter({
   onChange,
   showSuvShortcut = false,
   shortcuts = [],
-  english = false,
-  optionLabel,
+  optionLabel = englishLabel,
 }: {
   label: string;
   options: string[];
@@ -23,13 +23,12 @@ export function SearchSelectFilter({
   onChange: (vals: string[]) => void;
   showSuvShortcut?: boolean;
   shortcuts?: SearchSelectShortcut[];
-  english?: boolean;
   optionLabel?: (value: string) => string;
 }) {
   const [query, setQuery] = useState("");
   const normalizedQuery = query.toLowerCase().trim();
   const matched = normalizedQuery
-    ? options.filter(option => matchesCompactSearch(optionLabel?.(option) ?? option, query))
+    ? options.filter(option => matchesCompactSearch(optionLabel(option), query))
     : options;
   const suvOptions = options.filter((option) => matchesCompactSearch(option, "suv"));
   const selectedSet = new Set(selected);
@@ -43,7 +42,7 @@ export function SearchSelectFilter({
       <input
         type="text"
         className="filter-search"
-        placeholder={`${english ? "Search" : "搜索"} ${label}…`}
+        placeholder={`Search ${label}…`}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
       />
@@ -57,7 +56,7 @@ export function SearchSelectFilter({
             onChange(Array.from(next));
           }}
         >
-          {english ? "Select matches" : "全选搜索结果"}
+          Select matches
         </button>
         {showSuvShortcut && suvOptions.length > 0 && (
           <button
@@ -65,7 +64,7 @@ export function SearchSelectFilter({
             className="filter-action-btn"
             onClick={() => onChange(suvOptions)}
           >
-            {english ? "SUVs only" : "一键筛选 SUV"}
+            SUVs only
           </button>
         )}
         {shortcuts.map((shortcut) => {
@@ -83,7 +82,7 @@ export function SearchSelectFilter({
           );
         })}
         <button type="button" className="filter-action-btn" onClick={() => onChange([])}>
-          {english ? "Clear" : "清空"}
+          Clear
         </button>
       </div>
       <div className="filter-options-list">
@@ -100,13 +99,13 @@ export function SearchSelectFilter({
                 )
               }
             />
-            <span>{optionLabel?.(option) ?? option}</span>
+            <span>{optionLabel(option)}</span>
           </label>
         ))}
-        {matched.length === 0 && <div className="filter-empty">{english ? "No matches" : "无匹配项"}</div>}
+        {matched.length === 0 && <div className="filter-empty">No matches</div>}
       </div>
       <div className="filter-summary">
-        {english ? `${matched.length} matches · ${selected.length} selected` : `匹配 ${matched.length} 项｜已选 ${selected.length} 项`}
+        {`${matched.length} matches · ${selected.length} selected`}
       </div>
     </div>
   );

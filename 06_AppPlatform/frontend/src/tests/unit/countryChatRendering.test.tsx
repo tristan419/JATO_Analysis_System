@@ -120,17 +120,17 @@ describe("CountryChatGroundedAnswer", () => {
     );
 
     expect(markup).toContain("copilot-grounded-answer is-compact");
-    expect(markup).toContain("直接回答");
-    expect(markup).toContain("关键结论");
-    expect(markup).toContain("回答路径");
-    expect(markup).toContain("可信度");
-    expect(markup).toContain("执行计划");
-    expect(markup).toContain("高可信");
-    expect(markup).toContain("证据充分");
-    expect(markup).toContain("已预取 query_local_wiki");
-    expect(markup).toContain("数据依据");
-    expect(markup).toContain("数据来源层");
-    expect(markup).toContain("瑞典");
+    expect(markup).toContain("Direct answer");
+    expect(markup).toContain("Key findings");
+    expect(markup).toContain("Answer method");
+    expect(markup).toContain("Confidence");
+    expect(markup).toContain("Execution plan");
+    expect(markup).toContain("High confidence");
+    expect(markup).toContain("Strong evidence");
+    expect(markup).toContain("Prefetched: query_local_wiki");
+    expect(markup).toContain("Evidence");
+    expect(markup).toContain("Source layers");
+    expect(markup).toContain("Sweden");
     expect(markup).toContain("RAV4");
     expect(markup).toContain("HEV");
     expect(markup).toContain("CurrentPrice 直查");
@@ -139,7 +139,7 @@ describe("CountryChatGroundedAnswer", () => {
     expect(markup).toContain("Trim Price");
     expect(markup).toContain("Feature Diff");
     expect(markup).toContain("href=\"https://example.test/rav4\"");
-    expect(markup).toContain("打开来源");
+    expect(markup).toContain("Open source");
     expect(markup).not.toContain("Should Be Hidden In Compact");
   });
 
@@ -167,8 +167,8 @@ describe("CountryChatPendingMessage", () => {
     );
 
     expect(markup).toContain("copilot-loading is-compact");
-    expect(markup).toContain("准备数据中");
-    expect(markup).toContain("翻阅销量档案中...");
+    expect(markup).toContain("Preparing data");
+    expect(markup).toContain("Reading sales records…");
     expect(markup).toContain("copilot-loading-step");
   });
 });

@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import type {
   MarketScanBodyShareTrendItem,
   MarketScanDelta,
@@ -90,7 +91,7 @@ function formatSignedPctPoints(value: number | null | undefined, digits = 1): st
     return "-";
   }
   const sign = value > 0 ? "+" : value < 0 ? "" : "";
-  return `${sign}${(value * 100).toFixed(digits)} 个百分点`;
+  return `${sign}${(value * 100).toFixed(digits)} pp`;
 }
 
 function formatSignedVolume(value: number | null | undefined): string {
@@ -159,8 +160,8 @@ function buildRollingTrendRead(items: MarketScanOverviewTrendItem[]): RollingTre
   const recent = ordered.slice(-6);
   if (recent.length < 4) {
     return {
-      value: "趋势样本不足",
-      detail: "最近月份不足，先结合当月与近12个月同比判断方向。",
+      value: "Not enough monthly data",
+      detail: "Compare monthly and rolling year-over-year growth for now.",
       tone: "neutral",
       changeRatio: null,
     };
@@ -175,23 +176,23 @@ function buildRollingTrendRead(items: MarketScanOverviewTrendItem[]): RollingTre
 
   if (changeRatio >= 0.06) {
     return {
-      value: "Rolling 12M 持续抬升",
-      detail: `近半年均值较前段 ${formatSignedPercent(changeRatio)}，修复斜率明确向上。`,
+      value: "Rolling 12M rising",
+      detail: `The last six months averaged ${formatSignedPercent(changeRatio)} versus the previous period.`,
       tone: "positive",
       changeRatio,
     };
   }
   if (changeRatio <= -0.06) {
     return {
-      value: "Rolling 12M 明显回落",
-      detail: `近半年均值较前段 ${formatSignedPercent(changeRatio)}，总量趋势转弱。`,
+      value: "Rolling 12M falling",
+      detail: `Average sales changed by ${formatSignedPercent(changeRatio)} over the past six months.`,
       tone: "negative",
       changeRatio,
     };
   }
   return {
-    value: "Rolling 12M 基本走平",
-    detail: `近半年均值仅 ${formatSignedPercent(changeRatio)} 波动，市场仍在平台区间。`,
+    value: "Rolling 12M stable",
+    detail: `The six-month average changed by just ${formatSignedPercent(changeRatio)}.`,
     tone: "neutral",
     changeRatio,
   };
@@ -202,8 +203,8 @@ function buildStructureRead(items: MarketScanOverviewTrendItem[]): StructureRead
   const latest = ordered[ordered.length - 1];
   if (!latest) {
     return {
-      value: "缺少结构样本",
-      detail: "当前没有可用的动总结构数据。",
+      value: "No mix data",
+      detail: "No powertrain breakdown available.",
       tone: "neutral",
       driverFuel: null,
       driverShare: null,
@@ -213,12 +214,12 @@ function buildStructureRead(items: MarketScanOverviewTrendItem[]): StructureRead
   const yearAgo = ordered.find((item) => item.period === shiftPeriod(latest.period, -12));
   const previous = ordered[ordered.length - 2];
   const compareItem = yearAgo ?? previous;
-  const compareLabel = yearAgo ? "去年同期" : "上月";
+  const compareLabel = yearAgo ? "last year" : "last month";
   const fuelKeys = Object.keys(latest.fuelMix ?? {});
   if (fuelKeys.length === 0) {
     return {
-      value: "缺少结构样本",
-      detail: "当前没有可用的动总结构数据。",
+      value: "No mix data",
+      detail: "No powertrain breakdown available.",
       tone: "neutral",
       driverFuel: null,
       driverShare: null,
@@ -248,8 +249,8 @@ function buildStructureRead(items: MarketScanOverviewTrendItem[]): StructureRead
   const leader = ranked[0];
   if (!leader) {
     return {
-      value: "缺少结构样本",
-      detail: "当前没有可用的动总结构数据。",
+      value: "No mix data",
+      detail: "No powertrain breakdown available.",
       tone: "neutral",
       driverFuel: null,
       driverShare: null,
@@ -258,8 +259,8 @@ function buildStructureRead(items: MarketScanOverviewTrendItem[]): StructureRead
 
   if (leader.deltaVolume > 0) {
     return {
-      value: `${leader.fuel} 拉动增量`,
-      detail: `较${compareLabel} ${formatSignedVolume(leader.deltaVolume)} 台，份额 ${formatSignedPctPoints(leader.shareDelta)}。`,
+      value: `${leader.fuel} drives growth`,
+      detail: `${formatSignedVolume(leader.deltaVolume)} units vs ${compareLabel}; share changed by ${formatSignedPctPoints(leader.shareDelta)}.`,
       tone: leader.shareDelta > 0 ? "positive" : "neutral",
       driverFuel: leader.fuel,
       driverShare: leader.currentShare,
@@ -267,8 +268,8 @@ function buildStructureRead(items: MarketScanOverviewTrendItem[]): StructureRead
   }
 
   return {
-    value: `${leader.fuel} 仍是最大盘子`,
-    detail: `${leader.fuel} 当前占比 ${formatPercent(leader.currentShare)}，但暂无单一动力显著放大增量。`,
+    value: `${leader.fuel} remains largest`,
+    detail: `${leader.fuel} accounts for ${formatPercent(leader.currentShare)}. No single powertrain is a clear growth driver.`,
     tone: "neutral",
     driverFuel: leader.fuel,
     driverShare: leader.currentShare,
@@ -283,24 +284,24 @@ function buildOverviewSignalCard(page: MarketScanOverviewPage, latest?: MarketSc
 
   if (positiveCount === 3) {
       return {
-        label: "方向信号",
-        value: "当月 / 环比 / 近12个月三线共振",
-        detail: `当月 YoY ${page.summary.currentMonthYoY.display}、MoM ${latest?.mom.display ?? "-"}、近12个月 YoY ${page.summary.rolling12YoY.display}。`,
+        label: "Direction",
+        value: "Monthly and rolling growth align",
+        detail: `Monthly YoY ${page.summary.currentMonthYoY.display}, MoM ${latest?.mom.display ?? "-"}, rolling 12M YoY ${page.summary.rolling12YoY.display}.`,
         tone: "positive",
       };
   }
   if (positiveCount === 2) {
       return {
-        label: "方向信号",
-        value: "修复仍在，但节奏不完全一致",
-        detail: `当月 YoY ${page.summary.currentMonthYoY.display}、MoM ${latest?.mom.display ?? "-"}、近12个月 YoY ${page.summary.rolling12YoY.display}。`,
+        label: "Direction",
+        value: "Recovery is uneven",
+        detail: `Monthly YoY ${page.summary.currentMonthYoY.display}, MoM ${latest?.mom.display ?? "-"}, rolling 12M YoY ${page.summary.rolling12YoY.display}.`,
         tone: "neutral",
       };
   }
   return {
-    label: "方向信号",
-    value: "市场信号偏弱",
-    detail: `当月 YoY ${page.summary.currentMonthYoY.display}、MoM ${latest?.mom.display ?? "-"}、近12个月 YoY ${page.summary.rolling12YoY.display}。`,
+    label: "Direction",
+    value: "Market signals are weak",
+    detail: `Monthly YoY ${page.summary.currentMonthYoY.display}, MoM ${latest?.mom.display ?? "-"}, rolling 12M YoY ${page.summary.rolling12YoY.display}.`,
     tone: "negative",
   };
 }
@@ -310,33 +311,33 @@ function buildOverviewLeaderCard(page: MarketScanOverviewPage): MarketInsightCar
   const rolling12Leader = page.rolling12BrandRanking.items[0];
   if (!monthlyLeader && !rolling12Leader) {
     return {
-      label: "头部品牌",
-      value: "暂无头部样本",
-      detail: "当前筛选下没有可用的品牌排名数据。",
+      label: "Leading brand",
+      value: "No leader available",
+      detail: "No brand rankings for this selection.",
       tone: "neutral",
     };
   }
   if (monthlyLeader && rolling12Leader && rankingItemLabel(monthlyLeader) === rankingItemLabel(rolling12Leader)) {
     return {
-      label: "头部品牌",
-      value: `${rankingItemLabel(monthlyLeader)} 月榜 / 近12个月双第一`,
-      detail: `当月份额 ${monthlyLeader.shareDisplay ?? formatPercent(monthlyLeader.sharePct)}，近12个月份额 ${rolling12Leader.shareDisplay ?? formatPercent(rolling12Leader.sharePct)}。`,
+      label: "Leading brand",
+      value: `${rankingItemLabel(monthlyLeader)} leads both periods`,
+      detail: `Share: ${monthlyLeader.shareDisplay ?? formatPercent(monthlyLeader.sharePct)} this month and ${rolling12Leader.shareDisplay ?? formatPercent(rolling12Leader.sharePct)} over 12 months.`,
       tone: "positive",
     };
   }
   if (monthlyLeader && rolling12Leader) {
     return {
-      label: "头部品牌",
-      value: `${rankingItemLabel(monthlyLeader)} 抢下月榜，${rankingItemLabel(rolling12Leader)} 仍守住近12个月`,
-      detail: "短期冲量与近12个月格局并未完全重合，说明竞争仍在重排。",
+      label: "Leading brand",
+      value: `${rankingItemLabel(monthlyLeader)} leads this month; ${rankingItemLabel(rolling12Leader)} leads over 12 months`,
+      detail: "Different monthly and rolling leaders suggest a shift in competition.",
       tone: "neutral",
     };
   }
   const leader = monthlyLeader ?? rolling12Leader;
   return {
-    label: "头部品牌",
-    value: `${rankingItemLabel(leader!)} 领跑`,
-    detail: `当前份额 ${leader?.shareDisplay ?? formatPercent(leader?.sharePct)}。`,
+    label: "Leading brand",
+    value: `${rankingItemLabel(leader!)} leads`,
+    detail: `Current share: ${leader?.shareDisplay ?? formatPercent(leader?.sharePct)}.`,
     tone: "neutral",
   };
 }
@@ -346,9 +347,9 @@ function competitionCard(page: MarketScanOverviewPage): MarketInsightCard {
   const rolling12Items = page.rolling12BrandRanking.items;
   if (monthlyItems.length === 0 || rolling12Items.length === 0) {
     return {
-      label: "竞争格局",
-      value: "暂无品牌榜数据",
-      detail: "当前筛选下没有足够的品牌排名样本。",
+      label: "Competition",
+      value: "No brand ranking",
+      detail: "Not enough brands for this comparison.",
       tone: "neutral",
     };
   }
@@ -359,32 +360,32 @@ function competitionCard(page: MarketScanOverviewPage): MarketInsightCard {
 
   if (monthlyLeader === rolling12Leader && monthlyTop3Share >= 0.5) {
     return {
-      label: "竞争格局",
-      value: "头部稳固且集中",
-      detail: `${monthlyLeader} 同时领跑月榜与近12个月，月榜 Top3 占 ${formatPercent(monthlyTop3Share)}。`,
+      label: "Competition",
+      value: "Concentrated at the top",
+      detail: `${monthlyLeader} leads both periods. The top three hold ${formatPercent(monthlyTop3Share)} this month.`,
       tone: "positive",
     };
   }
   if (monthlyLeader === rolling12Leader) {
     return {
-      label: "竞争格局",
-      value: "头部稳定，竞争仍有空间",
-      detail: `${monthlyLeader} 同时领跑月榜与近12个月，但月榜 Top3 占比仅 ${formatPercent(monthlyTop3Share)}。`,
+      label: "Competition",
+      value: "Stable leader, broad competition",
+      detail: `${monthlyLeader} leads both periods, but the top three hold only ${formatPercent(monthlyTop3Share)} this month.`,
       tone: "neutral",
     };
   }
   if (monthlyTop3Share < 0.35) {
     return {
-      label: "竞争格局",
-      value: "月榜更分散，短期换位频繁",
-      detail: `${monthlyLeader} 拿下月榜，但近12个月仍由 ${rolling12Leader} 领跑；月榜 Top3 仅占 ${formatPercent(monthlyTop3Share)}。`,
+      label: "Competition",
+      value: "Monthly rankings are fragmented",
+      detail: `${monthlyLeader} leads this month; ${rolling12Leader} leads over 12 months. The top three have ${formatPercent(monthlyTop3Share)} of monthly sales.`,
       tone: "neutral",
     };
   }
   return {
-    label: "竞争格局",
-    value: "月榜冲量与近12个月格局分化",
-    detail: `${monthlyLeader} 拿下月榜，但近12个月仍由 ${rolling12Leader} 领跑；短期冲量强于长期换挡。`,
+    label: "Competition",
+    value: "Monthly and rolling leaders differ",
+    detail: `${monthlyLeader} led this month, but ${rolling12Leader} still leads over 12 months.`,
     tone: "neutral",
   };
 }
@@ -396,7 +397,7 @@ function watchoutCard(
 ): MarketInsightCard {
   const monthlyItems = page.monthlyBrandRanking.items;
   const monthlyLeader = monthlyItems[0];
-  const monthlyLeaderName = monthlyLeader ? rankingItemLabel(monthlyLeader) : "头部品牌";
+  const monthlyLeaderName = monthlyLeader ? rankingItemLabel(monthlyLeader) : "Leading brand";
   const monthlyLeaderShare = monthlyLeader?.sharePct ?? 0;
   const monthlyTop3Share = monthlyItems.slice(0, 3).reduce((sum, item) => sum + (item.sharePct ?? 0), 0);
 
@@ -416,40 +417,40 @@ function watchoutCard(
 
   if (monthlyLeaderShare >= 0.18 || monthlyTop3Share >= 0.55) {
     return {
-      label: "下月观察",
-      value: "关注头部冲量透支",
-      detail: `${monthlyLeaderName} 月榜份额 ${formatPercent(monthlyLeaderShare)}，Top3 已占 ${formatPercent(monthlyTop3Share)}。`,
+      label: "Next month",
+      value: "Watch for sales pulled forward",
+      detail: `${monthlyLeaderName} holds ${formatPercent(monthlyLeaderShare)} of monthly sales and the top three hold ${formatPercent(monthlyTop3Share)}.`,
       tone: "negative",
     };
   }
   if (structure.driverFuel && (structure.driverShare ?? 0) >= 0.35) {
     return {
-      label: "下月观察",
-      value: `关注 ${structure.driverFuel} 延续性`,
-      detail: `本轮结构变化主要依赖 ${structure.driverFuel}，当前占比已达 ${formatPercent(structure.driverShare)}。`,
+      label: "Next month",
+      value: `Watch ${structure.driverFuel} demand`,
+      detail: `${structure.driverFuel} accounts for ${formatPercent(structure.driverShare)} and drives much of the shift in mix.`,
       tone: "negative",
     };
   }
   if (conflictingSignals) {
     return {
-      label: "下月观察",
-      value: "观察单月与近12个月是否再分化",
-      detail: `当前 YoY ${page.summary.currentMonthYoY.display}、MoM ${latest?.mom.display ?? "-"}、近12个月 YoY ${page.summary.rolling12YoY.display}，仍需下月验证。`,
+      label: "Next month",
+      value: "Watch for diverging trends",
+      detail: `Monthly YoY ${page.summary.currentMonthYoY.display}, MoM ${latest?.mom.display ?? "-"}, rolling 12M YoY ${page.summary.rolling12YoY.display}. Check again next month.`,
       tone: "neutral",
     };
   }
   if (rolling.tone === "negative") {
     return {
-      label: "下月观察",
-      value: "关注修复斜率是否企稳",
-      detail: "Rolling 12M 已转弱，若下月仍未企稳，全年节奏可能继续放缓。",
+      label: "Next month",
+      value: "Watch for stabilisation",
+      detail: "Rolling 12-month sales weakened. A further decline may slow annual growth.",
       tone: "negative",
     };
   }
   return {
-    label: "下月观察",
-    value: "关注修复斜率能否延续",
-    detail: "若 Rolling 12M 下月继续抬升，市场修复将从结构性改善走向更稳的总量修复。",
+    label: "Next month",
+    value: "Watch for sustained recovery",
+    detail: "Another monthly gain in rolling sales would suggest a broader recovery.",
     tone: "neutral",
   };
 }
@@ -466,39 +467,39 @@ export function buildOverviewInsight(page: MarketScanOverviewPage): MarketInsigh
   const competition = competitionCard(page);
   const watchout = watchoutCard(page, structure, rolling);
 
-  let headline = "市场仍在震荡";
+  let headline = "Market remains volatile";
   let tone: InsightTone = "neutral";
   if ((currentYoY ?? 0) > 0 && (latestMoM ?? 0) > 0 && (rolling12YoY ?? 0) > 0) {
-    headline = "市场进入上行通道";
+    headline = "Market is growing";
     tone = "positive";
   } else if ((currentYoY ?? 0) > 0 && (rolling12YoY ?? 0) > 0 && (latestMoM ?? 0) < 0) {
-    headline = "市场延续修复，但短期回踩";
+    headline = "Recovery continues despite a monthly dip";
     tone = "neutral";
   } else if ((currentYoY ?? 0) > 0 && (rolling12YoY ?? 0) > 0) {
-    headline = "市场延续修复";
+    headline = "Market recovery continues";
     tone = "positive";
   } else if ((currentYoY ?? 0) < 0 && (rolling12YoY ?? 0) > 0) {
-    headline = "近12个月改善仍在，但单月承压";
+    headline = "Rolling sales improve despite a weak month";
     tone = "neutral";
   } else if ((currentYoY ?? 0) < 0 && (rolling12YoY ?? 0) < 0) {
-    headline = "市场整体偏弱";
+    headline = "Market is weakening";
     tone = "negative";
   }
 
   return {
     headline,
-    summary: `${page.summary.headline}；${page.summary.subheadline}；${rolling.value}。`,
+    summary: `${page.summary.headline}; ${page.summary.subheadline}; ${rolling.value}.`,
     tone,
     cards: [
       buildOverviewSignalCard(page, latest),
       {
-        label: "规模趋势",
-        value: rolling.tone === "positive" ? "修复斜率继续抬升" : rolling.tone === "negative" ? "总量斜率正在转弱" : "总量仍处平台区间",
-        detail: `当月 YoY ${page.summary.currentMonthYoY.display}，MoM ${latest?.mom.display ?? "-"}，近12个月 YoY ${page.summary.rolling12YoY.display}；${rolling.detail}`,
+        label: "Sales trend",
+        value: rolling.tone === "positive" ? "Recovery is accelerating" : rolling.tone === "negative" ? "Sales are slowing" : "Sales remain flat",
+        detail: `Monthly YoY ${page.summary.currentMonthYoY.display}, MoM ${latest?.mom.display ?? "-"}, rolling 12M YoY ${page.summary.rolling12YoY.display}; ${rolling.detail}`,
         tone: rolling.tone === "neutral" ? tone : rolling.tone,
       },
       {
-        label: "结构驱动",
+        label: "Mix driver",
         value: structure.value,
         detail: structure.detail,
         tone: structure.tone,
@@ -513,9 +514,9 @@ export function buildOverviewInsight(page: MarketScanOverviewPage): MarketInsigh
 function buildOriginBrandRead(group: MarketScanOriginBrandGroup | undefined): MarketInsightCard {
   if (!group || group.series.length === 0) {
     return {
-      label: "品牌牵引",
-      value: "缺少品牌走势样本",
-      detail: "当前没有足够的车系内品牌走势数据。",
+      label: "Key brand",
+      value: "Not enough brand history",
+      detail: "Not enough data to compare brands in this origin group.",
       tone: "neutral",
     };
   }
@@ -530,18 +531,18 @@ function buildOriginBrandRead(group: MarketScanOriginBrandGroup | undefined): Ma
   const runnerUp = rankedBrands[1];
   if (!leader) {
     return {
-      label: "品牌牵引",
-      value: "缺少品牌走势样本",
-      detail: "当前没有足够的车系内品牌走势数据。",
+      label: "Key brand",
+      value: "Not enough brand history",
+      detail: "Not enough data to compare brands in this origin group.",
       tone: "neutral",
     };
   }
   return {
-    label: "品牌牵引",
-    value: `${leader.brand} 是 ${group.origin} 当前核心支点`,
+    label: "Key brand",
+    value: `${leader.brand} leads the ${englishLabel(group.origin)} group`,
     detail: runnerUp
-      ? `最新月 ${formatVolume(leader.latestPoint.volume)} 台，领先第二名 ${runnerUp.brand} ${formatVolume((leader.latestPoint.volume ?? 0) - (runnerUp.latestPoint.volume ?? 0))} 台。`
-      : `最新月贡献 ${formatVolume(leader.latestPoint.volume)} 台。`,
+      ? `${formatVolume(leader.latestPoint.volume)} units in the latest month, ahead of ${runnerUp.brand} by ${formatVolume((leader.latestPoint.volume ?? 0) - (runnerUp.latestPoint.volume ?? 0))} units.`
+      : `${formatVolume(leader.latestPoint.volume)} units last month.`,
     tone: "neutral",
   };
 }
@@ -569,58 +570,58 @@ export function buildOriginInsight(page: MarketScanOriginPage): MarketInsightSna
     page.brandTrend.groups.find((group) => group.origin === currentLeader?.key) ?? page.brandTrend.groups[0],
   );
 
-  let headline = "车系格局保持轮动";
+  let headline = "Leadership by brand origin is shifting";
   let tone: InsightTone = "neutral";
   if (currentLeader?.key && rolling12Leader?.key && currentLeader.key === rolling12Leader.key) {
-    headline = `${currentLeader.key} 继续主导车系格局`;
+    headline = `${englishLabel(currentLeader.key)} brands remain on top`;
     tone = "positive";
   } else if (currentLeader?.key) {
-    headline = `${currentLeader.key} 月度抬头，车系格局重排`;
+    headline = `${englishLabel(currentLeader.key)} brands gained ground this month`;
     tone = "neutral";
   }
 
   return {
     headline,
-    summary: `${page.summaryText}${yoyLeader ? ` ${yoyLeader.key} 是当前同比弹性最高的车系。` : ""}`,
+    summary: `${page.summaryText}${yoyLeader ? ` ${englishLabel(yoyLeader.key)} brands have the strongest YoY growth.` : ""}`,
     tone,
     cards: [
       {
-        label: "主导车系",
-        value: currentLeader?.key ? `${currentLeader.key} 当月领先` : "暂无主导车系",
+        label: "Leading origin",
+        value: currentLeader?.key ? `${englishLabel(currentLeader.key)} brands lead this month` : "No leading group",
         detail: currentLeader?.key
-          ? `当月份额 ${formatPercent(currentLeaderShare)}，领先第二名 ${formatSignedPctPoints(shareGap)}。`
-          : "当前没有足够的车系销量数据。",
+          ? `Monthly share: ${formatPercent(currentLeaderShare)}, ahead by ${formatSignedPctPoints(shareGap)}.`
+          : "Not enough sales data by origin.",
         tone: shareGap >= 0.03 ? "positive" : "neutral",
       },
       {
-        label: "增长亮点",
-        value: yoyLeader?.key ? `${yoyLeader.key} 同比领跑` : "暂无明显增速亮点",
+        label: "Growth leader",
+        value: yoyLeader?.key ? `${englishLabel(yoyLeader.key)} brands lead YoY growth` : "No clear leader",
         detail: yoyLeader?.key
-          ? `当月同比 ${yoyLeader.display}，说明该车系在当前窗口内弹性更强。`
-          : "当前没有可用的同比变化样本。",
+          ? `Monthly YoY: ${yoyLeader.display}, the strongest result for this period.`
+          : "No YoY data available.",
         tone: (yoyLeader?.value ?? 0) > 0 ? "positive" : "neutral",
       },
       {
-        label: "近12个月格局",
-        value: rolling12Leader?.key ? `${rolling12Leader.key} 仍居 Rolling 12M 第一` : "暂无近12个月格局样本",
+        label: "Rolling 12M",
+        value: rolling12Leader?.key ? `${englishLabel(rolling12Leader.key)} brands lead over 12 months` : "No rolling trend",
         detail: rolling12Leader?.key
-          ? `近12个月表现由 ${rolling12Leader.key} 领跑${rolling12YoYLeader?.key ? `，其中 ${rolling12YoYLeader.key} 的近12个月弹性更突出。` : "。"}`
-          : "当前没有足够的近12个月车系数据。",
+          ? `${englishLabel(rolling12Leader.key)} brands lead sales${rolling12YoYLeader?.key ? `; ${englishLabel(rolling12YoYLeader.key)} brands grew fastest.` : "."}`
+          : "Not enough rolling sales data by origin.",
         tone: currentLeader?.key && rolling12Leader?.key && currentLeader.key === rolling12Leader.key ? "positive" : "neutral",
       },
       brandCard,
       {
-        label: "下月观察",
+        label: "Next month",
         value: currentLeader?.key && rolling12Leader?.key && currentLeader.key !== rolling12Leader.key
-          ? "关注月度抬头能否传导到近12个月"
+          ? "Watch for the monthly lead to carry over"
           : yoyLeader?.key && yoyLeader.key !== currentLeader?.key
-            ? `关注 ${yoyLeader.key} 份额扩张`
-            : "关注头部车系份额是否继续集中",
+            ? `Track the share of ${englishLabel(yoyLeader.key)} brands`
+            : "Watch market concentration",
         detail: currentLeader?.key && rolling12Leader?.key && currentLeader.key !== rolling12Leader.key
-          ? `${currentLeader.key} 已领先当月，但近12个月仍由 ${rolling12Leader.key} 把持，需要继续验证趋势强度。`
+          ? `${englishLabel(currentLeader.key)} brands lead this month, but ${englishLabel(rolling12Leader.key)} brands still lead over 12 months.`
           : yoyLeader?.key && yoyLeader.key !== currentLeader?.key
-            ? `${yoyLeader.key} 已表现出更高弹性，若连续扩张会改写现有车系排序。`
-            : "若头部车系继续扩大份额，后续品牌趋势会进一步向少数车系集中。",
+            ? `Further growth by ${englishLabel(yoyLeader.key)} brands could change the ranking.`
+            : "The leading group may account for more brand sales if its share keeps rising.",
         tone: currentLeader?.key && rolling12Leader?.key && currentLeader.key !== rolling12Leader.key ? "neutral" : "negative",
       },
     ],
@@ -661,63 +662,63 @@ export function buildSegmentInsight(page: MarketScanSegmentPage): MarketInsightS
   const currentTotal = totalMatrixRow(currentRow);
   const currentLeaderShare = safeShare(Number(currentLeader?.value ?? 0), currentTotal);
 
-  let headline = "车身结构保持均衡";
+  let headline = "Body type mix remains balanced";
   let tone: InsightTone = "neutral";
   if (bodyRead.body === "SUV" && bodyRead.latestShare >= 0.55) {
-    headline = "SUV 继续主导车身结构";
+    headline = "SUVs continue to dominate";
     tone = "positive";
   } else if (bodyRead.body === "Sedan" && bodyRead.latestShare >= 0.5) {
-    headline = "Sedan 占比明显回升";
+    headline = "Sedans regain share";
     tone = "positive";
   }
 
   return {
     headline,
-    summary: `${page.summaryText} ${bodyRead.body} 近期份额变化 ${formatSignedPctPoints(bodyRead.delta)}。`,
+    summary: `${page.summaryText} ${bodyRead.body} share change: ${formatSignedPctPoints(bodyRead.delta)}.`,
     tone,
     cards: [
       {
-        label: "车身结构",
-        value: `${bodyRead.body} 占比 ${formatPercent(bodyRead.latestShare)}`,
-        detail: `${bodyRead.body} 相比观察窗口前段变化 ${formatSignedPctPoints(bodyRead.delta)}。`,
+        label: "Body type mix",
+        value: `${bodyRead.body} share: ${formatPercent(bodyRead.latestShare)}`,
+        detail: `${bodyRead.body} share changed by ${formatSignedPctPoints(bodyRead.delta)} versus the start of the period.`,
         tone: bodyRead.delta > 0.01 ? "positive" : bodyRead.delta < -0.01 ? "negative" : "neutral",
       },
       {
-        label: "长度级别",
-        value: currentLeader?.key ? `${currentLeader.key} 当月容量最大` : "暂无长度级别样本",
+        label: "Length class",
+        value: currentLeader?.key ? `${englishLabel(currentLeader.key)} has the most monthly sales` : "No length data",
         detail: currentLeader?.key
-          ? `当前占全部长度桶 ${formatPercent(currentLeaderShare)}，销量 ${formatVolume(currentLeader.value)} 台。`
-          : "当前没有足够的长度级别销量数据。",
+          ? `${formatPercent(currentLeaderShare)} of sales across length classes, or ${formatVolume(currentLeader.value)} units.`
+          : "Insufficient sales data by length class.",
         tone: "neutral",
       },
       {
-        label: "增速亮点",
-        value: yoyLeader?.key ? `${yoyLeader.key} 同比弹性最高` : "暂无同比亮点",
+        label: "Fastest growth",
+        value: yoyLeader?.key ? `${englishLabel(yoyLeader.key)} leads YoY growth` : "No YoY data",
         detail: yoyLeader?.key
-          ? `同比 ${yoyLeader.display}，是当前结构切换中最活跃的长度级别。`
-          : "当前没有可用的同比变化样本。",
+          ? `YoY: ${yoyLeader.display}, the fastest change among length classes.`
+          : "No YoY data available.",
         tone: (yoyLeader?.value ?? 0) > 0 ? "positive" : "neutral",
       },
       {
-        label: "SUV 内部拆分",
-        value: topSuvBucket ? `${topSuvBucket[0]} 是 SUV 内部第一层` : "暂无 SUV 内部拆分样本",
+        label: "SUV mix",
+        value: topSuvBucket ? `${topSuvBucket[0]} is the leading SUV class` : "No SUV breakdown",
         detail: topSuvBucket
-          ? `当前在整体市场中的占比约 ${formatPercent(topSuvBucket[1])}。`
-          : "当前没有足够的 SUV 内部结构样本。",
+          ? `Around ${formatPercent(topSuvBucket[1])} of the total market.`
+          : "Not enough SUV mix data.",
         tone: "neutral",
       },
       {
-        label: "下月观察",
+        label: "Next month",
         value: currentLeader?.key && rolling12Leader?.key && currentLeader.key !== rolling12Leader.key
-          ? "关注当月与近12个月领先级别是否切换"
+          ? "Check monthly vs rolling leaders"
           : topSuvBucket
-            ? `关注 ${topSuvBucket[0]} 是否继续放大`
-            : "关注结构切换是否延续",
+            ? `Watch ${topSuvBucket[0]} growth`
+            : "Watch for continued shifts",
         detail: currentLeader?.key && rolling12Leader?.key && currentLeader.key !== rolling12Leader.key
-          ? `当月由 ${currentLeader.key} 领跑，但近12个月第一仍是 ${rolling12Leader.key}，说明结构变化仍在过渡期。`
+          ? `${englishLabel(currentLeader.key)} leads this month; ${englishLabel(rolling12Leader.key)} still leads over 12 months.`
           : topSuvBucket
-            ? `${topSuvBucket[0]} 已成为 SUV 份额核心层，若继续扩大将改变整体长度结构。`
-            : "若 SUV / Sedan 份额继续偏移，后续长度级别矩阵会更快重排。",
+            ? `Further gains by ${topSuvBucket[0]} could shift the overall length mix.`
+            : "A shift between SUVs and sedans could change rankings by length.",
         tone: "neutral",
       },
     ],
@@ -765,66 +766,66 @@ export function buildDrilldownInsight(page: MarketScanDrilldownPage): MarketInsi
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry))
     .sort((left, right) => (right.rolling12Leader.sharePct ?? 0) - (left.rolling12Leader.sharePct ?? 0))[0];
 
-  let headline = `${page.segmentLabel} 头部格局仍在重排`;
+  let headline = `Leadership in ${englishLabel(page.segmentLabel)} is changing`;
   let tone: InsightTone = "neutral";
   if (totalLeader?.model) {
-    headline = `${totalLeader.model} 继续领跑 ${page.segmentLabel}`;
+    headline = `${totalLeader.model} leads ${englishLabel(page.segmentLabel)}`;
     tone = (totalLeader.yoy.value ?? 0) > 0 ? "positive" : "neutral";
   }
 
   return {
     headline,
-    summary: `${page.summaryText}${dominantFuel ? ` ${dominantFuel.fuel} 当前占近12个月结构 ${formatPercent(dominantFuel.share)}。` : ""}`,
+    summary: `${page.summaryText}${dominantFuel ? ` ${dominantFuel.fuel} accounts for ${formatPercent(dominantFuel.share)} of rolling 12-month sales.` : ""}`,
     tone,
     cards: [
       {
-        label: "榜首车型",
-        value: totalLeader?.model ? `${totalLeader.model} 位居 Rolling 12M 第一` : "暂无榜首车型",
+        label: "Leading model",
+        value: totalLeader?.model ? `${totalLeader.model} leads over 12 months` : "No leading model",
         detail: totalLeader?.model
-          ? `当前份额 ${totalLeader.shareDisplay ?? formatPercent(totalLeader.sharePct)}，同比 ${totalLeader.yoy.display}。`
-          : "当前筛选下没有足够的车型排行数据。",
+          ? `Share ${totalLeader.shareDisplay ?? formatPercent(totalLeader.sharePct)}, YoY ${totalLeader.yoy.display}.`
+          : "Not enough model rankings for these filters.",
         tone: (totalLeader?.yoy.value ?? 0) > 0 ? "positive" : "neutral",
       },
       {
-        label: "动力主线",
-        value: dominantFuel ? `${dominantFuel.fuel} 是当前近12个月主线` : "暂无动力主线样本",
+        label: "Leading powertrain",
+        value: dominantFuel ? `${dominantFuel.fuel} leads over 12 months` : "No leading powertrain",
         detail: dominantFuel
-          ? `占近12个月结构 ${formatPercent(dominantFuel.share)}，较上一近12个月窗口 ${formatSignedPctPoints(dominantFuel.shareDelta)}。`
-          : "当前没有足够的近12个月动力结构数据。",
+          ? `Rolling 12-month share: ${formatPercent(dominantFuel.share)}, a change of ${formatSignedPctPoints(dominantFuel.shareDelta)} from the previous period.`
+          : "Not enough rolling powertrain data.",
         tone: dominantFuel && dominantFuel.shareDelta > 0 ? "positive" : "neutral",
       },
       {
-        label: "集中度",
-        value: `Top3 占 ${formatPercent(totalTop3Share)}`,
+        label: "Concentration",
+        value: `Top 3: ${formatPercent(totalTop3Share)}`,
         detail: totalTop3Share >= 0.4
-          ? "头部车型集中度偏高，榜首波动会直接影响细分市场走势。"
-          : "头部集中度仍可控，细分市场内部仍有换位空间。",
+          ? "A few models dominate. Changes in their sales can move the whole segment."
+          : "Sales are spread across several models. Rankings may change.",
         tone: totalTop3Share >= 0.4 ? "negative" : "neutral",
       },
       {
-        label: "细分亮点",
-        value: strongestFuelPanel ? `${strongestFuelPanel.fuelType} 头部车型最强` : "暂无燃料亮点样本",
+        label: "Segment leader",
+        value: strongestFuelPanel ? `${strongestFuelPanel.fuelType} has the strongest leading model` : "No ranking data",
         detail: strongestFuelPanel
-          ? `${rankingItemLabel(strongestFuelPanel.rolling12Leader)} 是 ${strongestFuelPanel.fuelType} 当前近12个月第一${
+          ? `${rankingItemLabel(strongestFuelPanel.rolling12Leader)} leads ${strongestFuelPanel.fuelType} over 12 months${
             strongestFuelPanel.monthLeader && rankingItemLabel(strongestFuelPanel.monthLeader) !== rankingItemLabel(strongestFuelPanel.rolling12Leader)
-              ? `，但月榜已被 ${rankingItemLabel(strongestFuelPanel.monthLeader)} 挑战`
+              ? `, but ${rankingItemLabel(strongestFuelPanel.monthLeader)} now leads the monthly ranking`
               : ""
-            }。`
-          : "当前没有足够的燃料面板排行数据。",
+            }.`
+          : "Not enough data to rank models by powertrain.",
         tone: "neutral",
       },
       {
-        label: "下月观察",
+        label: "Next month",
         value: strongestFuelPanel?.monthLeader && rankingItemLabel(strongestFuelPanel.monthLeader) !== rankingItemLabel(strongestFuelPanel.rolling12Leader)
-          ? `关注 ${strongestFuelPanel.fuelType} 月榜冲量能否传导到近12个月`
+          ? `Watch the new ${strongestFuelPanel.fuelType} leader`
           : dominantFuel && dominantFuel.share >= 0.5
-            ? `关注 ${dominantFuel.fuel} 是否继续单线扩张`
-            : "关注头部车型是否继续集中",
+            ? `Watch for further ${dominantFuel.fuel} gains`
+            : "Watch concentration among leading models",
         detail: strongestFuelPanel?.monthLeader && rankingItemLabel(strongestFuelPanel.monthLeader) !== rankingItemLabel(strongestFuelPanel.rolling12Leader)
-          ? `${strongestFuelPanel.fuelType} 月榜已出现新领跑者，若连续两月延续，近12个月榜将更快改写。`
+          ? `A new model led ${strongestFuelPanel.fuelType} this month. A sustained lead may change the rolling ranking.`
           : dominantFuel && dominantFuel.share >= 0.5
-            ? `${dominantFuel.fuel} 已占据较高结构权重，后续细分市场波动会更依赖该动力路线。`
-            : "若 Top3 份额继续提升，细分市场会从多车型竞争转向少数车型主导。",
+            ? `${dominantFuel.fuel} already has a large share. Its performance could drive the segment.`
+            : "Further gains in top-three share would concentrate sales among fewer models.",
         tone: dominantFuel && dominantFuel.share >= 0.5 ? "negative" : "neutral",
       },
     ],

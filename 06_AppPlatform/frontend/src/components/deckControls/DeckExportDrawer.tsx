@@ -29,7 +29,7 @@ export function DeckExportDrawer({
   title,
   eyebrow,
   ariaLabel,
-  closeLabel = "关闭",
+  closeLabel = "Close",
   className,
   triggerClassName,
   panelClassName,

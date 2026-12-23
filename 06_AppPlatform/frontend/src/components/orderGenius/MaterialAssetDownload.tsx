@@ -3,11 +3,10 @@ import type { ReactElement } from "react";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { materialAssets, saveAssetBlob } from "../../api/materialAssets";
 import type { AssetDownloadMaterial, AssetDownloadPreview } from "../../types/materialAssets";
-import type { AssetText } from "./materialAssetUi";
 import { errorMessage } from "./materialAssetUi";
 
-interface Props { initialMonth: string; t: AssetText; onClose: () => void }
-export function MaterialAssetDownload({ initialMonth, t, onClose }: Props): ReactElement {
+interface Props { initialMonth: string; onClose: () => void }
+export function MaterialAssetDownload({ initialMonth, onClose }: Props): ReactElement {
   const [month, setMonth] = useState(initialMonth), [data, setData] = useState<AssetDownloadPreview | null>(null);
   const [selected, setSelected] = useState<string[]>([]), [error, setError] = useState("");
   const [busy, setBusy] = useState(false), [revision, setRevision] = useState(0);
@@ -46,29 +45,29 @@ export function MaterialAssetDownload({ initialMonth, t, onClose }: Props): Reac
     finally { if (!abort.signal.aborted) setBusy(false); }
   };
   const tooLarge = !!current && bytes > current.maxBytes;
-  return <ConfirmDialog className="mw-download-dialog" title={t("Download materials", "下载物料资料")}
-    description={current ? `${files.length} ${t("files", "个文件")} · ${(bytes / 1e6).toFixed(1)} MB` : "—"}
-    cancelLabel={t("Close", "关闭")} confirmLabel={`${selected.length ? t("Download selected", "下载所选") : t("Download all", "下载全部")} ${files.length}`}
-    loadingLabel={t("Preparing ZIP…", "正在打包…")} submitting={busy} confirmDisabled={!current || !files.length || tooLarge}
-    error={error ? { title: t("Not downloaded", "未下载"), message: error, actions: [{ label: t("Reload preview", "重读预览"), onClick: () => setRevision(v => v + 1) }] } : null}
+  return <ConfirmDialog className="mw-download-dialog" title="Download materials"
+    description={current ? `${files.length} files · ${(bytes / 1e6).toFixed(1)} MB` : "—"}
+    cancelLabel="Close" confirmLabel={`${selected.length ? "Download selected" : "Download all"} ${files.length}`}
+    loadingLabel="Preparing ZIP…" submitting={busy} confirmDisabled={!current || !files.length || tooLarge}
+    error={error ? { title: "Not downloaded", message: error, actions: [{ label: "Reload preview", onClick: () => setRevision(v => v + 1) }] } : null}
     onCancel={onClose} onConfirm={() => void save()}>
-    <div className="mw-toolbar"><label>{t("Month", "月份")} <input type="month" aria-label={t("Month", "月份")} value={month} disabled={busy} onChange={event => { setData(null); setSelected([]); setMonth(event.target.value); }} /></label>
-      <label>{checkbox(allGroups.map(group => group.key), t("Select all materials", "全选物料"))} {t("Select all", "全选")}</label>
-      {selected.length ? <button type="button" disabled={busy} onClick={() => setSelected([])} title={t("No selection downloads all in this month", "未勾选时下载本月范围全部资料")}>{t("Clear selection", "清空勾选")}</button> : null}</div>
-    {tooLarge ? <p role="alert">{t(`Package limit ${(current.maxBytes / 1024 / 1024).toFixed(0)} MiB. Select fewer models/materials.`, `单包上限${(current.maxBytes / 1024 / 1024).toFixed(0)}MiB，请按车型或物料分批勾选。`)}</p> : null}
-    {!current && !error && month ? <div role="status">{t("Loading…", "读取中…")}</div> : null}
-    {current && !models.size ? <div className="mw-empty">{t("No effective materials this month", "本月无有效物料")}</div> : null}
+    <div className="mw-toolbar"><label>Month <input type="month" aria-label="Month" value={month} disabled={busy} onChange={event => { setData(null); setSelected([]); setMonth(event.target.value); }} /></label>
+      <label>{checkbox(allGroups.map(group => group.key), "Select all materials")} Select all</label>
+      {selected.length ? <button type="button" disabled={busy} onClick={() => setSelected([])} title="No selection downloads all in this month">Clear selection</button> : null}</div>
+    {tooLarge ? <p role="alert">{`Package limit ${(current.maxBytes / 1024 / 1024).toFixed(0)} MiB. Select fewer models/materials.`}</p> : null}
+    {!current && !error && month ? <div role="status">Loading…</div> : null}
+    {current && !models.size ? <div className="mw-empty">No effective materials this month</div> : null}
     {[...models].map(([model, materials]) => <section className="mw-download-model" key={model}>
-      <h3><label>{checkbox(materials.flatMap(material => material.groups.filter(group => group.files.length).map(group => group.key)), `${t("Select model", "勾选车型")} ${model}`)} {model}</label></h3>
+      <h3><label>{checkbox(materials.flatMap(material => material.groups.filter(group => group.files.length).map(group => group.key)), `Select model ${model}`)} {model}</label></h3>
       {materials.map(material => {
         const keys = material.groups.filter(group => group.files.length).map(group => group.key);
         return <div className="mw-download-material" key={material.key}>
-          <label>{checkbox(keys, `${t("Select material", "勾选物料")} ${material.bomTemplate}`)} <strong>{material.bomTemplate}</strong></label>
-          <details><summary><span>{material.version}</span><span>{material.effectiveFrom ?? "—"} → {material.effectiveTo ?? "∞"}</span><span>{material.groups.reduce((sum, group) => sum + group.files.length, 0)} {t("files", "个文件")}</span></summary>
+          <label>{checkbox(keys, `Select material ${material.bomTemplate}`)} <strong>{material.bomTemplate}</strong></label>
+          <details><summary><span>{material.version}</span><span>{material.effectiveFrom ?? "—"} → {material.effectiveTo ?? "∞"}</span><span>{material.groups.reduce((sum, group) => sum + group.files.length, 0)} files</span></summary>
             {material.groups.map(group => {
-              const kind = group.kind === "config" ? t("Configuration", "配置表") : group.kind === "exterior" ? t("Exterior", "外饰") : t("Interior", "内饰");
-              return <label className="mw-download-group" key={group.key}>{checkbox(group.files.length ? [group.key] : [], `${t("Select", "勾选")} ${kind} ${group.label} ${material.bomTemplate}`)}
-                <span>{group.kind === "config" ? kind : `${kind} · ${group.label}`}</span><span>{group.files.length || t("Not linked / no file", "未关联或无文件")}</span>
+              const kind = group.kind === "config" ? "Configuration" : group.kind === "exterior" ? "Exterior" : "Interior";
+              return <label className="mw-download-group" key={group.key}>{checkbox(group.files.length ? [group.key] : [], `Select ${kind} ${group.label} ${material.bomTemplate}`)}
+                <span>{group.kind === "config" ? kind : `${kind} · ${group.label}`}</span><span>{group.files.length || "Not linked / no file"}</span>
               </label>;
             })}
           </details>{material.issues.length ? <span role="alert">{material.issues.join(" · ")}</span> : null}

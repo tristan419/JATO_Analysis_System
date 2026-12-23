@@ -212,7 +212,7 @@ def test_segment_payload_includes_overall_origin_channel_mix() -> None:
     europe = next(item for item in origin_items if item["label"] == "欧系")
     japan = next(item for item in origin_items if item["label"] == "日系")
 
-    assert overall["label"] == "整体市场"
+    assert overall["label"] == "Overall market"
     assert overall["channelSharePct"]["Business"] == pytest.approx(60 / 160)
     assert europe["volume"] == pytest.approx(100.0)
     assert europe["channelMix"]["Business"] == pytest.approx(60.0)
@@ -714,13 +714,13 @@ def test_resolve_positioning_sales_window_supports_month_ytd_and_rolling12() -> 
     )
 
     assert month_periods == ["2026-03"]
-    assert month_label == "当月"
+    assert month_label == "Month"
     assert month_metric == "Current Month Sales"
     assert ytd_periods == ["2026-01", "2026-02", "2026-03"]
     assert ytd_label == "YTD"
     assert ytd_metric == "YTD Sales"
     assert rolling_periods == available_periods
-    assert rolling_label == "近12个月"
+    assert rolling_label == "Rolling 12M"
     assert rolling_metric == "Rolling 12M Sales"
 
 
@@ -803,7 +803,7 @@ def test_resolve_positioning_sales_window_prefers_custom_range() -> None:
     )
 
     assert periods == ["2026-02", "2026-03"]
-    assert label == "自定义区间"
+    assert label == "Custom period"
     assert metric == "Custom Range Sales"
 
 

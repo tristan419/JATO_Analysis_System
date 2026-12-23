@@ -345,7 +345,7 @@ function formatTime(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return date.toLocaleDateString("en-GB", { month: "short", day: "numeric" });
 }
 
 function formatDateTime(value: string | null | undefined): string {
@@ -356,7 +356,7 @@ function formatDateTime(value: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return date.toLocaleString(undefined, {
+  return date.toLocaleString("en-GB", {
     month: "short",
     day: "numeric",
     hour: "2-digit",
@@ -2688,7 +2688,7 @@ function MsrpSalesEffectChart({ event }: { event: MsrpMonitoringModelEvent | nul
           ))}
           {xTicks.map((tick) => (
             <text key={`sales-xt-${tick}`} x={scaleX(tick)} y={SALES_CHART_MARGIN.top + innerHeight + 24} textAnchor="middle">
-              {new Date(tick).toLocaleDateString(undefined, { month: "short", year: "2-digit" })}
+              {new Date(tick).toLocaleDateString("en-GB", { month: "short", year: "2-digit" })}
             </text>
           ))}
         </g>
@@ -3654,9 +3654,9 @@ export function MsrpMonitorPage() {
     <section className="msrp-monitor-page">
       <header className="msrp-monitor-topbar">
         <div>
-          <p className="msrp-monitor-kicker">Market Monitor / 市场监控</p>
-          <h1>MSRP监控</h1>
-          <p className="msrp-monitor-subtitle">默认聚焦 price drop，跨国家车型调价聚合、国家展开、trim/source evidence 和时间轴追踪。</p>
+          <p className="msrp-monitor-kicker">Market Monitor</p>
+          <h1>MSRP monitor</h1>
+          <p className="msrp-monitor-subtitle">Track price drops across markets, inspect trims and sources, and review the timeline.</p>
         </div>
         <div className="msrp-monitor-header-meta">
           <span>{monitorModeLabel(mode)}</span>
@@ -3728,8 +3728,8 @@ export function MsrpMonitorPage() {
         open={deckOpen}
         onOpenChange={setDeckOpen}
         triggerPrimary="MSRP Deck"
-        triggerSecondaryOpen="收起"
-        triggerSecondaryClosed="打开"
+        triggerSecondaryOpen="Collapse"
+        triggerSecondaryClosed="Open"
         eyebrow={mode === "live" ? "Live monitor" : monitorModeLabel(mode)}
         title={selectedEvent ? eventLabel(selectedEvent) : "MSRP controls"}
         ariaLabel="MSRP monitoring floating deck"
@@ -4206,7 +4206,7 @@ export function MsrpMonitorPage() {
 
       <PageBannerStack
         items={[
-          ...(error ? [{ id: "msrp-monitor-error", tone: "error" as const, title: "MSRP Monitor 加载失败", message: error }] : []),
+          ...(error ? [{ id: "msrp-monitor-error", tone: "error" as const, title: "Could not load MSRP monitor", message: error }] : []),
           ...(data?.warnings ?? []).map((warning) => ({
             id: `msrp-monitor-warning-${warning}`,
             tone: "warning" as const,
@@ -4217,8 +4217,8 @@ export function MsrpMonitorPage() {
       />
       {loading && !data ? (
         <PageLoadingShell
-          label="加载 MSRP 监控"
-          detail="读取 price history、source evidence 与调价事件"
+          label="Loading MSRP monitor"
+          detail="Reading price history, sources and price changes"
           kicker="MSRP"
         />
       ) : null}

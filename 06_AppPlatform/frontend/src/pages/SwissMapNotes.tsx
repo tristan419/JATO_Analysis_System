@@ -6,6 +6,30 @@ import type { Business, Point } from "./swissBusinesses";
 export type MapNote = Point & { id: string; text: string };
 const endpoint = "/market-scan/swiss-regions/notes";
 
+export function useMapPick(view: StreetMap | null, placing: boolean, onPick: (point?: Point) => void): void {
+  useEffect(() => {
+    if (!view || !placing) return;
+    // Intercept just this placement click before layer handlers can select a canton or zoom a cluster.
+    const canvas = view.getCanvasContainer();
+    const pin = (event: MouseEvent): void => {
+      event.stopImmediatePropagation();
+      const rect = canvas.getBoundingClientRect();
+      const { lng, lat } = view.unproject([event.clientX - rect.left, event.clientY - rect.top]);
+      if (lng < 5.9 || lng > 10.5 || lat < 45.8 || lat > 47.9) {
+        onPick();
+        return;
+      }
+      onPick({ lon: lng, lat });
+    };
+    canvas.classList.add("swiss-placing-note");
+    canvas.addEventListener("click", pin, true);
+    return () => {
+      canvas.classList.remove("swiss-placing-note");
+      canvas.removeEventListener("click", pin, true);
+    };
+  }, [view, placing, onPick]);
+}
+
 export function SwissMapNotes({ view, notes, change, focused }: {
   view: StreetMap | null; notes: MapNote[]; change: (notes: MapNote[]) => void; focused?: Business;
 }): ReactElement {
@@ -26,27 +50,10 @@ export function SwissMapNotes({ view, notes, change, focused }: {
     }
   }
 
-  useEffect(() => {
-    if (!view || !placing) return;
-    // Intercept just this placement click before layer handlers can select a canton or zoom a cluster.
-    const canvas = view.getCanvasContainer();
-    const pin = (event: MouseEvent): void => {
-      event.stopPropagation();
-      const rect = canvas.getBoundingClientRect();
-      const { lng, lat } = view.unproject([event.clientX - rect.left, event.clientY - rect.top]);
-      if (lng < 5.9 || lng > 10.5 || lat < 45.8 || lat > 47.9) {
-        setError("Choose a location in Switzerland.");
-        return;
-      }
-      edit({ id: "", text: "", lon: lng, lat });
-    };
-    canvas.classList.add("swiss-placing-note");
-    canvas.addEventListener("click", pin, true);
-    return () => {
-      canvas.classList.remove("swiss-placing-note");
-      canvas.removeEventListener("click", pin, true);
-    };
-  }, [view, placing]);
+  useMapPick(view, placing, point => {
+    if (point) edit({ id: "", text: "", ...point });
+    else setError("Choose a location in Switzerland.");
+  });
 
   const editing = Boolean(draft);
   useEffect(() => {

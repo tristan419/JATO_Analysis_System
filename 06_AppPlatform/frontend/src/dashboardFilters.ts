@@ -24,12 +24,12 @@ export const DIM: Record<FilterKey, string[]> = {
 };
 
 export const FILTER_ORDER: { key: FilterKey; label: string }[] = [
-  { key: "country", label: "国家" },
-  { key: "body_type", label: "车身形式" },
-  { key: "segment", label: "细分市场" },
-  { key: "powertrain", label: "动总规整" },
-  { key: "origin", label: "品牌阵营" },
-  { key: "make", label: "品牌" },
+  { key: "country", label: "Country" },
+  { key: "body_type", label: "Body type" },
+  { key: "segment", label: "Segment" },
+  { key: "powertrain", label: "Powertrain" },
+  { key: "origin", label: "Brand origin" },
+  { key: "make", label: "Brand" },
   { key: "model", label: "Model" },
   { key: "version", label: "Version name" },
 ];

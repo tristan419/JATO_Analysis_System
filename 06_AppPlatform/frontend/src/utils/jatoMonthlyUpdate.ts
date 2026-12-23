@@ -56,27 +56,27 @@ export function isMonthlyUpdateUploadFilenameAccepted(filename: string): boolean
 export function getMonthlyUpdateUploadStageLabel(stage?: string | null): string {
   switch (stage) {
     case "initiating":
-      return "初始化上传会话";
+      return "Starting upload session";
     case "verifying":
-      return "核对续传文件";
+      return "Checking file for resume";
     case "resuming":
-      return "恢复上传会话";
+      return "Resuming upload session";
     case "uploading":
-      return "分片上传中";
+      return "Uploading parts";
     case "retrying":
-      return "分片重试中";
+      return "Retrying part";
     case "assembling":
-      return "服务端组装文件";
+      return "Assembling file on server";
     case "digesting":
-      return "识别数据范围";
+      return "Detecting data coverage";
     case "invalid":
-      return "文件校验未通过";
+      return "File validation failed";
     case "creating_job":
-      return "创建月更任务";
+      return "Creating monthly update job";
     case "queued":
-      return "任务已入队";
+      return "Job queued";
     default:
-      return "准备上传";
+      return "Preparing upload";
   }
 }
 

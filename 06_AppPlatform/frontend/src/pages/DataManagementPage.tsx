@@ -1,3 +1,4 @@
+import { englishLabel } from "../utils/englishLabel";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
@@ -108,43 +109,43 @@ const REUSABLE_BUILDING_BLOCKS: ReusableBuildingBlock[] = [
     name: "FileDropzone",
     layer: "Frontend",
     path: "src/components/upload/FileDropzone.tsx",
-    usage: "Excel、PDF、ZIP/RAR 上传入口，支持拖拽、点击选择和清除文件。",
-    owner: "COC 工作台 / 月更上传 / 后续导入页",
+    usage: "Drop, select or remove Excel, PDF, ZIP or RAR files.",
+    owner: "COC workspace / monthly updates / imports",
   },
   {
     name: "StatusMetricCard",
     layer: "Frontend",
     path: "src/components/workbench/StatusMetricCard.tsx",
-    usage: "状态数字卡片，支持 tone、active 和点击筛选。",
-    owner: "COC 状态 / 导入预览 / 工作台摘要",
+    usage: "Status cards with color, active states and click-to-filter actions.",
+    owner: "COC status / import preview / workspace summary",
   },
   {
     name: "SheetGroupedPreview",
     layer: "Frontend",
     path: "src/components/workbench/SheetGroupedPreview.tsx",
-    usage: "按 Sheet 分组展开的表格预览，业务行操作通过 renderRow 插槽注入。",
-    owner: "COC 填充 / Engineering Config / Excel digest",
+    usage: "Expandable previews grouped by sheet with custom row actions via renderRow.",
+    owner: "COC autofill / Engineering Config / Excel digest",
   },
   {
     name: "UploadDigestPanel",
     layer: "Frontend",
     path: "src/components/UploadDigestPanel.tsx",
-    usage: "上传解析后的指标、错误、预览和 apply/cancel 操作面板。",
-    owner: "Material Master / CBU / 后续上传 digest",
+    usage: "Review metrics, errors and previews, then apply or cancel.",
+    owner: "Material Master / CBU / upload digest",
   },
   {
     name: "workbook_table_scanner",
     layer: "Backend",
     path: "app/services/workbook_table_scanner.py",
-    usage: "多 sheet 表头扫描、物料号组推断、目标列创建和 source row/cell 抽取。",
-    owner: "COC 填充 / Excel 回写型任务",
+    usage: "Scan sheet headers, infer material groups, create target columns and extract source rows and cells.",
+    owner: "COC autofill / Excel write-back",
   },
   {
     name: "downloadBlob + formatDateTime",
     layer: "Utility",
     path: "src/utils/download.ts, src/utils/timeFormatting.ts",
-    usage: "浏览器下载 blob 与统一时间显示，避免页面内重复小工具函数。",
-    owner: "所有下载和历史记录页面",
+    usage: "Shared browser downloads and timestamp formatting.",
+    owner: "Downloads and history pages",
   },
 ];
 
@@ -229,7 +230,7 @@ function getMsrpProgressColor(passPct: number): string {
 }
 
 function formatHermesRunLabel(run: HermesMsrpDryrunHistoryRun): string {
-  const finished = run.finishedAt ? new Date(run.finishedAt).toLocaleString() : run.runId;
+  const finished = run.finishedAt ? new Date(run.finishedAt).toLocaleString("en-GB") : run.runId;
   return `${finished} · ${run.passPct}% · ${run.gateStatus}`;
 }
 
@@ -427,7 +428,7 @@ function renderDomainRecentItems(
   onToggle: (domainKey: string) => void,
 ) {
   if (domain.recentItems.length === 0) {
-    return <div className="crud-empty-state">暂无近期记录</div>;
+    return <div className="crud-empty-state">No recent activity</div>;
   }
   const visibleItems = expanded
     ? domain.recentItems
@@ -450,7 +451,7 @@ function renderDomainRecentItems(
           className="btn btn-sm btn-secondary"
           onClick={() => onToggle(domain.key)}
         >
-          {expanded ? "收起明细" : `查看全部 ${domain.recentItems.length} 项${hiddenCount > 0 ? `（还有 ${hiddenCount} 项）` : ""}`}
+          {expanded ? "Hide details" : `Show all ${domain.recentItems.length} items${hiddenCount > 0 ? ` (${hiddenCount} more)` : ""}`}
         </button>
       ) : null}
     </div>
@@ -885,7 +886,7 @@ export function DataManagementPage() {
           enabled: sourceForm.enabled,
           notes: sourceForm.notes.trim() || null,
         });
-        setCrudNotice("MSRP source 已更新。");
+        setCrudNotice("MSRP source updated.");
       } else {
         await api.createMsrpSource({
           source_code: sourceForm.sourceCode,
@@ -901,7 +902,7 @@ export function DataManagementPage() {
           enabled: sourceForm.enabled,
           notes: sourceForm.notes.trim() || null,
         });
-        setCrudNotice("MSRP source 已创建。");
+        setCrudNotice("MSRP source created.");
       }
       resetSourceEditor();
       await loadCrudData("msrp-sources");
@@ -927,7 +928,7 @@ export function DataManagementPage() {
           display_name: projectForm.displayName,
           status: projectForm.status,
         });
-        setCrudNotice("Engineering project 已更新。");
+        setCrudNotice("Engineering project updated.");
       } else {
         await api.createProject({
           project_code: projectForm.projectCode,
@@ -937,7 +938,7 @@ export function DataManagementPage() {
           display_name: projectForm.displayName,
           status: projectForm.status,
         });
-        setCrudNotice("Engineering project 已创建。");
+        setCrudNotice("Engineering project created.");
       }
       resetProjectEditor();
       await loadCrudData("engineering-projects");
@@ -964,7 +965,7 @@ export function DataManagementPage() {
           override_reason: overrideForm.overrideReason,
           created_by: overrideForm.createdBy,
         });
-        setCrudNotice("Review override 已更新。");
+        setCrudNotice("Review override updated.");
       } else {
         await api.createMatchOverride({
           country: overrideForm.country,
@@ -978,7 +979,7 @@ export function DataManagementPage() {
           override_reason: overrideForm.overrideReason,
           created_by: overrideForm.createdBy,
         });
-        setCrudNotice("Review override 已创建。");
+        setCrudNotice("Review override created.");
       }
       resetOverrideEditor();
       await loadCrudData("review-overrides");
@@ -991,7 +992,7 @@ export function DataManagementPage() {
   }
 
   async function handleDeactivateSource(sourceId: string) {
-    if (!window.confirm("确认停用这个 MSRP source 吗？")) {
+    if (!window.confirm("Disable this MSRP source?")) {
       return;
     }
     setCrudLoading(true);
@@ -1002,7 +1003,7 @@ export function DataManagementPage() {
       if (editingSourceId === sourceId) {
         resetSourceEditor();
       }
-      setCrudNotice("MSRP source 已停用。");
+      setCrudNotice("MSRP source disabled.");
       await loadCrudData("msrp-sources");
       await loadOverview({ silent: true });
     } catch (err) {
@@ -1013,7 +1014,7 @@ export function DataManagementPage() {
   }
 
   async function handleArchiveProject(projectId: string) {
-    if (!window.confirm("确认归档这个 Engineering project 吗？")) {
+    if (!window.confirm("Archive this engineering project?")) {
       return;
     }
     setCrudLoading(true);
@@ -1024,7 +1025,7 @@ export function DataManagementPage() {
       if (editingProjectId === projectId) {
         resetProjectEditor();
       }
-      setCrudNotice("Engineering project 已归档，关联 variants 已停用。");
+      setCrudNotice("Engineering project archived and linked variants disabled.");
       await loadCrudData("engineering-projects");
       await loadOverview({ silent: true });
     } catch (err) {
@@ -1035,7 +1036,7 @@ export function DataManagementPage() {
   }
 
   async function handleDeleteOverride(overrideId: string) {
-    if (!window.confirm("确认删除这个 review override 吗？")) {
+    if (!window.confirm("Delete this review override?")) {
       return;
     }
     setCrudLoading(true);
@@ -1046,7 +1047,7 @@ export function DataManagementPage() {
       if (editingOverrideId === overrideId) {
         resetOverrideEditor();
       }
-      setCrudNotice("Review override 已删除。");
+      setCrudNotice("Review override deleted.");
       await loadCrudData("review-overrides");
       await loadOverview({ silent: true });
     } catch (err) {
@@ -1084,7 +1085,7 @@ export function DataManagementPage() {
     try {
       const result = await api.syncVocRawToStore();
       setVocSyncNotice(
-        `已同步 ${result.countryCount} 个国家 / ${result.sourceRunCount} 个 source runs / ${result.documentCount} 篇文档到 PostgreSQL。`,
+        `Synced ${result.countryCount} countries / ${result.sourceRunCount} source runs / ${result.documentCount} documents to PostgreSQL.`,
       );
       await loadOverview({ silent: true });
       await loadVocOverview(vocCountry || undefined, { silent: true });
@@ -1101,15 +1102,15 @@ export function DataManagementPage() {
         <div className="dashboard-hero-grid">
           <div className="dashboard-hero-copy crud-hero-copy">
             <span className="dashboard-kicker">Admin · Data Ops</span>
-            <h1>数据总览</h1>
+            <h1>Data overview</h1>
             <p>
-              统一查看 JATO、Country Assistant、News、Wiki、MSRP、Engineering
-              的文件与数据库状态。现在数据库侧也支持一轮基础 CRUD，先覆盖管理价值最高的 Source / Project / Override。
+              Check file and database status for JATO, Country Assistant, News, Wiki, MSRP and Engineering. Manage sources, projects and overrides here.
+
             </p>
             <div className="dashboard-hero-actions crud-hero-actions">
-              <Link to="/msrp">返回 MSRP</Link>
+              <Link to="/msrp">Back to MSRP</Link>
               <button type="button" onClick={() => void loadOverview({ silent: true })} disabled={!canReadOverview || refreshing}>
-                {refreshing ? "刷新中…" : "刷新概览"}
+                {refreshing ? "Refreshing…" : "Refresh overview"}
               </button>
             </div>
           </div>
@@ -1139,7 +1140,7 @@ export function DataManagementPage() {
           ...(!canReadOverview && ["overview", "admin", "voc"].includes(subpage) ? [{
             id: "overview-access", tone: "info" as const, message: "Editor access is required for data and VOC overviews.",
           }] : []),
-          ...(error ? [{ id: "data-management-error", tone: "error" as const, title: "Data Ops 加载失败", message: error }] : []),
+          ...(error ? [{ id: "data-management-error", tone: "error" as const, title: "Could not load Data Ops", message: error }] : []),
         ]}
       />
 
@@ -1322,8 +1323,8 @@ export function DataManagementPage() {
               <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(min(100%,420px),1fr))",gap:12,alignItems:"stretch"}}>
               <div className="card crud-card" style={{height:420,padding:12,display:"grid",gridTemplateRows:"auto 1fr auto",gap:10,overflow:"hidden"}}>
                 <div>
-                  <div style={{fontSize:11,fontWeight:800,letterSpacing:"0.08em",textTransform:"uppercase",color:"#64748b"}}>Hermes 小管家</div>
-                  <strong style={{fontSize:16,color:"#0f172a"}}>{askSending ? "正在查询" : askResponse ? "已返回回答" : "可以继续开发"}</strong>
+                  <div style={{fontSize:11,fontWeight:800,letterSpacing:"0.08em",textTransform:"uppercase",color:"#64748b"}}>Hermes assistant</div>
+                  <strong style={{fontSize:16,color:"#0f172a"}}>{askSending ? "Checking…" : askResponse ? "Answer ready" : "Ready"}</strong>
                 </div>
                 <div style={{overflowY:"auto",paddingRight:2}}>
                   {askError && (
@@ -1344,7 +1345,7 @@ export function DataManagementPage() {
                     />
                   ) : (
                     <div style={{height:"100%",minHeight:180,display:"flex",alignItems:"center",justifyContent:"center",border:"1px solid #e2e8f0",borderRadius:6,color:"#64748b",fontSize:12}}>
-                      选择一个快捷问题，或直接输入要 Hermes 检查的事项。
+                      Choose a quick question or tell Hermes what to check.
                     </div>
                   )}
                 </div>
@@ -2260,8 +2261,8 @@ export function DataManagementPage() {
 
       {canReadOverview && subpage !== "hermes" && loading && !overview ? (
         <PageLoadingShell
-          label="正在读取数据总览"
-          detail="拉取文件清单、数据库表摘要与活跃度数据"
+          label="Loading data overview"
+          detail="Retrieving file lists, database summaries and activity"
           kicker="Data Ops"
         />
       ) : null}
@@ -2286,10 +2287,10 @@ export function DataManagementPage() {
           <div className="card crud-card">
             <div className="admin-card-header">
               <div>
-                <h2>入库活跃度</h2>
+                <h2>Ingestion activity</h2>
                 <p>
-                  最近 {overview.activity.days.length} 天的写入/更新热力图，
-                  便于快速判断近期是不是有数据真正进来。
+                  Writes and updates over the last {overview.activity.days.length} days.
+
                 </p>
               </div>
               <span className={`badge ${getDataManagementStatusBadgeClass(overview.database.connected ? "ready" : "warning")}`}>
@@ -2297,7 +2298,7 @@ export function DataManagementPage() {
               </span>
             </div>
             <div className="data-management-activity-shell">
-              <div className="data-management-activity-grid" role="img" aria-label="数据入库活跃度热力图">
+              <div className="data-management-activity-grid" role="img" aria-label="Data ingestion activity heatmap">
                 {activityColumns.map((column, columnIndex) => (
                   <div key={`week-${columnIndex}`} className="data-management-activity-column">
                     {column.map((day) => (
@@ -2364,7 +2365,7 @@ export function DataManagementPage() {
                     <div className="data-management-airflow-meta">
                       <span>Mode: {airflowStatus.mode}</span>
                       <span>
-                        Web UI: {airflowStatus.actions.canOpenUi ? airflowStatus.uiUrl : "未运行"}
+                        Web UI: {airflowStatus.actions.canOpenUi ? airflowStatus.uiUrl : "Not running"}
                       </span>
                     </div>
                     <PageBannerStack
@@ -2380,7 +2381,7 @@ export function DataManagementPage() {
                         onClick={() => void handleAirflowAction("start")}
                         disabled={!airflowStatus.actions.canStart || airflowBusyAction !== null}
                       >
-                        {airflowBusyAction === "start" ? "启动中…" : "启动 Airflow"}
+                        {airflowBusyAction === "start" ? "Starting…" : "Start Airflow"}
                       </button>
                       <button
                         type="button"
@@ -2388,7 +2389,7 @@ export function DataManagementPage() {
                         onClick={() => void handleAirflowAction("stop")}
                         disabled={!airflowStatus.actions.canStop || airflowBusyAction !== null}
                       >
-                        {airflowBusyAction === "stop" ? "暂停中…" : "暂停 Airflow"}
+                        {airflowBusyAction === "stop" ? "Pausing…" : "Pause Airflow"}
                       </button>
                       <button
                         type="button"
@@ -2396,7 +2397,7 @@ export function DataManagementPage() {
                         onClick={() => handleOpenAirflowUi(airflowStatus)}
                         disabled={!airflowStatus.actions.canOpenUi || airflowBusyAction !== null}
                       >
-                        打开 Airflow UI
+                        Open Airflow UI
                       </button>
                     </div>
                   </div>
@@ -2404,8 +2405,8 @@ export function DataManagementPage() {
                 {domain.key === "voc" ? (
                   <div className="data-management-airflow-panel">
                     <p className="data-management-airflow-detail">
-                      将 `04_Processed_data/voc/**/raw/*.json` 同步到 PostgreSQL staging，
-                      供后续统计、过滤与 Assistant 消费。
+                      Sync files from 04_Processed_data/voc/**/raw/*.json to PostgreSQL staging for analysis, filters and the assistant.
+
                     </p>
                     <PageBannerStack
                       items={[
@@ -2420,7 +2421,7 @@ export function DataManagementPage() {
                         onClick={() => void handleVocSync()}
                         disabled={!admin || !overview.database.connected || vocSyncBusy}
                       >
-                        {vocSyncBusy ? "同步中…" : "同步 VOC 到 PostgreSQL"}
+                        {vocSyncBusy ? "Syncing…" : "Sync VOC to PostgreSQL"}
                       </button>
                     </div>
 
@@ -2444,7 +2445,7 @@ export function DataManagementPage() {
                                 <div style={{fontWeight:600,fontSize:13,marginBottom:4}}>{String(src.name).slice(0,40)}</div>
                                 <div style={{display:"flex",gap:8,fontSize:11,color:"#64748b"}}>
                                   <span>Score: <strong style={{color}}>{String(src.qualityScore)}</strong></span>
-                                  <span>{String(src.country || "").slice(0,25)}</span>
+                                  <span>{englishLabel(String(src.country || "")).slice(0,25)}</span>
                                   <span style={{color}}>{status}</span>
                                 </div>
                               </div>
@@ -2488,9 +2489,9 @@ export function DataManagementPage() {
           <div className="card crud-card">
             <div className="admin-card-header">
               <div>
-                <h2>VOC 观察台</h2>
+                <h2>VOC monitor</h2>
                 <p>
-                  在数据管理页直接查看 VOC 抓取产物、国家切换、source runs、PostgreSQL staging 状态，以及对应设计文档路径。
+                  Inspect collected data, source runs, PostgreSQL staging and design documents by country.
                 </p>
               </div>
               <span className={`badge ${getDataManagementStatusBadgeClass(selectedVocCountryStatus)}`}>
@@ -2536,7 +2537,7 @@ export function DataManagementPage() {
                   onClick={() => void loadVocOverview(vocCountry || undefined, { silent: true })}
                   disabled={vocOverviewLoading}
                 >
-                  {vocOverviewLoading ? "刷新中…" : "刷新 VOC"}
+                  {vocOverviewLoading ? "Refreshing…" : "Refresh VOC"}
                 </button>
                 <button
                   type="button"
@@ -2544,13 +2545,13 @@ export function DataManagementPage() {
                   onClick={() => void handleVocSync()}
                   disabled={!admin || !overview.database.connected || vocSyncBusy}
                 >
-                  {vocSyncBusy ? "同步中…" : "同步 VOC 到 PostgreSQL"}
+                  {vocSyncBusy ? "Syncing…" : "Sync VOC to PostgreSQL"}
                 </button>
                 <Link className="btn btn-sm btn-ghost" to="/customer-insights">
-                  打开 Customer Insights
+                  Open Customer Insights
                 </Link>
                 <Link className="btn btn-sm btn-ghost" to="/customer-hev">
-                  打开 Nordic HEV
+                  Open Nordic HEV
                 </Link>
               </div>
             </div>
@@ -2558,8 +2559,8 @@ export function DataManagementPage() {
             {vocOverviewLoading && !vocOverview ? (
               <LoadingSurface
                 mode="inline"
-                label="正在读取 VOC 观察台"
-                detail="汇总 raw / enriched / deck / staging 状态"
+                label="Loading VOC monitor"
+                detail="Checking raw data, enrichment, decks and staging"
                 kicker="VOC"
               />
             ) : null}
@@ -2568,8 +2569,8 @@ export function DataManagementPage() {
               <>
                 <div className="data-management-card-header">
                   <div>
-                    <strong>全局抓取概览</strong>
-                    <p>当前 VOC 目录下可见国家与已生成 deck 的整体覆盖。</p>
+                    <strong>Collection overview</strong>
+                    <p>Countries and generated decks in the current VOC directory.</p>
                   </div>
                   <time>{formatDataManagementTimestamp(vocOverview.generatedAt)}</time>
                 </div>
@@ -2584,8 +2585,8 @@ export function DataManagementPage() {
 
                 <div className="data-management-card-header">
                   <div>
-                    <strong>{vocOverview.selectedCountryCode} 国家明细</strong>
-                    <p>聚焦当前国家的 raw 抓取、enrichment、deck 和 staging 入库状态。</p>
+                    <strong>{vocOverview.selectedCountryCode} details</strong>
+                    <p>Raw collection, enrichment, deck and staging status for this country.</p>
                   </div>
                   <span>{vocOverview.selectedCountryLabel}</span>
                 </div>
@@ -2619,7 +2620,7 @@ export function DataManagementPage() {
                     <div className="data-management-card-header">
                       <div>
                         <strong>Artifacts</strong>
-                        <p>当前国家对应的 raw 目录、enriched 输出和 deck 文件。</p>
+                        <p>Raw directory, enriched output and deck files for the selected country.</p>
                       </div>
                     </div>
                     <div className="data-management-recent-list">
@@ -2642,7 +2643,7 @@ export function DataManagementPage() {
                     <div className="data-management-card-header">
                       <div>
                         <strong>Country switchboard</strong>
-                        <p>每个国家的 raw/doc/deck 就绪情况，帮助快速切换观察。</p>
+                        <p>Compare raw data, documents and deck readiness by country.</p>
                       </div>
                     </div>
                     <div className="data-management-recent-list">
@@ -2671,7 +2672,7 @@ export function DataManagementPage() {
                     <div className="data-management-card-header">
                       <div>
                         <strong>Source runs</strong>
-                        <p>当前国家 raw 采集批次与 text extraction 方法分布。</p>
+                        <p>Collection batches and text extraction methods for this country.</p>
                       </div>
                     </div>
                     <div className="data-management-recent-list">
@@ -2702,7 +2703,7 @@ export function DataManagementPage() {
                             </div>
                           ) : null}
                         </article>
-                      )) : <div className="crud-empty-state">当前国家还没有 raw source run。</div>}
+                      )) : <div className="crud-empty-state">No source runs for this country yet.</div>}
                     </div>
                   </article>
 
@@ -2710,7 +2711,7 @@ export function DataManagementPage() {
                     <div className="data-management-card-header">
                       <div>
                         <strong>Deck signals</strong>
-                        <p>如果当前国家已经生成 deck，这里直接显示 observed / inferred 结构和高频信号。</p>
+                        <p>Observed and inferred signals and leading themes from the current deck.</p>
                       </div>
                     </div>
                     <div className="data-management-activity-meta">
@@ -2718,13 +2719,13 @@ export function DataManagementPage() {
                       <div className="data-management-source-chips">
                         {vocOverview.observedSections.length > 0 ? vocOverview.observedSections.map((item) => (
                           <span key={item} className="data-management-source-chip">{item}</span>
-                        )) : <span className="data-management-source-chip">暂无</span>}
+                        )) : <span className="data-management-source-chip">Not available</span>}
                       </div>
                       <p>Inferred sections</p>
                       <div className="data-management-source-chips">
                         {vocOverview.inferredSections.length > 0 ? vocOverview.inferredSections.map((item) => (
                           <span key={item} className="data-management-source-chip">{item}</span>
-                        )) : <span className="data-management-source-chip">暂无</span>}
+                        )) : <span className="data-management-source-chip">Not available</span>}
                       </div>
                       <p>Top pain points</p>
                       <div className="data-management-source-chips">
@@ -2732,7 +2733,7 @@ export function DataManagementPage() {
                           <span key={`pain-${item.label}`} className="data-management-source-chip">
                             {item.label} · {formatSharePct(item.sharePct)}
                           </span>
-                        )) : <span className="data-management-source-chip">暂无</span>}
+                        )) : <span className="data-management-source-chip">Not available</span>}
                       </div>
                       <p>Top product signals</p>
                       <div className="data-management-source-chips">
@@ -2740,7 +2741,7 @@ export function DataManagementPage() {
                           <span key={`signal-${item.label}`} className="data-management-source-chip">
                             {item.label} · {formatSharePct(item.sharePct)}
                           </span>
-                        )) : <span className="data-management-source-chip">暂无</span>}
+                        )) : <span className="data-management-source-chip">Not available</span>}
                       </div>
                     </div>
                   </article>
@@ -2751,7 +2752,7 @@ export function DataManagementPage() {
                     <div className="data-management-card-header">
                       <div>
                         <strong>Evidence cards</strong>
-                        <p>从 country deck 中抽样展示当前国家的代表性证据卡片。</p>
+                        <p>Selected evidence cards from this country's deck.</p>
                       </div>
                     </div>
                     <div className="data-management-recent-list">
@@ -2771,7 +2772,7 @@ export function DataManagementPage() {
                             ))}
                           </div>
                         </article>
-                      )) : <div className="crud-empty-state">当前国家还没有可展示的 evidence cards。</div>}
+                      )) : <div className="crud-empty-state">No evidence cards available for this country.</div>}
                     </div>
                   </article>
 
@@ -2779,7 +2780,7 @@ export function DataManagementPage() {
                     <div className="data-management-card-header">
                       <div>
                         <strong>VOC docs</strong>
-                        <p>本次 VOC 方案、实现状态与抓取设计文档都在这里留路径，方便继续追踪。</p>
+                        <p>Links to the VOC plan, implementation status and collection design.</p>
                       </div>
                     </div>
                     <div className="data-management-recent-list">
@@ -2803,11 +2804,11 @@ export function DataManagementPage() {
             <div className="card crud-card">
               <div className="admin-card-header">
                 <div>
-                  <h2>数据库 CRUD</h2>
-                  <p>先覆盖数据库侧最适合管理员直管的三个实体：MSRP Sources、Engineering Projects、Review Overrides。</p>
+                  <h2>Database management</h2>
+                  <p>Manage MSRP sources, engineering projects and review overrides.</p>
                 </div>
                 <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCrudData()}>
-                  {crudLoading ? "刷新中…" : "刷新列表"}
+                  {crudLoading ? "Refreshing…" : "Refresh list"}
                 </button>
               </div>
 
@@ -2873,8 +2874,8 @@ export function DataManagementPage() {
                       </select>
                     </div>
                     <div className="data-management-inline-actions">
-                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCrudData("msrp-sources")}>查询</button>
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSourceFilters(defaultSourceFilters())}>重置</button>
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCrudData("msrp-sources")}>Search</button>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSourceFilters(defaultSourceFilters())}>Reset</button>
                     </div>
                   </div>
 
@@ -2894,8 +2895,8 @@ export function DataManagementPage() {
                       <label className="data-management-checkbox"><input type="checkbox" checked={sourceForm.enabled} onChange={(event) => setSourceForm((prev) => ({ ...prev, enabled: event.target.checked }))} />Enabled</label>
                     </div>
                     <div className="data-management-inline-actions">
-                      <button type="submit" className="btn btn-sm btn-secondary">{editingSourceId ? "保存修改" : "新建 Source"}</button>
-                      {editingSourceId ? <button type="button" className="btn btn-sm btn-ghost" onClick={resetSourceEditor}>取消编辑</button> : null}
+                      <button type="submit" className="btn btn-sm btn-secondary">{editingSourceId ? "Save changes" : "New source"}</button>
+                      {editingSourceId ? <button type="button" className="btn btn-sm btn-ghost" onClick={resetSourceEditor}>Cancel editing</button> : null}
                     </div>
                   </form>
 
@@ -2916,22 +2917,22 @@ export function DataManagementPage() {
                         {sources.map((item) => (
                           <tr key={item.id}>
                             <td><strong>{item.sourceCode}</strong><div className="data-management-table-subtle">{item.sourceType}</div></td>
-                            <td>{item.country}<div className="data-management-table-subtle">{item.brand}</div></td>
+                            <td>{englishLabel(item.country)}<div className="data-management-table-subtle">{item.brand}</div></td>
                             <td><strong>T{item.tier}</strong><div className="data-management-table-subtle">{item.extractorName}</div></td>
                             <td>{item.extractorVersion}<div className="data-management-table-subtle">{item.priceSemantics}</div></td>
                             <td><span className={`badge ${getDataManagementStatusBadgeClass(item.enabled ? "ready" : "inactive")}`}>{item.enabled ? "enabled" : "disabled"}</span></td>
                             <td>{formatDataManagementTimestamp(item.updatedAt)}</td>
                             <td>
                               <div className="data-management-inline-actions">
-                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => startEditSource(item)}>编辑</button>
-                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void handleDeactivateSource(item.id)}>停用</button>
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => startEditSource(item)}>Edit</button>
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void handleDeactivateSource(item.id)}>Disable</button>
                               </div>
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    {sources.length === 0 ? <div className="crud-empty-state">暂无 MSRP source 结果。</div> : null}
+                    {sources.length === 0 ? <div className="crud-empty-state">No MSRP sources found.</div> : null}
                   </div>
                 </>
               ) : null}
@@ -2964,8 +2965,8 @@ export function DataManagementPage() {
                       />
                     </div>
                     <div className="data-management-inline-actions">
-                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCrudData("engineering-projects")}>查询</button>
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setProjectFilters(defaultProjectFilters())}>重置</button>
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCrudData("engineering-projects")}>Search</button>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setProjectFilters(defaultProjectFilters())}>Reset</button>
                     </div>
                   </div>
 
@@ -2979,8 +2980,8 @@ export function DataManagementPage() {
                       <div className="filter-group"><label>Status</label><input value={projectForm.status} onChange={(event) => setProjectForm((prev) => ({ ...prev, status: event.target.value }))} required /></div>
                     </div>
                     <div className="data-management-inline-actions">
-                      <button type="submit" className="btn btn-sm btn-secondary">{editingProjectId ? "保存修改" : "新建 Project"}</button>
-                      {editingProjectId ? <button type="button" className="btn btn-sm btn-ghost" onClick={resetProjectEditor}>取消编辑</button> : null}
+                      <button type="submit" className="btn btn-sm btn-secondary">{editingProjectId ? "Save changes" : "New project"}</button>
+                      {editingProjectId ? <button type="button" className="btn btn-sm btn-ghost" onClick={resetProjectEditor}>Cancel editing</button> : null}
                     </div>
                   </form>
 
@@ -3006,15 +3007,15 @@ export function DataManagementPage() {
                             <td>{formatDataManagementTimestamp(item.updatedAt)}</td>
                             <td>
                               <div className="data-management-inline-actions">
-                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => startEditProject(item)}>编辑</button>
-                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void handleArchiveProject(item.id)}>归档</button>
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => startEditProject(item)}>Edit</button>
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void handleArchiveProject(item.id)}>Archive</button>
                               </div>
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    {projects.length === 0 ? <div className="crud-empty-state">暂无 Engineering project 结果。</div> : null}
+                    {projects.length === 0 ? <div className="crud-empty-state">No engineering projects found.</div> : null}
                   </div>
                 </>
               ) : null}
@@ -3047,8 +3048,8 @@ export function DataManagementPage() {
                       />
                     </div>
                     <div className="data-management-inline-actions">
-                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCrudData("review-overrides")}>查询</button>
-                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOverrideFilters(defaultOverrideFilters())}>重置</button>
+                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => void loadCrudData("review-overrides")}>Search</button>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOverrideFilters(defaultOverrideFilters())}>Reset</button>
                     </div>
                   </div>
 
@@ -3066,8 +3067,8 @@ export function DataManagementPage() {
                       <div className="filter-group"><label>Created By</label><input value={overrideForm.createdBy} onChange={(event) => setOverrideForm((prev) => ({ ...prev, createdBy: event.target.value }))} required /></div>
                     </div>
                     <div className="data-management-inline-actions">
-                      <button type="submit" className="btn btn-sm btn-secondary">{editingOverrideId ? "保存修改" : "新建 Override"}</button>
-                      {editingOverrideId ? <button type="button" className="btn btn-sm btn-ghost" onClick={resetOverrideEditor}>取消编辑</button> : null}
+                      <button type="submit" className="btn btn-sm btn-secondary">{editingOverrideId ? "Save changes" : "New override"}</button>
+                      {editingOverrideId ? <button type="button" className="btn btn-sm btn-ghost" onClick={resetOverrideEditor}>Cancel editing</button> : null}
                     </div>
                   </form>
 
@@ -3085,47 +3086,47 @@ export function DataManagementPage() {
                       <tbody>
                         {overrides.map((item) => (
                           <tr key={item.id}>
-                            <td><strong>{item.country} · {item.brand}</strong><div className="data-management-table-subtle">{item.jatoModel} / {item.jatoTrim}</div></td>
+                            <td><strong>{englishLabel(item.country)} · {item.brand}</strong><div className="data-management-table-subtle">{item.jatoModel} / {item.jatoTrim}</div></td>
                             <td>{item.officialModel}<div className="data-management-table-subtle">{item.officialTrim}</div></td>
                             <td>{item.validFromDate} → {item.validToDate ?? "open"}</td>
                             <td>{formatDataManagementTimestamp(item.updatedAt)}</td>
                             <td>
                               <div className="data-management-inline-actions">
-                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => startEditOverride(item)}>编辑</button>
-                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void handleDeleteOverride(item.id)}>删除</button>
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => startEditOverride(item)}>Edit</button>
+                                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void handleDeleteOverride(item.id)}>Delete</button>
                               </div>
                             </td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
-                    {overrides.length === 0 ? <div className="crud-empty-state">暂无 Review override 结果。</div> : null}
+                    {overrides.length === 0 ? <div className="crud-empty-state">No review overrides found.</div> : null}
                   </div>
                 </>
               ) : null}
             </div>
           ) : (
             <div className="card crud-card">
-              <div className="crud-empty-state">数据库当前未连接，CRUD 工作台暂不可用。</div>
+              <div className="crud-empty-state">Connect the database to manage records.</div>
             </div>
           )}
 
           <div className="card crud-table-card">
             <div className="admin-card-header">
               <div>
-                <h2>文件盘点</h2>
-                <p>JATO、wiki、月更作业等关键路径的存在性、体量和更新时间。</p>
+                <h2>File inventory</h2>
+                <p>Availability, size and last update for JATO, wiki and monthly job files.</p>
               </div>
             </div>
             <div className="crud-table-wrapper">
               <table className="crud-table">
                 <thead>
                   <tr>
-                    <th>资源</th>
-                    <th>路径</th>
-                    <th>状态</th>
-                    <th>体量</th>
-                    <th>更新时间</th>
+                    <th>Resource</th>
+                    <th>Path</th>
+                    <th>Status</th>
+                    <th>Size</th>
+                    <th>Updated</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -3157,22 +3158,22 @@ export function DataManagementPage() {
           <div className="card crud-table-card">
             <div className="admin-card-header">
               <div>
-                <h2>数据库表</h2>
-                <p>按域汇总核心业务表的行数和最近事件时间；数据库不可用时这里会自动降级为空。</p>
+                <h2>Database tables</h2>
+                <p>Core table row counts and latest events by domain. Results are empty if the database is unavailable.</p>
               </div>
             </div>
             {overview.databaseTables.length === 0 ? (
-              <div className="crud-empty-state">当前没有可展示的数据库表摘要。</div>
+              <div className="crud-empty-state">No table summaries available.</div>
             ) : (
               <div className="crud-table-wrapper">
                 <table className="crud-table">
                   <thead>
                     <tr>
-                      <th>表</th>
-                      <th>域</th>
+                      <th>Table</th>
+                      <th>Domain</th>
                       <th>Rows</th>
                       <th>Last event</th>
-                      <th>状态</th>
+                      <th>Status</th>
                     </tr>
                   </thead>
                   <tbody>

@@ -15,14 +15,14 @@ export function WvtaReferenceUpload({ onSaved }: { onSaved: () => void }) {
       const sha256 = Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
       const uploadId = await api.cocFillUploadFile(file, `wvta-reference-${sha256}`);
       const result = await api.setWvtaReference(uploadId, sha256);
-      setMessage(`Reference saved / 参考已保存：${result.recordCount} records · ${result.cancelledCount} cancelled / 作废 · ${result.reviewCount} review / 待核对`);
+      setMessage(`Reference saved: ${result.recordCount} records · ${result.cancelledCount} cancelled · ${result.reviewCount} review`);
       setFile(null); onSaved();
     } catch (cause) {
-      setError({ title: "Reference save not confirmed / 参考保存未确认", message: cause instanceof Error ? cause.message : "Upload or parsing failed; reload to check / 上传或解析失败，可重读核对" });
+      setError({ title: "Reference save not confirmed", message: cause instanceof Error ? cause.message : "Upload or parsing failed; reload to check" });
     } finally { setSubmitting(false); }
   }
   return <div className="og-wvta-upload">
-    <label>Replace WVTA reference PDF / 更换WVTA参考PDF
+    <label>Replace WVTA reference PDF
       <input type="file" accept=".pdf" disabled={submitting} onChange={(event) => {
         const chosen = event.currentTarget.files?.[0];
         if (chosen?.name.toLowerCase().endsWith(".pdf")) { setFile(chosen); setError(null); }
@@ -30,10 +30,10 @@ export function WvtaReferenceUpload({ onSaved }: { onSaved: () => void }) {
       }} />
     </label>
     {message ? <span role="status">{message}</span> : null}
-    {file ? <ConfirmDialog title="Replace WVTA reference / 更换WVTA参考" description={<>
-      <p>{file.name}</p><p>Shared reference only. Matching authorized materials can read certificate segments. BOM dates, links, prices and PI remain unchanged / 仅更换共享参考；只展示授权物料的证书分段，不改BOM日期、关联、价格或PI。</p>
-      <p>Cancelled or uncertain source rows are evidence, not usable certificate periods / 作废或无法可靠配对的源行仅供核对，不作为有效证书期。</p>
-    </>} cancelLabel="Cancel / 取消" confirmLabel="Upload reference / 上传参考" loadingLabel="Uploading and parsing / 上传解析中…"
+    {file ? <ConfirmDialog title="Replace WVTA reference" description={<>
+      <p>{file.name}</p><p>Shared reference only. Matching authorized materials can read certificate segments. BOM dates, links, prices and PI remain unchanged</p>
+      <p>Cancelled or uncertain source rows are evidence, not usable certificate periods</p>
+    </>} cancelLabel="Cancel" confirmLabel="Upload reference" loadingLabel="Uploading and parsing"
       submitting={submitting} error={error} onCancel={() => setFile(null)} onConfirm={() => { void save(); }} /> : null}
   </div>;
 }

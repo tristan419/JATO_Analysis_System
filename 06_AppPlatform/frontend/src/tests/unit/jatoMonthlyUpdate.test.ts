@@ -165,11 +165,11 @@ describe("jato monthly update helpers", () => {
     expect(isMonthlyUpdateUploadFilenameAccepted("patch.xlsx")).toBe(true);
     expect(isMonthlyUpdateUploadFilenameAccepted("patch.xlsm")).toBe(true);
     expect(isMonthlyUpdateUploadFilenameAccepted("patch.csv")).toBe(false);
-    expect(getMonthlyUpdateUploadStageLabel("uploading")).toBe("分片上传中");
-    expect(getMonthlyUpdateUploadStageLabel("verifying")).toBe("核对续传文件");
-    expect(getMonthlyUpdateUploadStageLabel("retrying")).toBe("分片重试中");
-    expect(getMonthlyUpdateUploadStageLabel("queued")).toBe("任务已入队");
-    expect(getMonthlyUpdateUploadStageLabel("unknown")).toBe("准备上传");
+    expect(getMonthlyUpdateUploadStageLabel("uploading")).toBe("Uploading parts");
+    expect(getMonthlyUpdateUploadStageLabel("verifying")).toBe("Checking file for resume");
+    expect(getMonthlyUpdateUploadStageLabel("retrying")).toBe("Retrying part");
+    expect(getMonthlyUpdateUploadStageLabel("queued")).toBe("Job queued");
+    expect(getMonthlyUpdateUploadStageLabel("unknown")).toBe("Preparing upload");
   });
 
   it("builds a stable resume key and backoff delays", () => {

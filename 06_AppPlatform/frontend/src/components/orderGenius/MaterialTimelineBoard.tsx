@@ -7,7 +7,6 @@ import type { MaterialNotice, MaterialSkuMatrixRow, MaterialTimelineNode, Materi
 import { orderGeniusPowertrainColor } from "../../utils/orderGeniusBomAdmin";
 import { MaterialNotices } from "./MaterialNotices";
 import { WvtaReferenceUpload } from "./WvtaReferenceUpload";
-import { useAssetLanguage } from "./materialAssetUi";
 import "./MaterialWorkspace.css";
 
 interface Props {
@@ -124,7 +123,6 @@ function NoticeSearch({ onSearch }: { onSearch: (value: string) => void }) {
 }
 
 export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
-  const { language, setLanguage, t } = useAssetLanguage();
   const [expanded, setExpanded] = useState(false);
   const [showWvta, setShowWvta] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -179,28 +177,27 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
   const openAssets = (nodes: MaterialTimelineNode[], compare = false): void => onOpenAssets({ materials: nodes.map(({ brand, modelName, bomTemplate }) => ({ brand, modelName, bomTemplate })), compare });
   const months = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const pan = (direction: number): void => { const offset = Math.min(Math.max(direction * months.length, minimum - from), maximum - to); setWindow(from + offset, to + offset); };
-  return <section className={`mw-board${expanded ? "" : " is-collapsed"}`} aria-label={t("Notice Board", "物料公告")}>
-    <header className="mw-toolbar"><button type="button" className="mw-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "▾" : "▸"} {t("Notice Board", "物料公告")}</button>
+  return <section className={`mw-board${expanded ? "" : " is-collapsed"}`} aria-label="Notice Board">
+    <header className="mw-toolbar"><button type="button" className="mw-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "▾" : "▸"} Notice Board</button>
       <NoticeSearch onSearch={setQuery} />
-      {!ready ? <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} /> : <span className="mw-muted" role="status">{failed ? t("Read failed", "读取失败") : `${rows.length} ${t("materials", "基准物料")}`}</span>}
+      {!ready ? <LoadingSurface mode="inline" label="Loading…" /> : <span className="mw-muted" role="status">{failed ? "Read failed" : `${rows.length} materials`}</span>}
       <span className="mw-spacer" />
-      <button type="button" aria-label={t("Reload", "重读")} onClick={() => setRevision(v => v + 1)}>↻</button>
-      <button type="button" onClick={() => setLanguage(language === "en" ? "zh" : "en")}>{language === "en" ? "中文" : "EN"}</button>
+      <button type="button" aria-label="Reload" onClick={() => setRevision(v => v + 1)}>↻</button>
     </header>
-    {ready && failed ? <p role="alert">{t("Unable to load this scope. Retry or sign in again.", "当前范围读取失败，请重试或重新登录。")}</p> : null}
-    {ready && !failed ? <MaterialNotices key={scope} compact={!expanded} notices={notices} language={language}
+    {ready && failed ? <p role="alert">Unable to load this scope. Retry or sign in again.</p> : null}
+    {ready && !failed ? <MaterialNotices key={scope} compact={!expanded} notices={notices}
       onReload={() => setRevision(v => v + 1)} onViewModel={(brand, model, country) => { setExpanded(true); onViewModel(brand, model, country); }} /> : null}
     {expanded ? <>
-      <div className="mw-toolbar mw-calendar-tools"><button type="button" aria-label={t("Previous window", "上一窗口")} disabled={from === minimum} onClick={() => pan(-1)}>←</button>
-        <input type="month" aria-label={t("Window start", "窗口开始")} value={monthIso(from)} min={monthIso(minimum)} max={monthIso(to)} onChange={e => { if (e.target.value) setWindow(Math.max(minimum, Math.min(to, monthIndex(e.target.value))), to); }} />
-        <span>—</span><input type="month" aria-label={t("Window end", "窗口结束")} value={monthIso(to)} min={monthIso(from)} max={monthIso(maximum)} onChange={e => { if (e.target.value) setWindow(from, Math.min(maximum, Math.max(from, monthIndex(e.target.value)))); }} />
-        <button type="button" aria-label={t("Next window", "下一窗口")} disabled={to === maximum} onClick={() => pan(1)}>→</button><button type="button" onClick={() => setWindow(now - 3, now)}>{t("Today", "今天")}</button>
+      <div className="mw-toolbar mw-calendar-tools"><button type="button" aria-label="Previous window" disabled={from === minimum} onClick={() => pan(-1)}>←</button>
+        <input type="month" aria-label="Window start" value={monthIso(from)} min={monthIso(minimum)} max={monthIso(to)} onChange={e => { if (e.target.value) setWindow(Math.max(minimum, Math.min(to, monthIndex(e.target.value))), to); }} />
+        <span>—</span><input type="month" aria-label="Window end" value={monthIso(to)} min={monthIso(from)} max={monthIso(maximum)} onChange={e => { if (e.target.value) setWindow(from, Math.min(maximum, Math.max(from, monthIndex(e.target.value)))); }} />
+        <button type="button" aria-label="Next window" disabled={to === maximum} onClick={() => pan(1)}>→</button><button type="button" onClick={() => setWindow(now - 3, now)}>Today</button>
         <span className="mw-spacer" />
-        {onCompare && comparisonMaterials.length >= 2 ? <button type="button" className="mw-primary" onClick={() => onCompare(comparisonMaterials)}>{t("Compare", "对比")} {comparisonMaterials.length}</button> : null}
+        {onCompare && comparisonMaterials.length >= 2 ? <button type="button" className="mw-primary" onClick={() => onCompare(comparisonMaterials)}>Compare {comparisonMaterials.length}</button> : null}
       </div>
-      <div className="mw-range"><input type="range" aria-label={t("Start handle", "开始滑柄")} min={minimum} max={maximum} value={from} onChange={e => setWindow(Math.min(Number(e.target.value), to), to)} /><input type="range" aria-label={t("End handle", "结束滑柄")} min={minimum} max={maximum} value={to} onChange={e => setWindow(from, Math.max(Number(e.target.value), from))} /></div>
+      <div className="mw-range"><input type="range" aria-label="Start handle" min={minimum} max={maximum} value={from} onChange={e => setWindow(Math.min(Number(e.target.value), to), to)} /><input type="range" aria-label="End handle" min={minimum} max={maximum} value={to} onChange={e => setWindow(from, Math.max(Number(e.target.value), from))} /></div>
       <div className="mw-calendar" style={{ "--mw-months": months.length } as CSSProperties}>
-        <div className="mw-calendar-head"><span>{t("Model / Trim / Material", "车型 / 版本 / 基准物料")}</span><div>{months.map(m => <span key={m}>{new Date(`${monthIso(m)}-01T00:00:00Z`).toLocaleDateString(language === "en" ? "en-GB" : "zh-CN", { year: "2-digit", month: "short", timeZone: "UTC" })}</span>)}</div></div>
+        <div className="mw-calendar-head"><span>Model / Trim / Material</span><div>{months.map(m => <span key={m}>{new Date(`${monthIso(m)}-01T00:00:00Z`).toLocaleDateString("en-GB", { year: "2-digit", month: "short", timeZone: "UTC" })}</span>)}</div></div>
         {lanes.map((lane, index, visible) => {
           const n = lane.members[0].node, previous = visible[index - 1]?.members[0].node;
           const ends: number[] = [];
@@ -214,24 +211,24 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
           return <div key={lane.key}>
             {previous?.modelName !== n.modelName || previous?.brand !== n.brand ? <div className="mw-model-line">{n.brand} · {n.modelName}</div> : null}
             {previous?.version !== n.version || previous?.modelName !== n.modelName ? <div className="mw-trim-line">{n.version}</div> : null}
-            <div className="mw-calendar-row" style={{ minHeight: Math.max(40, ends.length * 24 + 12) }}><div className="mw-material-label mw-chain-materials" aria-label={lane.members.length > 1 ? t("Replacement chain", "物料替换链") : undefined}>
+            <div className="mw-calendar-row" style={{ minHeight: Math.max(40, ends.length * 24 + 12) }}><div className="mw-material-label mw-chain-materials" aria-label={lane.members.length > 1 ? "Replacement chain" : undefined}>
               {lane.members.map((row, memberIndex) => {
                 const material = row.node, selectedIndex = comparisonIndex(material, comparisonMaterials);
                 return <span className="mw-chain-member" key={row.id}>{memberIndex ? <span aria-hidden="true">→</span> : null}
-                  {onToggleComparison ? <input type="checkbox" aria-label={`${t("Compare", "对比")} ${material.bomTemplate} ${lane.countries.join(",")}`} checked={selectedIndex >= 0} disabled={selectedIndex < 0 && comparisonMaterials.length >= 8} onChange={() => onToggleComparison(material)} /> : null}
+                  {onToggleComparison ? <input type="checkbox" aria-label={`Compare ${material.bomTemplate} ${lane.countries.join(",")}`} checked={selectedIndex >= 0} disabled={selectedIndex < 0 && comparisonMaterials.length >= 8} onChange={() => onToggleComparison(material)} /> : null}
                   <button type="button" className="mw-link mw-material-code" onClick={() => openAssets([material])}><MaterialCompareLabel index={selectedIndex}>{material.bomTemplate}</MaterialCompareLabel></button>
-                  {onCompare && memberIndex > 0 ? <button type="button" className="mw-pair-compare" aria-label={`${t("Compare", "对比")} ${lane.members[memberIndex - 1].node.bomTemplate} → ${material.bomTemplate}`} onClick={() => onCompare([lane.members[memberIndex - 1].node, material])}>{t("Compare", "对比")}</button> : null}
-                  {material.issues.length ? <span title={material.issues.join("\n")} aria-label={t("Review required", "待核对")}>⚠</span> : null}
+                  {onCompare && memberIndex > 0 ? <button type="button" className="mw-pair-compare" aria-label={`Compare ${lane.members[memberIndex - 1].node.bomTemplate} → ${material.bomTemplate}`} onClick={() => onCompare([lane.members[memberIndex - 1].node, material])}>Compare</button> : null}
+                  {material.issues.length ? <span title={material.issues.join("\n")} aria-label="Review required">⚠</span> : null}
                 </span>;
               })}<small title={lane.countries.join(", ")}>{lane.countries.join(" · ")}</small>
             </div><div className="mw-lane">
-              {bars.map(({ row, bar, level }) => bar ? <button key={row.id} type="button" onClick={() => openAssets([row.node])} className="mw-bar" title={`${row.node.bomTemplate} · ${row.node.effectiveFrom} → ${row.node.effectiveTo ?? "∞"}`} style={{ ...bar, top: `calc(50% + ${(level - (ends.length - 1) / 2) * 24}px)`, transform: "translateY(-50%)", background: orderGeniusPowertrainColor(row.node.powertrain) }} aria-label={`${row.node.bomTemplate} ${row.node.effectiveFrom} → ${row.node.effectiveTo ?? t("Open", "无截止")}`}><span>{lane.members.length > 1 ? row.node.bomTemplate : `${row.node.effectiveFrom} → ${row.node.effectiveTo ?? "∞"}`}</span></button> : !row.node.effectiveFrom || row.node.issues.length ? <small key={row.id}>{row.node.bomTemplate} · {t("Dates to review", "日期待核对")}</small> : null)}
+              {bars.map(({ row, bar, level }) => bar ? <button key={row.id} type="button" onClick={() => openAssets([row.node])} className="mw-bar" title={`${row.node.bomTemplate} · ${row.node.effectiveFrom} → ${row.node.effectiveTo ?? "∞"}`} style={{ ...bar, top: `calc(50% + ${(level - (ends.length - 1) / 2) * 24}px)`, transform: "translateY(-50%)", background: orderGeniusPowertrainColor(row.node.powertrain) }} aria-label={`${row.node.bomTemplate} ${row.node.effectiveFrom} → ${row.node.effectiveTo ?? "Open"}`}><span>{lane.members.length > 1 ? row.node.bomTemplate : `${row.node.effectiveFrom} → ${row.node.effectiveTo ?? "∞"}`}</span></button> : !row.node.effectiveFrom || row.node.issues.length ? <small key={row.id}>{row.node.bomTemplate} · Dates to review</small> : null)}
             </div></div>
           </div>;
         })}
       </div>
-      <details className="mw-reference"><summary>{t("WVTA reference", "WVTA参考")}</summary><label><input type="checkbox" checked={showWvta} onChange={e => setShowWvta(e.target.checked)} />{t("Show reference", "查看参考")}</label>{canManageReference ? <WvtaReferenceUpload onSaved={() => setRevision(v => v + 1)} /> : null}
-        {showWvta ? <div>{data[0]?.wvtaReference?.filename ?? t("No reference", "暂无参考文件")}{data[0]?.wvtaReference?.records.map((record, i) => <p key={i}>{record.materialGroup} · {record.wvtaNo} · {record.validFrom ?? "—"} → {record.validTo ?? "—"}</p>)}</div> : null}
+      <details className="mw-reference"><summary>WVTA reference</summary><label><input type="checkbox" checked={showWvta} onChange={e => setShowWvta(e.target.checked)} />Show reference</label>{canManageReference ? <WvtaReferenceUpload onSaved={() => setRevision(v => v + 1)} /> : null}
+        {showWvta ? <div>{data[0]?.wvtaReference?.filename ?? "No reference"}{data[0]?.wvtaReference?.records.map((record, i) => <p key={i}>{record.materialGroup} · {record.wvtaNo} · {record.validFrom ?? "—"} → {record.validTo ?? "—"}</p>)}</div> : null}
       </details>
     </> : null}
   </section>;

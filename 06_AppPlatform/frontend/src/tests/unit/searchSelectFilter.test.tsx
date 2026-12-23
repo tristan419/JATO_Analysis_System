@@ -25,14 +25,14 @@ describe("SearchSelectFilter", () => {
   it("uses compact matching in the visible option list", () => {
     render(
       <SearchSelectFilter
-        label="车型"
+        label="Model"
         options={["ATTO 2", "LYNK & CO 02", "ŠKODA Enyaq"]}
         selected={[]}
         onChange={vi.fn()}
       />,
     );
 
-    fireEvent.change(screen.getByPlaceholderText("搜索 车型…"), { target: { value: "lynkco02" } });
+    fireEvent.change(screen.getByPlaceholderText("Search Model…"), { target: { value: "lynkco02" } });
 
     expect(screen.getByText("LYNK & CO 02")).toBeTruthy();
     expect(screen.queryByText("ATTO 2")).toBeNull();

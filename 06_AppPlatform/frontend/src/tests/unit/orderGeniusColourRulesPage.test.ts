@@ -174,7 +174,7 @@ describe("Shared colour standard confirmation interactions", () => {
     await openConflict();
     fireEvent.click(screen.getByRole("button", { name: /Misty Green · Enter HEX/ }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({
       brand: "OMODA", colourCode: "SY", colourName: "Misty Green", colourHex: undefined,
     }));
@@ -207,10 +207,10 @@ describe("Shared colour standard confirmation interactions", () => {
     expect(save).not.toHaveBeenCalled();
     expect(screen.getByText(/Affects 3 materials/)).toBeTruthy();
     expect(confirm).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Back / 返回编辑" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to edit" }));
     expect(screen.getByLabelText("Primary HEX").getAttribute("value")).toBe("#8BA99A");
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({
       brand: "OMODA", colourCode: "SY", colourName: "Misty Green", colourHex: "#8BA99A",
     }));
@@ -268,7 +268,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Edit tools" }));
     fireEvent.click(await screen.findByRole("button", { name: "Preview shared swatch standards" }));
     const preview = await screen.findByRole("dialog", { name: "Colour rule fill preview" });
-    expect(await within(preview).findByText("1 names / 名称 · 0 swatches / 色卡")).toBeTruthy();
+    expect(await within(preview).findByText("1 names · 0 swatches")).toBeTruthy();
     expect(within(preview).getByText(/Keep missing/)).toBeTruthy();
     fireEvent.click(within(preview).getByRole("button", { name: "Confirm 1 shared standards" }));
     await waitFor(() => expect(apply).toHaveBeenCalledWith("name-only", ["B"]));
@@ -351,7 +351,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.change(screen.getByLabelText("Shared colour name"), { target: { value: "Reviewed white" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     expect(screen.getByText(/Keep each material's existing swatch/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Reviewed white", colourHex: undefined }));
   });
 
@@ -365,7 +365,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Swatch conflict/ }));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Colour rule details" })).getByRole("button", { name: "Khaki white · #112233" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Khaki white", colourHex: "#112233" }));
   });
 
@@ -378,11 +378,11 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.change(screen.getByLabelText("Shared colour name"), { target: { value: "Khaki white" } });
     await screen.findByRole("button", { name: "Use this swatch" }, { timeout: 3000 });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    const after = screen.getByText("After / 修改后").parentElement;
+    const after = screen.getByText("After").parentElement;
     if (!after) throw new Error("Missing confirmation comparison");
-    expect(within(after).getByText(storedHex ?? "Missing HEX / 缺色卡")).toBeTruthy();
+    expect(within(after).getByText(storedHex ?? "Missing HEX")).toBeTruthy();
     expect(screen.getByText(/Current shared display differs/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(material.materialCode, { colourCode: "ZZ", colourName: "Khaki white", colourHex: undefined }));
   });
 
@@ -405,7 +405,7 @@ describe("Shared colour standard confirmation interactions", () => {
     expect(screen.getByLabelText("Primary HEX").getAttribute("value")).toBe("");
     fireEvent.change(screen.getByLabelText("Shared colour name"), { target: { value: "Reviewed white" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Reviewed white", colourHex: undefined }));
   });
 
@@ -419,7 +419,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     expect(screen.getByText("Suggested from OMODA · BW")).toBeTruthy();
     expect(screen.getByText("#F2F4F8")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Khaki white", colourHex: "#F2F4F8" }));
     await waitFor(() => expect(refreshSelection).toHaveBeenCalledTimes(1));
     expect(move).not.toHaveBeenCalled();
@@ -431,7 +431,7 @@ describe("Shared colour standard confirmation interactions", () => {
     await openMaterial();
     await waitFor(() => expect(screen.getByLabelText("Primary HEX").getAttribute("value")).toBe("#ECEEF4"), { timeout: 3000 });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Khaki white", colourHex: "#ECEEF4" }));
   });
 
@@ -441,7 +441,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.change(screen.getByLabelText("Shared colour name"), { target: { value: "Reviewed white" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     expect(screen.getByText(/Keep each material's existing swatch/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Reviewed white", colourHex: undefined }));
   });
 
@@ -453,7 +453,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.change(screen.getByLabelText("Shared colour name"), { target: { value: "Reviewed white" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     expect(screen.getByText(/Keep each material's existing swatch/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Reviewed white", colourHex: undefined }));
   });
 
@@ -464,7 +464,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Use this swatch" }, { timeout: 3000 }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     expect(screen.queryByText(/Keep each material's existing swatch/)).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Khaki white", colourHex: "#F2F4F8" }));
   });
 
@@ -478,7 +478,7 @@ describe("Shared colour standard confirmation interactions", () => {
     await screen.findByText("Suggested from OMODA · BW", {}, { timeout: 3000 });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     expect(screen.getByText(/Keep each material's existing swatch/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(move).toHaveBeenCalledWith(material.materialCode, { colourCode: "ZZ", colourName: "Reviewed white", colourHex: undefined }));
   });
 
@@ -498,7 +498,7 @@ describe("Shared colour standard confirmation interactions", () => {
     expect(screen.getByRole("dialog", { name: /Confirm code correction/ })).toBeTruthy();
     expect(screen.getByText("BX → ZZ")).toBeTruthy();
     expect(screen.getByText("T6480J1BXLX0017 → T6480J1ZZLX0017")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Back / 返回编辑" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to edit" }));
     expect(move).not.toHaveBeenCalled();
   });
 
@@ -508,12 +508,12 @@ describe("Shared colour standard confirmation interactions", () => {
     await openMaterial();
     fireEvent.change(screen.getByLabelText("Primary HEX"), { target: { value: "#112233" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    const confirm = screen.getByRole("button", { name: "Confirm save / 确认保存" });
+    const confirm = screen.getByRole("button", { name: "Confirm save" });
     fireEvent.click(confirm); fireEvent.click(confirm);
     expect(save).toHaveBeenCalledTimes(1);
     rejectSave(new Error("Denied"));
     await screen.findByText(/Save failed; draft kept/);
-    fireEvent.click(screen.getByRole("button", { name: "Back / 返回编辑" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to edit" }));
     expect(screen.getByLabelText("Primary HEX").getAttribute("value")).toBe("#112233");
   });
 
@@ -523,7 +523,7 @@ describe("Shared colour standard confirmation interactions", () => {
     await openMaterial(refreshSelection);
     fireEvent.change(screen.getByLabelText("Primary HEX"), { target: { value: "#112233" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await screen.findByText(/Saved, but refresh failed/);
     expect(screen.queryByLabelText("Primary HEX")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Re-read saved colour/ }));
@@ -541,7 +541,7 @@ describe("Shared colour standard confirmation interactions", () => {
     else vi.mocked(api.getOrderGeniusColourHexRules).mockRejectedValueOnce(new Error("Rules unavailable"));
     fireEvent.change(screen.getByLabelText("Primary HEX"), { target: { value: "#112233" } });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await screen.findByText(/Saved, but refresh failed/);
     fireEvent.click(screen.getByRole("button", { name: /Re-read saved colour/ }));
     await screen.findByText(/Tables refreshed/);
@@ -558,7 +558,7 @@ describe("Shared colour standard confirmation interactions", () => {
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     resolveLookup({ brand: "OMODA", colourCode: "BX", status: "complete", colourName: "Late name", colourHex: "#EEEEEE", source: "persistent_rule", hasNameConflict: false, hasSwatchConflict: false, nameCandidates: [] });
     await waitFor(() => expect(screen.queryByText("#EEEEEE")).toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: "Confirm save / 确认保存" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Khaki white", colourHex: "#112233" }));
   });
 });

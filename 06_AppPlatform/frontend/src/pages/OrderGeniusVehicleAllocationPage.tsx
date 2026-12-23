@@ -35,7 +35,7 @@ import type {
 import type { VehicleGridView, VehicleColumnKey } from "../components/VehicleAllocationPivotGrid";
 import { VehicleAllocationEditor } from "../components/VehicleAllocationEditor";
 import { VehicleAnalysisPivot, type VehiclePivotConfig } from "../components/VehicleAnalysisPivot";
-import { VEHICLE_COLUMNS, COLUMN_GROUPS, TRANSFER_LABEL, matchesVehicleText, parseVehicleSearch } from "../components/vehicleAllocationFields";
+import { VEHICLE_COLUMNS, COLUMN_GROUPS, TRANSFER_LABEL, vehicleColumnLabel, matchesVehicleText, parseVehicleSearch } from "../components/vehicleAllocationFields";
 import { orderGeniusPowertrainColor as ptColor } from "../utils/orderGeniusBomAdmin";
 import { VehicleOverview } from "../components/vehicleAllocation/VehicleOverview";
 import { VehicleOrderBackfill } from "../components/vehicleAllocation/VehicleOrderBackfill";
@@ -72,9 +72,9 @@ type PiToolTab = "import" | "status" | "view";
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 const PI_TOOL_TABS: Array<DeckControlTabItem<PiToolTab>> = [
-  { key: "import", label: "Import VINs", caption: "导入 VIN" },
-  { key: "status", label: "Update status", caption: "更新状态" },
-  { key: "view", label: "View", caption: "列设置与导出" },
+  { key: "import", label: "Import VINs", caption: "Files and paste" },
+  { key: "status", label: "Update status", caption: "Selected vehicles" },
+  { key: "view", label: "View", caption: "Columns and export" },
 ];
 
 function display(value: string | number | null | undefined): string {
@@ -121,7 +121,7 @@ function isLogisticsStatus(value: string): value is LogisticsStatus {
 }
 
 function statusFlowLabel(step: VehicleStatusFlowStep): string {
-  return step.labelZh ? `${step.labelEn} · ${step.labelZh}` : step.labelEn;
+  return step.labelEn;
 }
 
 function allocationOptionsFromFlow(flow: VehicleStatusFlowConfig | null): Array<CommandSelectOption<AllocationStatus>> {
@@ -171,8 +171,8 @@ function vehicleCell(vehicle: PiVehicleUnit, key: VehicleColumnKey): ReactNode {
   if (key.startsWith("custom:")) return display(vehicle.customValues?.[key.slice(7)]);
   if (key === "freightEur" || key === "insuranceEur") return vehicle[key] == null ? "—" : vehicle[key].toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   if (key === "cocPdf") return "—";
-  if (key === "customsStatus") return vehicle.customsStatus === "ready" ? "Ready / 可清关" : vehicle.customsStatus === "cleared" ? "Cleared / 已清关" : "Unconfirmed / 未确认";
-  if (key === "fobEur") return <span title={vehicle.fobEur == null ? "No confirmed market price snapshot; check PI details / 缺已确认的市场价格快照，请核对 PI 明细" : "Confirmed PI market price snapshot; not today's BOM price / 已确认的 PI 市场价格快照；不是当前 BOM 价格"}>{vehicle.fobEur == null ? "—" : vehicle.fobEur.toLocaleString("en-GB")}</span>;
+  if (key === "customsStatus") return vehicle.customsStatus === "ready" ? "Ready" : vehicle.customsStatus === "cleared" ? "Cleared" : "Unconfirmed";
+  if (key === "fobEur") return <span title={vehicle.fobEur == null ? "No confirmed market price snapshot; check PI details" : "Confirmed PI market price snapshot; not today's BOM price"}>{vehicle.fobEur == null ? "—" : vehicle.fobEur.toLocaleString("en-GB")}</span>;
   if (key === "config" || key === "materialCode") return <span className="va-product-text" style={{ color: ptColor(vehicle.powertrain) }}>{key === "config" ? `${display(vehicle.modelName)} / ${display(vehicle.version)}` : display(vehicle.materialCode)}</span>;
   if (key === "allocationStatus" || key === "logisticsStatus") {
     return <span className={`va-status va-status-${vehicle[key]}`}>{statusText(vehicle[key])}</span>;
@@ -263,13 +263,13 @@ export function OrderGeniusVehicleAllocationPage() {
   const [columnsRetry, setColumnsRetry] = useState(0);
   const [searchResults, setSearchResults] = useState<PiVehicleUnit[] | null>(null);
   const columnPreference = `jato-vehicle-columns:${user?.username ?? "anonymous"}`;
-  const allColumns = useMemo(() => [...VEHICLE_COLUMNS, ...customColumns.map((c) => ({ key: `custom:${c.id}` as const, label: c.label, optional: true }))], [customColumns]);
-  const allGroups = useMemo(() => [...COLUMN_GROUPS, { label: "Custom / 自定义", keys: customColumns.map((c) => `custom:${c.id}`) }], [customColumns]);
+  const allColumns = useMemo(() => [...VEHICLE_COLUMNS, ...customColumns.map((c) => ({ key: `custom:${c.id}` as const, label: vehicleColumnLabel(c.label), optional: true }))], [customColumns]);
+  const allGroups = useMemo(() => [...COLUMN_GROUPS, { label: "Custom", keys: customColumns.map((c) => `custom:${c.id}`) }], [customColumns]);
   useEffect(() => {
     let cancelled = false;
     setCustomColumns([]); setColumnsError(""); setSearchResults(null);
     api.getVehicleCustomColumns().then((result) => { if (!cancelled) setCustomColumns(result.items); })
-      .catch((reason: unknown) => { if (!cancelled) setColumnsError(actionableError(reason, "列设置读取失败")); });
+      .catch((reason: unknown) => { if (!cancelled) setColumnsError(actionableError(reason, "Could not load column settings")); });
     return () => { cancelled = true; };
   }, [user?.username, columnsRetry]);
   useEffect(() => {
@@ -281,7 +281,7 @@ export function OrderGeniusVehicleAllocationPage() {
   }, [columnPreference]);
   function saveVisibleColumns(keys: Set<VehicleColumnKey>): void {
     setVisibleColumnKeys(keys);
-    try { localStorage.setItem(columnPreference, JSON.stringify([...keys])); } catch { setNotice("当前浏览器未允许保存个人列布局"); }
+    try { localStorage.setItem(columnPreference, JSON.stringify([...keys])); } catch { setNotice("Your browser blocked saving your column layout."); }
   }
   const [toolDrawerOpen, setToolDrawerOpen] = useState(false);
   const [activeToolTab, setActiveToolTab] = useState<PiToolTab>("status");
@@ -325,7 +325,7 @@ export function OrderGeniusVehicleAllocationPage() {
     ? selectedLine.piLineCode
     : selectedPi
       ? selectedPi.header.piCode
-      : joint ? `${workspaceCodes.length} PIs / 联合范围` : "No PI selected";
+      : joint ? `${workspaceCodes.length} PIs` : "No PI selected";
   const statusFlowCountry = selectedPi?.header.countryCode || filters.country || defaultCountry;
   const statusFlowAccount = selectedPi?.header.orderingAccountCode ?? "";
   const allocationStatusOptions = allocationOptionsFromFlow(statusFlow);
@@ -339,7 +339,7 @@ export function OrderGeniusVehicleAllocationPage() {
         byCode.set(code, {
           value: code,
           label: code,
-          caption: `${country.countryName} · ${country.countryNameZh}`,
+          caption: country.countryName,
         });
       }
     });
@@ -465,7 +465,7 @@ export function OrderGeniusVehicleAllocationPage() {
         if (!cancelled) {
           setPiHeaders([]);
           setPiHeaderTotal(0);
-          setPiListError(actionableError(err, "Could not load PI list. Check country/month and retry / 无法读取 PI 列表，请核对国家、月份并重试。"));
+          setPiListError(actionableError(err, "Could not load PI list. Check country/month and retry"));
         }
       })
       .finally(() => {
@@ -485,7 +485,7 @@ export function OrderGeniusVehicleAllocationPage() {
     api.getVehicleAllocationPiMonths(piBrowseYear, piBrowseCountry)
       .then((result) => { if (!cancelled) setPiMonths(result.items); })
       .catch((err: unknown) => {
-        if (!cancelled) setPiMonthsError(actionableError(err, "Could not load months. Retry / 无法读取月份，请重试。"));
+        if (!cancelled) setPiMonthsError(actionableError(err, "Could not load months. Retry"));
       });
     return () => { cancelled = true; };
   }, [piBrowseCountry, piBrowseYear, piMonthsRetry, refreshKey]);
@@ -542,7 +542,7 @@ export function OrderGeniusVehicleAllocationPage() {
   useEffect(() => { setSearchResults(null); }, [authorizationKey]);
 
   function showImportError(reason: unknown): void {
-    setImportError(actionableError(reason, "Could not complete VIN import. Check the selected PI and BOM/VIN headers, then preview again. / VIN 导入未完成，请核对所选 PI 和 BOM、VIN 表头后重新预览；若仍失败，请联系管理员检查服务日志。"));
+    setImportError(actionableError(reason, "Could not complete VIN import. Check the selected PI and BOM/VIN headers, then preview again."));
   }
 
   async function previewVinFile(file: File): Promise<void> {
@@ -581,22 +581,22 @@ export function OrderGeniusVehicleAllocationPage() {
 
   async function applyVinFile(): Promise<void> {
     if (!importPreview || importPreview.status !== "ok" || !importPreview.updatedUnits || scopeBusy || !checkedPiCodes.length) return;
-    if ((importPreview.engineUpdatedUnits ?? 0) > 0 && !window.confirm(`Save ${importPreview.engineUpdatedUnits} Engine IDs as previewed? / 确认按旧→新预览保存发动机序号？不改FOB。`)) return;
-    if ((importPreview.replacedUnits ?? 0) > 0 && !window.confirm(`Replace ${importPreview.replacedUnits} existing VINs as previewed? / 确认按预览替换 ${importPreview.replacedUnits} 个已录 VIN？`)) return;
-    if (importPreview.removeVins && !window.confirm(`Clear ${importPreview.removedUnits} VINs only? Vehicles, quantities, prices and logistics remain. / 仅清除 ${importPreview.removedUnits} 个 VIN？车辆位、数量、价格及物流保持不变。`)) return;
+    if ((importPreview.engineUpdatedUnits ?? 0) > 0 && !window.confirm(`Save ${importPreview.engineUpdatedUnits} Engine IDs as previewed?`)) return;
+    if ((importPreview.replacedUnits ?? 0) > 0 && !window.confirm(`Replace ${importPreview.replacedUnits} existing VINs as previewed?`)) return;
+    if (importPreview.removeVins && !window.confirm(`Clear ${importPreview.removedUnits} VINs only? Vehicles, quantities, prices and logistics remain.`)) return;
     setImportBusy(true); setImportError(null);
     try {
       const result = await api.applyVehicleAllocationImport(importPreview.importId);
       setImportPreview(null);
-      setNotice(importPreview.removeVins ? `VIN cleared: ${result.removedUnits} / 已清 VIN ${result.removedUnits}，车辆位保留`
+      setNotice(importPreview.removeVins ? `VIN cleared: ${result.removedUnits}`
         : importPreview.workbookRows ? `Vehicles updated: ${result.updatedUnits}; unchanged: ${result.skippedUnits ?? 0}`
-        : `VIN saved: ${result.updatedUnits}; already imported: ${result.skippedUnits ?? 0} / VIN 已保存 ${result.updatedUnits}，已录跳过 ${result.skippedUnits ?? 0}`);
+        : `VIN saved: ${result.updatedUnits}; already imported: ${result.skippedUnits ?? 0}`);
       setRefreshKey((value) => value + 1);
       try {
         if (joint) await readWorkspace(checkedPiCodes);
         else setSelectedPi(await api.getVehicleAllocationPi(checkedPiCodes[0]));
       } catch {
-        setError("VINs were saved, but the PI view could not refresh. Select this PI again; do not re-apply. / VIN 已保存，但 PI 页面刷新失败。请重新选择此 PI，无须重复应用。");
+        setError("VINs were saved, but the PI view could not refresh. Select this PI again; do not re-apply.");
       }
     } catch (reason) {
       setImportPreview(null); showImportError(reason);
@@ -608,7 +608,7 @@ export function OrderGeniusVehicleAllocationPage() {
     const rows = selectedPi.vehicles.filter((v) => selectedCarCodes.has(v.carCode) && v.vin).map((v, index) => ({
       sourceRow: index + 1, material_code: v.materialCode, car_code: v.carCode, vin: v.vin,
     }));
-    if (!rows.length) { setImportError("Select vehicles with VINs first / 请先勾选有 VIN 的车辆"); return; }
+    if (!rows.length) { setImportError("Select vehicles with VINs first"); return; }
     setRemoveVins(true); setImportBusy(true); setImportError(null); setImportPreview(null);
     try {
       setImportPreview(await api.previewVehicleAllocationParsedRows({ piCode: selectedPi.header.piCode, removeVins: true, rows }));
@@ -643,7 +643,7 @@ export function OrderGeniusVehicleAllocationPage() {
   async function applyVinPaste(vins: string[]): Promise<void> {
     if (scopeBusy) return;
     if (!selectedPi) {
-      setError("先选择 PI");
+      setError("Select a PI first");
       return;
     }
     if (vins.length === 0) {
@@ -670,7 +670,7 @@ export function OrderGeniusVehicleAllocationPage() {
       setVinPasteMessage(message);
       setNotice(message);
     } catch (err: unknown) {
-      setError(actionableError(err, "Could not complete VIN paste. Re-read the PI before retrying / VIN 粘贴未完成，请先重新读取 PI 核对已有 VIN，再重试。"));
+      setError(actionableError(err, "Could not complete VIN paste. Re-read the PI before retrying"));
     } finally {
       setVinPasteApplying(false);
     }
@@ -700,7 +700,7 @@ export function OrderGeniusVehicleAllocationPage() {
     } catch (err: unknown) {
       if (request === piRequest.current) {
         setSelectedPi(null);
-        setError(actionableError(err, "Could not load this PI. Retry from the PI list / 无法读取此 PI，请从 PI 列表重新选择；仍失败请联系管理员。"));
+        setError(actionableError(err, "Could not load this PI. Retry from the PI list"));
       }
     } finally { if (request === piRequest.current) setPiLoading(false); }
   }
@@ -719,7 +719,7 @@ export function OrderGeniusVehicleAllocationPage() {
       const details = await Promise.all(codes.map((code) => api.getVehicleAllocationPi(code)));
       if (request !== piRequest.current) return;
       const eligible = new Set(details.flatMap((pi) => pi.vehicles.filter((v) => !matches || matches(v)).map((v) => v.carCode)));
-      if (addCars?.some((code) => !eligible.has(code))) throw new Error("Search matches changed; search again / 匹配车辆或权限已变化，请重新搜索");
+      if (addCars?.some((code) => !eligible.has(code))) throw new Error("Search matches changed; search again");
       setWorkspaceCodes(codes); setSelectedPi(details.length === 1 ? details[0] : null); setSelectedLineCode(null);
       setImportPreview(null); setEditorTargets([]); setInspection(null); setLinesOpen(false);
       setFilters((current) => ({ ...current, piCode: undefined, piLineCode: undefined }));
@@ -730,7 +730,7 @@ export function OrderGeniusVehicleAllocationPage() {
       if (request === piRequest.current) {
         if (addCars !== undefined) throw reason;
         clearSelection();
-        setError(actionableError(reason, "Could not read all selected PIs; no partial result. Re-read / 联合范围读取失败，未显示部分结果，请重读或取消失效PI。"));
+        setError(actionableError(reason, "Could not read all selected PIs; no partial result. Re-read"));
       }
     } finally { if (request === piRequest.current) setPiLoading(false); }
   }
@@ -747,7 +747,7 @@ export function OrderGeniusVehicleAllocationPage() {
         setVisibleColumnKeys((old) => new Set([...old, "cocPdf"]));
       }
     } catch (reason) {
-      if (request === cocRequest.current) setCocError(actionableError(reason, "Could not search COC library. Retry, or ask admin to check library configuration / 查库未完成，请重试或联系管理员检查在线库配置。"));
+      if (request === cocRequest.current) setCocError(actionableError(reason, "Could not search COC library. Retry, or ask admin to check library configuration"));
     } finally { setCocBusy(false); }
   }
 
@@ -759,7 +759,7 @@ export function OrderGeniusVehicleAllocationPage() {
     const available = codes.filter((code) => statuses.get(code) === "available");
     setCocError("");
     if (!available.length) {
-      setCocError("No selected vehicles have a PDF. Search the library or record missing VINs first / 勾选车辆均无可下载 PDF，请重新查库或先补录 VIN。");
+      setCocError("No selected vehicles have a PDF. Search the library or record missing VINs first");
       return;
     }
     if (!confirmed && available.length !== codes.length) {
@@ -777,7 +777,7 @@ export function OrderGeniusVehicleAllocationPage() {
       const blob = await api.piCocDownload(piCode, available, confirmedVins);
       if (request === cocRequest.current) buildDownload(blob, `${piCode}-COC.zip`);
     }
-    catch (reason) { if (request === cocRequest.current) setCocError(actionableError(reason, "Could not download; search library again and select available rows / 下载未完成，请重新查库并勾选有 PDF 的车辆。")); }
+    catch (reason) { if (request === cocRequest.current) setCocError(actionableError(reason, "Could not download; search library again and select available rows")); }
     finally { setCocBusy(false); }
   }
 
@@ -802,7 +802,7 @@ export function OrderGeniusVehicleAllocationPage() {
   function changeSelection(codes: Set<string>): void {
     const related = [...new Set(vinPasteScopeVehicles.filter((v) => codes.has(v.carCode)).map((v) => v.piCode))];
     if (related.some((code) => !checkedPiCodes.includes(code))) {
-      void readWorkspace([...new Set([...checkedPiCodes, ...related])], [...codes], undefined, true).catch((reason: unknown) => setError(actionableError(reason, "勾选失败，请重新搜索")));
+      void readWorkspace([...new Set([...checkedPiCodes, ...related])], [...codes], undefined, true).catch((reason: unknown) => setError(actionableError(reason, "Selection failed. Search again.")));
     } else { setSelectedCarCodes(codes); setEditorTargets([]); }
   }
 
@@ -834,12 +834,12 @@ export function OrderGeniusVehicleAllocationPage() {
           fields,
         });
       }
-      setNotice(`Updated ${editorTargets.length} vehicles / 车辆已更新`);
+      setNotice(`Updated ${editorTargets.length} vehicles`);
       setEditorTargets([]); clearSelection();
       try { if (joint) await readWorkspace(workspaceCodes); else if (selectedPi) setSelectedPi(await api.getVehicleAllocationPi(selectedPi.header.piCode)); }
-      catch { setError("Saved, but refresh failed. Re-read this PI; do not save again / 已保存，但刷新失败，请重新读取 PI，无须重复保存。"); }
+      catch { setError("Saved, but refresh failed. Re-read this PI; do not save again"); }
     } catch (reason) {
-      setError(actionableError(reason, "Not saved. Re-read the PI before retrying / 未保存，请重新读取 PI 后再试。"));
+      setError(actionableError(reason, "Not saved. Re-read the PI before retrying"));
       throw reason;
     } finally { setBulkSaving(false); }
   }
@@ -856,8 +856,8 @@ export function OrderGeniusVehicleAllocationPage() {
       clearScopeEdits();
       setFilters({ country: defaultCountry, page: 1, pageSize });
       setRefreshKey((key) => key + 1);
-      setNotice("PI deleted; monthly demand is retained and the allocation is released. / PI 已删除，月需求保留，占用已释放，可回选品重新创建。");
-    } catch { setError("PI could not be deleted. Select it again and retry / PI 删除未完成，请重新选择并重试。"); }
+      setNotice("PI deleted; monthly demand is retained and the allocation is released.");
+    } catch { setError("PI could not be deleted. Select it again and retry"); }
     finally { setSaving(false); }
   }
 
@@ -865,7 +865,7 @@ export function OrderGeniusVehicleAllocationPage() {
     const parsed = parseVehicleSearch(vinBatchText);
     const vins = parsed.vins ?? [];
     if ((vinBatchText.trim() && !parsed.vins) || parsed.error || parsed.invalid.length) {
-      setError("Use up to 1,000 complete 17-character VINs / 请使用最多 1,000 个完整的 17 位 VIN。"); return;
+      setError("Use up to 1,000 complete 17-character VINs"); return;
     }
     setError(null); setEditorTargets([]); setBatchVins(vins);
     setFilters({ country: filters.country, piCode: selectedPi?.header.piCode, piLineCode: selectedLineCode ?? undefined, page: 1, pageSize });
@@ -878,7 +878,7 @@ export function OrderGeniusVehicleAllocationPage() {
     try {
       const view = gridView.current;
       const vehicles = source ?? (selectedOnly ? vinPasteScopeVehicles.filter((v) => selectedCarCodes.has(v.carCode)) : view.vehicles);
-      if (!vehicles.length || !view.columns.length) { setError("Nothing visible to export / 当前无可导出内容"); return; }
+      if (!vehicles.length || !view.columns.length) { setError("Nothing visible to export"); return; }
       const pis = [...new Set(vehicles.map((v) => v.piCode))];
       const blob = await api.exportVehicleAllocation({ country: selectedOnly || pivot || searchResults !== null ? undefined : filters.country,
         piCodes: pis.length > 1 ? pis : undefined, piCode: pis.length === 1 ? pis[0] : undefined,
@@ -886,7 +886,7 @@ export function OrderGeniusVehicleAllocationPage() {
       const country = filters.country || "ALL";
       buildDownload(blob, `Vehicle_${pivot ? "Pivot" : selectedOnly ? "Selected" : "Allocation"}_${country}_${new Date().toISOString().slice(0, 10)}.xlsx`);
     } catch (err: unknown) {
-      setError(actionableError(err, "Export failed. Check view filters and retry / 导出未完成，请核对查看筛选后重试。"));
+      setError(actionableError(err, "Export failed. Check view filters and retry"));
     } finally {
       setExporting(false);
     }
@@ -927,35 +927,35 @@ export function OrderGeniusVehicleAllocationPage() {
             <button type="button" disabled={scopeBusy} onClick={() => {
               setRefreshKey((key) => key + 1);
               if (workspaceCodes.length) void readWorkspace(workspaceCodes); else if (selectedPi) void selectPi(selectedPi.header.piCode);
-            }}>Re-read PI / 重新读取 PI</button>
-            <a href="/product/order-genius">Check selection / 核对选品</a>
+            }}>Re-read PI</button>
+            <a href="/product/order-genius">Check selection</a>
           </div> : null}
         </div>
       )}
       {cocError ? <div className="va-message is-error" role="alert">{cocError}
-        <div className="va-button-row"><button type="button" disabled={cocBusy || scopeBusy} onClick={() => void searchCocLibrary()}>Retry / 重试</button>
-          {isAdmin || user?.role === "editor" ? <a href="/product/coc-match">Open COC workbench / 打开 COC 工作台</a> : null}
+        <div className="va-button-row"><button type="button" disabled={cocBusy || scopeBusy} onClick={() => void searchCocLibrary()}>Retry</button>
+          {isAdmin || user?.role === "editor" ? <a href="/product/coc-match">Open COC workbench</a> : null}
         </div></div> : null}
       {cocDownloadConfirm ? <div className="va-message is-notice" role="alert">
-        Download {cocDownloadConfirm.codes.length} available PDFs only? Missing PDF {cocDownloadConfirm.missing} · Awaiting VIN {cocDownloadConfirm.awaiting} / 仅下载 {cocDownloadConfirm.codes.length} 份可用 PDF？缺 PDF {cocDownloadConfirm.missing} · 待录 VIN {cocDownloadConfirm.awaiting}。不会把不完整下载标成整批。
+        Download {cocDownloadConfirm.codes.length} available {cocDownloadConfirm.codes.length === 1 ? "PDF" : "PDFs"} only? Missing PDF {cocDownloadConfirm.missing} · Awaiting VIN {cocDownloadConfirm.awaiting}. A partial download is not marked as complete.
         <div className="va-button-row"><button type="button" disabled={cocBusy || scopeBusy} onClick={() => {
           if (cocDownloadConfirm.request === cocRequest.current && cocDownloadConfirm.piCode === selectedPi?.header.piCode) void downloadCocs(cocDownloadConfirm.codes, true);
-        }}>Confirm available only / 确认仅下载可用</button><button type="button" onClick={() => setCocDownloadConfirm(null)}>Cancel / 取消</button></div>
+        }}>Confirm available only</button><button type="button" onClick={() => setCocDownloadConfirm(null)}>Cancel</button></div>
       </div> : null}
 
       <DeckFloatingDrawer
         open={toolDrawerOpen}
         onOpenChange={setToolDrawerOpen}
         triggerPrimary="Status"
-        triggerSecondaryOpen="Close / 收起"
-        triggerSecondaryClosed={checkedPiCodes.length ? `${workspaceVehicles.length} vehicles` : "Open / 展开"}
+        triggerSecondaryOpen="Close"
+        triggerSecondaryClosed={checkedPiCodes.length ? `${workspaceVehicles.length} vehicles` : "Open"}
         eyebrow="Order Genius"
         ariaLabel="Vehicle status and settings"
         closeLabel="Close"
         className="vehicle-allocation-tool-drawer"
         panelClassName="vehicle-allocation-tool-panel"
-        title={activeToolTab === "status" && editorTargets.length ? editorTargets.length === 1 ? editorTargets[0].carCode : `Update ${editorTargets.length} selected vehicles` : "Status & settings / 状态与设置"}
-        footer={activeToolTab === "status" ? <LoadingActionButton type="submit" form="vehicle-edit-form" loading={bulkSaving} disabled={!canEdit || scopeBusy || !editorTargets.length}>Save changes / 保存修改</LoadingActionButton> : undefined}
+        title={activeToolTab === "status" && editorTargets.length ? editorTargets.length === 1 ? editorTargets[0].carCode : `Update ${editorTargets.length} selected vehicles` : "Status & settings"}
+        footer={activeToolTab === "status" ? <LoadingActionButton type="submit" form="vehicle-edit-form" loading={bulkSaving} disabled={!canEdit || scopeBusy || !editorTargets.length}>Save changes</LoadingActionButton> : undefined}
       >
         <DeckControlTabs
           tabs={PI_TOOL_TABS}
@@ -974,44 +974,44 @@ export function OrderGeniusVehicleAllocationPage() {
                   if (result.piCodes?.length) void readWorkspace(result.piCodes);
                 }} />}
               <section className="va-tool-card">
-                <strong>COC online library / 共享在线库</strong>
-                <p>Search whole PI by VIN; no changes to VINs or orders / 按 VIN 查整批 PI，不修改 VIN 或订单。</p>
-                <button type="button" disabled={!selectedPi || cocBusy || scopeBusy} onClick={() => void searchCocLibrary()}>{cocBusy ? "Working / 处理中…" : "Search library / 在库里查找"}</button>
-                <button type="button" disabled={!cocResult || cocBusy || !selectedCarCodes.size} onClick={() => void downloadCocs([...selectedCarCodes])}>Download selected COCs / 下载勾选 COC</button>
+                <strong>COC online library</strong>
+                <p>Search whole PI by VIN; no changes to VINs or orders</p>
+                <button type="button" disabled={!selectedPi || cocBusy || scopeBusy} onClick={() => void searchCocLibrary()}>{cocBusy ? "Working" : "Search library"}</button>
+                <button type="button" disabled={!cocResult || cocBusy || !selectedCarCodes.size} onClick={() => void downloadCocs([...selectedCarCodes])}>Download selected COCs</button>
                 {cocResult ? <>
-                  <p role="status">COC PDF {cocResult.available}/{cocResult.total} · Awaiting VIN / 待录 VIN {cocResult.awaitingVin} · Missing PDF / 缺 PDF {cocResult.missing}</p>
-                  <label>COC results / 查库结果 <select value={cocFilter} onChange={(event) => { const value = event.target.value; if (value === "all" || value === "available" || value === "missing" || value === "awaiting_vin") setCocFilter(value); }}>
-                    <option value="all">All / 全部</option><option value="available">PDF available / 有 PDF</option><option value="missing">Missing PDF / 缺 PDF</option><option value="awaiting_vin">Awaiting VIN / 待录 VIN</option>
+                  <p role="status">COC PDF {cocResult.available}/{cocResult.total} · Awaiting VIN {cocResult.awaitingVin} · Missing PDF {cocResult.missing}</p>
+                  <label>COC results<select value={cocFilter} onChange={(event) => { const value = event.target.value; if (value === "all" || value === "available" || value === "missing" || value === "awaiting_vin") setCocFilter(value); }}>
+                    <option value="all">All</option><option value="available">PDF available</option><option value="missing">Missing PDF</option><option value="awaiting_vin">Awaiting VIN</option>
                   </select></label>
                   <div style={{ maxHeight: 220, overflow: "auto" }}>
                     {cocResult.items.filter((item) => cocFilter === "all" || item.status === cocFilter).map((item) => <div key={item.carCode}>
-                      <button type="button" onClick={() => { setEditorTargets([]); setFilters({ country: filters.country, piCode: selectedPi?.header.piCode, carCode: item.carCode, page: 1, pageSize }); setToolDrawerOpen(false); }}>{item.carCode}</button> · {item.vin || "Awaiting VIN / 待录 VIN"} · {item.status === "available" ? "PDF available / 有 PDF" : item.status === "missing" ? "Missing PDF / 缺 PDF" : "—"}
+                      <button type="button" onClick={() => { setEditorTargets([]); setFilters({ country: filters.country, piCode: selectedPi?.header.piCode, carCode: item.carCode, page: 1, pageSize }); setToolDrawerOpen(false); }}>{item.carCode}</button> · {item.vin || "Awaiting VIN"} · {item.status === "available" ? "PDF available" : item.status === "missing" ? "Missing PDF" : "—"}
                     </div>)}
                   </div>
                 </> : null}
               </section>
               <section className="va-tool-card">
-                <strong>BOM + VIN file import / 物料号与 VIN 文件导入</strong>
-                <p>{checkedPiCodes.length ? `${checkedPiCodes.length} PIs / 匹配所选授权PI，不受明细或页码限制；跨PI有歧义须指定CarCode。` : "Select PIs first / 请先选择目标PI范围"}</p>
-                <p>BOM / Material Code / 物料号 + VIN; use complete material codes, not groups. / 物料号列填完整颜色物料号，不用“物料号组”；纠错可加 Car Code 或 Old VIN。</p>
-                <p>Optional: Engine ID / 发动机序号、Logistics No / 物流号。Logistics plans: Overview + one sheet per voyage. / 可直接上传汇总和分船明细，NO 序号不作物流号。</p>
+                <strong>BOM + VIN file import</strong>
+                <p>{checkedPiCodes.length ? `${checkedPiCodes.length} PIs · All rows in selected PIs are matched. Specify CarCode if multiple PIs match.` : "Select PIs first"}</p>
+                <p>BOM / Material Code + VIN; use full colour-specific material codes. For corrections, include Car Code or Old VIN.</p>
+                <p>Optional: Engine ID, Logistics No. For logistics plans, include an overview and one sheet per voyage. Row numbers are not logistics IDs.</p>
                 <label className="va-check"><input type="checkbox" checked={includeHidden} disabled={scopeBusy}
-                  onChange={(event) => { setIncludeHidden(event.target.checked); setImportPreview(null); }} />Include hidden rows / 包含隐藏行（默认仅可见行；切换后重传）</label>
+                  onChange={(event) => { setIncludeHidden(event.target.checked); setImportPreview(null); }} />Include hidden rows (re-upload after changing)</label>
                 <label className="va-check"><input type="checkbox" checked={removeVins} disabled={scopeBusy || joint}
-                  onChange={(event) => { setRemoveVins(event.target.checked); setImportPreview(null); }} />Remove these VINs from file / 按原文件清 VIN（先预览）</label>
-                <button type="button" disabled={scopeBusy || !selectedCarCodes.size || joint} onClick={() => void previewSelectedVinRemoval()}>Clear selected VINs / 清勾选 VIN（先预览，单PI）</button>
+                  onChange={(event) => { setRemoveVins(event.target.checked); setImportPreview(null); }} />Remove these VINs from file</label>
+                <button type="button" disabled={scopeBusy || !selectedCarCodes.size || joint} onClick={() => void previewSelectedVinRemoval()}>Clear selected VINs</button>
                 {!removeVins ? <label className="va-check"><input type="checkbox" checked={allowReplacing} disabled={scopeBusy}
-                  onChange={(event) => void repreviewVinTargets(event.target.checked)} />Allow replacing existing VINs / 允许替换已录 VIN</label> : null}
+                  onChange={(event) => void repreviewVinTargets(event.target.checked)} />Allow replacing existing VINs</label> : null}
                 <input ref={importInputRef} type="file" accept=".xlsx" hidden aria-label="BOM and VIN XLSX"
                   onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void previewVinFile(file); }} />
                 {importError ? <div role="alert" className="va-import-error">{importError}<br />
-                  <button type="button" onClick={() => importInputRef.current?.click()} disabled={scopeBusy}>Re-upload / 重新上传</button>
-                  <a href="/product/order-genius">Check order selection / 核对选品订单</a>
+                  <button type="button" onClick={() => importInputRef.current?.click()} disabled={scopeBusy}>Re-upload</button>
+                  <a href="/product/order-genius">Check order selection</a>
                 </div> : null}
-                {voyageSheets.length > 1 && <label>Voyage / 船次
+                {voyageSheets.length > 1 && <label>Voyage
                   <select disabled={scopeBusy} value={importPreview?.selectedSheet ?? ""}
                     onChange={event => void repreviewVinTargets(allowReplacing, undefined, undefined, event.target.value)}>
-                    <option value="">All voyages / 全部船次</option>
+                    <option value="">All voyages</option>
                     {voyageSheets.map(sheet => <option key={sheet} value={sheet}>{sheet}</option>)}
                   </select>
                 </label>}
@@ -1021,14 +1021,14 @@ export function OrderGeniusVehicleAllocationPage() {
                 <VehicleImportDigestPanel preview={importPreview} busy={scopeBusy}
                   importedMatchCount={importedMatchCodes.size} onSelectImported={() => {
                     changeSelection(importedMatchCodes);
-                    setNotice(`${importedMatchCodes.size} imported vehicles selected; VINs and filters unchanged / 已勾选已录车辆，不修改 VIN 或筛选；可用“只看勾选”查看。`);
+                    setNotice(`${importedMatchCodes.size} imported vehicles selected; VINs and filters unchanged`);
                   }}
-                  onPickFile={() => { if (checkedPiCodes.length) importInputRef.current?.click(); else setImportError("Select PIs before uploading / 请先选择目标PI范围再上传"); }}
+                  onPickFile={() => { if (checkedPiCodes.length) importInputRef.current?.click(); else setImportError("Select PIs before uploading"); }}
                   onApply={applyVinFile} onClear={() => { setImportPreview(null); setImportError(null); }}
                   onTargetChange={(row, car) => void repreviewVinTargets(allowReplacing, row, car)} />
               </section>
               <details>
-                <summary>VIN paste · auxiliary / 辅助粘贴</summary>
+                <summary>VIN paste · auxiliary</summary>
                 <VinPasteDigestPanel
                   scopeLabel={activeScopeLabel}
                   vehicles={vinPasteScopeVehicles}
@@ -1042,11 +1042,11 @@ export function OrderGeniusVehicleAllocationPage() {
             </>
           ) : null}
           {activeToolTab === "status" ? <>
-            <details className="va-status-details"><summary>Status details / 状态详情</summary>
+            <details className="va-status-details"><summary>Status details</summary>
               <VehicleStatusBoard scopeLabel={activeScopeLabel} vehicles={vinPasteScopeVehicles} statusFlow={statusFlow} />
             </details>
             {error ? <p role="alert">{error}<button type="button" disabled={scopeBusy} onClick={() => selectedPi && void selectPi(selectedPi.header.piCode)}>Re-read PI</button></p> : null}
-            {editorTargets.length ? <VehicleAllocationEditor key={editorTargets.map((vehicle) => vehicle.carCode).join("|")} vehicles={editorTargets} crossPi={joint} readOnly={!canEdit} busy={scopeBusy} allocationOptions={allocationStatusOptions} logisticsOptions={logisticsStatusOptions} onSave={saveEditor} /> : <p>Select vehicle rows, then choose Update selected status. / 请明确勾选车辆后更新；不会自动修改整批 PI。</p>}
+            {editorTargets.length ? <VehicleAllocationEditor key={editorTargets.map((vehicle) => vehicle.carCode).join("|")} vehicles={editorTargets} crossPi={joint} readOnly={!canEdit} busy={scopeBusy} allocationOptions={allocationStatusOptions} logisticsOptions={logisticsStatusOptions} onSave={saveEditor} /> : <p>Select vehicle rows, then choose Update selected status.</p>}
           </> : null}
           {activeToolTab === "view" ? (
             <>
@@ -1060,33 +1060,33 @@ export function OrderGeniusVehicleAllocationPage() {
                   await api.updateVehicleCustomValues({ carCodes: targets.map((v) => v.carCode), rowVersions: Object.fromEntries(targets.map((v) => [v.carCode, v.rowVersion])), fields: { customValues: { [id]: value || null } } });
                   await readWorkspace([...new Set([...checkedPiCodes, ...targets.map((v) => v.piCode)])], [...selectedCarCodes]);
                 }} />
-              <p>Drag headers to move columns; drag header edges to resize. Filter and sort from each header. / 拖动表头移列，拖动边界调宽，在表头筛选及排序。</p>
+              <p>Drag headers to move columns; drag header edges to resize. Filter and sort from each header.</p>
               <section className="va-tool-card">
-                <label htmlFor="vin-batch-search">VIN batch search / VIN 批量搜索</label>
-                <textarea id="vin-batch-search" value={vinBatchText} onChange={(event) => setVinBatchText(event.target.value)} placeholder="One complete VIN per line / 每行一个完整 VIN" />
-                <label>Selection scope / 勾选范围<select aria-label="VIN selection scope" value={vinSelectionScope} disabled={scopeBusy} onChange={(event) => setVinSelectionScope(event.target.value === "filtered" ? "filtered" : "global")}>
-                  <option value="global">Global matches / 全局匹配</option><option value="filtered">Filtered matches / 当前筛选匹配</option>
+                <label htmlFor="vin-batch-search">VIN batch search</label>
+                <textarea id="vin-batch-search" value={vinBatchText} onChange={(event) => setVinBatchText(event.target.value)} placeholder="One complete VIN per line" />
+                <label>Selection scope<select aria-label="VIN selection scope" value={vinSelectionScope} disabled={scopeBusy} onChange={(event) => setVinSelectionScope(event.target.value === "filtered" ? "filtered" : "global")}>
+                  <option value="global">Global matches</option><option value="filtered">Filtered matches</option>
                 </select></label>
                 <div className="va-button-row">
-                  <button type="button" disabled={!checkedPiCodes.length || scopeBusy} onClick={searchVinBatch}>Search VIN batch / 搜索 VIN</button>
+                  <button type="button" disabled={!checkedPiCodes.length || scopeBusy} onClick={searchVinBatch}>Search VIN batch</button>
                   <button type="button" disabled={!(vinSelectionScope === "global" ? batchMatches : filteredMatches).length || scopeBusy} onClick={() => {
                     const eligible = vinSelectionScope === "global" ? batchMatches : filteredMatches;
                     changeSelection(new Set(eligible.map((vehicle) => vehicle.carCode)));
-                    setNotice(`${batchMatches.length} global matches · ${filteredMatches.length} filtered matches · ${eligible.length} selected / 全局匹配、当前筛选匹配、已选`);
-                  }}>Select matches / 勾选匹配</button>
-                  <button type="button" className="btn-secondary" onClick={() => { setBatchVins([]); setVinBatchText(""); setEditorTargets([]); }}>Clear batch search / 清除批量搜索</button>
+                    setNotice(`${batchMatches.length} global matches · ${filteredMatches.length} filtered matches · ${eligible.length} selected`);
+                  }}>Select matches</button>
+                  <button type="button" className="btn-secondary" onClick={() => { setBatchVins([]); setVinBatchText(""); setEditorTargets([]); }}>Clear batch search</button>
                 </div>
-                {batchVins.length ? <p role="status">{batchMatches.length} global matches / 全局匹配 · {filteredMatches.length} filtered matches / 当前匹配 · {missingVins.length} not found in this PI/line / 本范围未找到{missingVins.length ? `: ${missingVins.join(", ")}` : ""}</p> : null}
-                <p>Current filtered selected / 当前筛选已选 {currentSelectedCount}/{ordinaryCodes.size} · Global selected / 全局已选 {selectedCarCodes.size}/{vinPasteScopeVehicles.length} · Outside current filters / 筛选外已选 {selectedCarCodes.size - currentSelectedCount}</p>
+                {batchVins.length ? <p role="status">{batchMatches.length} global matches · {filteredMatches.length} filtered matches · {missingVins.length} not found in this PI/line{missingVins.length ? `: ${missingVins.join(", ")}` : ""}</p> : null}
+                <p>Current filtered selected {currentSelectedCount}/{ordinaryCodes.size} · Global selected {selectedCarCodes.size}/{vinPasteScopeVehicles.length} · Outside current filters {selectedCarCodes.size - currentSelectedCount}</p>
               </section>
 
               <button type="button" className="btn-secondary" onClick={() => {
                 setEditorTargets([]); setBatchVins([]); setVinBatchText("");
                 setFilters((current) => ({ country: current.country, piCode: current.piCode }));
                 saveVisibleColumns(new Set(DEFAULT_COLUMNS)); setGridResetKey((value) => value + 1);
-              }}>Reset columns & filters / 重置列与筛选</button>
-              <LoadingActionButton disabled={(!checkedPiCodes.length && !searchResults?.length) || scopeBusy} loading={exporting} loadingLabel="Exporting..." onClick={() => void exportCurrentView()} variant="secondary">Export current view / 导出所见</LoadingActionButton>
-              <button type="button" onClick={() => { setAnalysisView("pivot"); setToolDrawerOpen(false); }}>Open pivot / 打开透视</button>
+              }}>Reset columns & filters</button>
+              <LoadingActionButton disabled={(!checkedPiCodes.length && !searchResults?.length) || scopeBusy} loading={exporting} loadingLabel="Exporting..." onClick={() => void exportCurrentView()} variant="secondary">Export current view</LoadingActionButton>
+              <button type="button" onClick={() => { setAnalysisView("pivot"); setToolDrawerOpen(false); }}>Open pivot</button>
             </>
           ) : null}
         </div>
@@ -1160,7 +1160,7 @@ export function OrderGeniusVehicleAllocationPage() {
               ) : null}
             </div>
             <a className="va-selection-link" href="/product/order-genius">Create PI in Order Genius</a>
-            <label><input type="checkbox" checked={onlySelectedPis} onChange={(event) => setOnlySelectedPis(event.target.checked)} /> Selected PIs only / 只看已选PI</label>
+            <label><input type="checkbox" checked={onlySelectedPis} onChange={(event) => setOnlySelectedPis(event.target.checked)} /> Selected PIs only</label>
             <div className="va-pi-list">
               {(onlySelectedPis ? [...new Map([...(selectedPi ? [selectedPi.header] : []), ...workspacePis.map((pi) => pi.header)].map((pi) => [pi.piCode, pi])).values()] : piHeaders).map((pi) => (
                 <div key={pi.piCode} className="va-pi-choice">
@@ -1207,9 +1207,9 @@ export function OrderGeniusVehicleAllocationPage() {
             <div className="va-panel va-lines-panel" ref={linePanelRef}>
               <button type="button" className="btn-secondary" aria-expanded={linesOpen} aria-controls="pi-line-list"
                 onClick={() => setLinesOpen((current) => !current)}>
-                PI lines · {selectedPi.lines.length} / 明细
+                PI lines · {selectedPi.lines.length}
               </button>
-              <small className="va-scope-label">{selectedLine ? display(selectedLine.materialCode) : "All PI / 整批"}</small>
+              <small className="va-scope-label">{selectedLine ? display(selectedLine.materialCode) : "All PI"}</small>
               {linesOpen ? (
                 <div className="va-line-list" id="pi-line-list" role="region" aria-label="PI lines">
                   <div className={`va-line-row va-line-all ${selectedLineCode === null ? "is-active" : ""}`}>
@@ -1249,16 +1249,16 @@ export function OrderGeniusVehicleAllocationPage() {
           <section className="va-pi-detail" aria-label="PI workspace">
             <button type="button" className="btn-secondary" aria-controls="pi-browser" aria-expanded={sidebarOpen}
               onClick={() => setSidebarOpen(open => !open)}>{sidebarOpen ? "Hide PIs" : "Show PIs"}</button>
-            <strong>{checkedPiCodes.length} PIs / 已选PI · {[...new Set(workspaceVehicles.map((v) => v.countryCode))].sort().join(" / ")} · {workspaceVehicles.length} vehicles / 台</strong>
+            <strong>{checkedPiCodes.length} {checkedPiCodes.length === 1 ? "PI" : "PIs"} · {[...new Set(workspaceVehicles.map((v) => v.countryCode))].sort().join(" / ")} · {workspaceVehicles.length} vehicles</strong>
             <div className="va-button-row">
               {canEdit && !checkedPiCodes.length && <button type="button" className="btn-secondary" disabled={scopeBusy}
-                onClick={() => openPiTool("import")}>Restore from XLSX / 补录订单</button>}
-              <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace([])}>Clear PIs / 清空PI</button>
-              <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace(checkedPiCodes)}>Re-read workspace / 重读联合范围</button>
+                onClick={() => openPiTool("import")}>Restore from XLSX</button>}
+              <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace([])}>Clear PIs</button>
+              <button type="button" className="btn-secondary" disabled={scopeBusy || !checkedPiCodes.length} onClick={() => void readWorkspace(checkedPiCodes)}>Re-read workspace</button>
 
-              <button type="button" className="btn-secondary" aria-pressed={analysisView === "pivot"} onClick={() => setAnalysisView(analysisView === "pivot" ? "details" : "pivot")}>Pivot / 透视</button>
+              <button type="button" className="btn-secondary" aria-pressed={analysisView === "pivot"} onClick={() => setAnalysisView(analysisView === "pivot" ? "details" : "pivot")}>Pivot</button>
             </div>
-            {joint ? <small>Orders remain separate; selected vehicles support logistics/cost updates and row-mapped VIN/Engine import. / 可跨PI维护勾选车辆物流及运保费，VIN/发动机序号须逐行预览；表头、删除及发票仍须单PI。</small> : null}
+            {joint ? <small>Orders remain separate; selected vehicles support logistics/cost updates and row-mapped VIN/Engine import.</small> : null}
           </section>
           {analysisView === "details" && selectedPi && searchResults === null && (
             <section className="va-pi-detail">
@@ -1275,16 +1275,16 @@ export function OrderGeniusVehicleAllocationPage() {
                   </span>
                 </div>
                 <div className="va-pi-metrics">
-                  <span>{vinPasteScopeVehicles.length} units / 台</span>
-                  <button type="button" onClick={() => openPiTool("import")}>{cocResult ? `COC PDF ${cocResult.available}/${cocResult.total} · 待录 VIN ${cocResult.awaitingVin} · 缺 PDF ${cocResult.missing}` : "COC library / 在线库"}</button>
-                  <span>{tableSummary.vinMissing} no VIN / 待录</span>
-                  <span>{tableSummary.vinAssigned} VIN assigned / 已录</span>
+                  <span>{vinPasteScopeVehicles.length} units</span>
+                  <button type="button" onClick={() => openPiTool("import")}>{cocResult ? `COC PDF ${cocResult.available}/${cocResult.total} · Awaiting VIN ${cocResult.awaitingVin} · Missing PDF ${cocResult.missing}` : "COC library"}</button>
+                  <span>{tableSummary.vinMissing} no VIN</span>
+                  <span>{tableSummary.vinAssigned} VIN assigned</span>
                   <button type="button" className="btn-secondary" onClick={() => openPiTool("status")}>
-                    Status / 状态 · {tableSummary.ready} ready for pickup · {tableSummary.allocated} allocated
+                    Status · {tableSummary.ready} ready for pickup · {tableSummary.allocated} allocated
                   </button>
                   {(isAdmin || selectedPi.canDelete) && (deleteConfirmPi === selectedPi.header.piCode ? (
                     <span style={{ display: "flex", flexWrap: "wrap", maxWidth: "100%", gap: 4, alignItems: "center" }}>
-                      <span style={{ fontSize: 12, color: "#dc2626", fontWeight: 600 }}>Delete {selectedPi.lines.reduce((sum, line) => sum + line.quantity, 0)} units + VINs; release PI allocation, retain monthly demand? / 删除整批及 VIN、释放占用，保留月需求？</span>
+                      <span style={{ fontSize: 12, color: "#dc2626", fontWeight: 600 }}>Delete {selectedPi.lines.reduce((sum, line) => sum + line.quantity, 0)} units + VINs; release PI allocation, retain monthly demand?</span>
                       <button type="button" className="btn btn-sm btn-primary" style={{ background: "#dc2626", padding: "2px 10px", fontSize: 11 }}
                         disabled={scopeBusy} onClick={() => handleDeletePi(selectedPi.header.piCode)}>Yes</button>
                       <button type="button" className="btn btn-sm btn-ghost" style={{ padding: "2px 10px", fontSize: 11 }}
@@ -1305,14 +1305,14 @@ export function OrderGeniusVehicleAllocationPage() {
 
           {selectedCarCodes.size > 0 ? (
             <div className="va-selected-actions">
-              <span>{selectedCarCodes.size} selected / 已勾选 · {selectedCarCodes.size - currentSelectedCount} outside current filters / 筛选外已选</span>
-              <button type="button" disabled={!canEdit || scopeBusy} onClick={() => openPiTool("status")}>Update selected status / 更新勾选状态</button>
-              <button type="button" disabled={scopeBusy || exporting} onClick={() => void exportCurrentView(true)}>Export selected {selectedCarCodes.size} / 导出勾选（含筛选外）</button>
-              <button type="button" className="btn-secondary" onClick={clearSelection}>Clear selection / 清除勾选</button>
+              <span>{selectedCarCodes.size} selected · {selectedCarCodes.size - currentSelectedCount} outside current filters</span>
+              <button type="button" disabled={!canEdit || scopeBusy} onClick={() => openPiTool("status")}>Update selected status</button>
+              <button type="button" disabled={scopeBusy || exporting} onClick={() => void exportCurrentView(true)}>Export selected {selectedCarCodes.size}</button>
+              <button type="button" className="btn-secondary" onClick={clearSelection}>Clear selection</button>
             </div>
           ) : null}
 
-          {piLoading && analysisView !== "details" ? <LoadingSurface mode="inline" label="Loading PI / 正在读取 PI…" /> : null}
+          {piLoading && analysisView !== "details" ? <LoadingSurface mode="inline" label="Loading PI" /> : null}
           {analysisView === "overview" ? <VehicleOverview vehicles={gridVehicles.filter(v => ordinaryCodes.has(v.carCode))}
             transferId={customColumns.find(c => c.label === TRANSFER_LABEL)?.id} statusFlow={statusFlow} /> : null}
           {analysisView === "pivot" ? <VehicleAnalysisPivot vehicles={vinPasteScopeVehicles}
@@ -1321,14 +1321,14 @@ export function OrderGeniusVehicleAllocationPage() {
             onDrill={(codes) => { const wanted = new Set(codes); setInspection(vinPasteScopeVehicles.filter((v) => wanted.has(v.carCode))); }}
             onExport={(vehicles, pivot) => void exportCurrentView(false, pivot, vehicles)} /> : null}
           {analysisView === "pivot" && inspection ? <section className="va-pivot-inspection" aria-label="Pivot source vehicles">
-            <strong>{inspection.length} source vehicles / 透视来源明细</strong><button type="button" onClick={() => setInspection(null)}>Close source / 关闭来源</button>
-            <button type="button" disabled={scopeBusy} onClick={() => changeSelection(new Set(inspection.map((v) => v.carCode)))}>Select only this group / 仅勾选此组</button>
-            <button type="button" disabled={scopeBusy} onClick={() => changeSelection(new Set([...selectedCarCodes, ...inspection.map((v) => v.carCode)]))}>Append this group / 追加此组</button>
-            <table className="data-table"><thead><tr><th>PI</th><th>Country</th><th>Car Code</th><th>VIN</th><th>Material</th><th>FOB EUR</th></tr></thead><tbody>{inspection.map((v) => <tr key={v.carCode}><td>{v.piCode}</td><td>{v.countryCode}</td><td>{v.carCode}</td><td>{v.vin || "—"}</td><td>{v.materialCode}</td><td>{v.fobEur ?? "Missing / 缺失"}</td></tr>)}</tbody></table>
+            <strong>{inspection.length} source vehicles</strong><button type="button" onClick={() => setInspection(null)}>Close source</button>
+            <button type="button" disabled={scopeBusy} onClick={() => changeSelection(new Set(inspection.map((v) => v.carCode)))}>Select only this group</button>
+            <button type="button" disabled={scopeBusy} onClick={() => changeSelection(new Set([...selectedCarCodes, ...inspection.map((v) => v.carCode)]))}>Append this group</button>
+            <table className="data-table"><thead><tr><th>PI</th><th>Country</th><th>Car Code</th><th>VIN</th><th>Material</th><th>FOB EUR</th></tr></thead><tbody>{inspection.map((v) => <tr key={v.carCode}><td>{v.piCode}</td><td>{v.countryCode}</td><td>{v.carCode}</td><td>{v.vin || "—"}</td><td>{v.materialCode}</td><td>{v.fobEur ?? "Missing"}</td></tr>)}</tbody></table>
           </section> : null}
           <div style={{ display: analysisView === "details" ? "flex" : "none", flexDirection: "column", flex: 1, minHeight: 0, minWidth: 0 }}>
           <Suspense fallback={<div className="va-grid" style={{ position: "relative" }}>
-            <GridLoadingRows label="Loading PI / 正在读取 PI…" />
+            <GridLoadingRows label="Loading PI" />
           </div>}>
           <VehicleAllocationGrid
             loading={piLoading}
@@ -1344,13 +1344,13 @@ export function OrderGeniusVehicleAllocationPage() {
               if (key === "exteriorColorName") {
                 const swatch = parseOrderGeniusColourSwatch(vehicle.colourHex);
                 return <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  <span title={vehicle.colourHex || "Missing / Review HEX · 缺失或待确认色卡"} style={{ width: 14, height: 14, flexShrink: 0, border: "1px solid #cbd5e1", borderRadius: 3, background: swatch.background }} />
+                  <span title={vehicle.colourHex || "Missing / Review HEX"} style={{ width: 14, height: 14, flexShrink: 0, border: "1px solid #cbd5e1", borderRadius: 3, background: swatch.background }} />
                   {vehicleCell(vehicle, key)}
                 </span>;
               }
               if (key !== "cocPdf") return vehicleCell(vehicle, key);
               const status = cocResult?.items.find((item) => item.carCode === vehicle.carCode)?.status;
-              return status === "available" ? <button type="button" disabled={cocBusy} onClick={() => void downloadCocs([vehicle.carCode])}>PDF ↓</button> : status === "missing" ? "Missing / 缺 PDF" : status === "awaiting_vin" ? "Awaiting VIN / 待录" : "Search library / 查库";
+              return status === "available" ? <button type="button" disabled={cocBusy} onClick={() => void downloadCocs([vehicle.carCode])}>PDF ↓</button> : status === "missing" ? "Missing" : status === "awaiting_vin" ? "Awaiting VIN" : "Search library";
             }}
           />
           </Suspense>

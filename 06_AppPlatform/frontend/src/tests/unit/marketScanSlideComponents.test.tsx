@@ -74,7 +74,7 @@ it("overlays and clears same-ranking lines without querying again", async () => 
     ]);
     fireEvent.click(view.getByRole("button", { name: /Enyaq/ }));
     expect(chart()).not.toContain("Enyaq");
-    fireEvent.click(view.getByText("清除对比"));
+    fireEvent.click(view.getByText("Clear comparison"));
     expect(rows()).toHaveLength(1);
     expect(chart()).toContain("Elroq");
     expect(chart()).not.toContain("iX3");
@@ -125,7 +125,7 @@ describe("DrilldownSection active window", () => {
     />)).toContain("Range model");
   });
   it("shows an explicit empty state for an empty active monthly window", () => {
-    expect(markup(page, false)).toContain("当前销量口径及筛选下暂无排行数据");
+    expect(markup(page, false)).toContain("No ranking data for this period and selection");
     expect(markup(page, false)).not.toContain("Range model");
   });
   it("opens the plotted model or the focused fuel row with its original scope", () => {
@@ -189,9 +189,9 @@ describe("SlideLayoutEditor", () => {
 
     expect(markup).toContain("Layout Edit");
     expect(markup).toContain("Reset layout");
-    expect(markup).toContain("左右边距");
-    expect(markup).toContain("上下边距");
-    expect(markup).toContain("内容块间距");
+    expect(markup).toContain("Horizontal padding");
+    expect(markup).toContain("Vertical padding");
+    expect(markup).toContain("Block gap");
     expect(markup).toContain("40px");
     expect(markup.match(/type=\"range\"/g)?.length ?? 0).toBe(6);
   });

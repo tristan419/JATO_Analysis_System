@@ -253,7 +253,7 @@ export function VehicleOverview({ vehicles: scope, statusFlow, transferId }: Pro
       <VehicleStatusBoard scopeLabel="Filtered vehicles" vehicles={vehicles} statusFlow={statusFlow} />
       <section className="va-tool-card">
         <h2>Shipments by ETA</h2>
-        <p>Current table filters · Market is the original order country. Customs counts require confirmation, not ETA or arrival. / 订单市场不随调拨变化，清关仅统计已确认状态。</p>
+        <p>Current table filters · Market is the original order country. Customs counts require confirmation, not ETA or arrival.</p>
         <div className="va-shipments">
           <table className="data-table">
             <thead><tr>{["ETA", "Market", "Physical country", "Logistics No", "Transfer", "Ship", "Shipment batch", "ETD", "PI", "At sea", "Arrived", "Ready for customs", "Cleared", "Total"].map(label =>

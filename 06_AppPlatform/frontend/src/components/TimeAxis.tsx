@@ -85,25 +85,25 @@ export function TimeAxis({
   return (
     <div className="time-axis">
       <div className="time-axis-header">
-        {showTitle && <span className="time-axis-title">🕐 全局时间轴</span>}
+        {showTitle && <span className="time-axis-title">🕐 Timeline</span>}
         <div className="tab-bar">
-          <button className={"tab-btn" + (grain === "year" ? " active" : "")} onClick={() => onGrainChange("year")}>年度</button>
-          <button className={"tab-btn" + (grain === "month" ? " active" : "")} onClick={() => onGrainChange("month")}>月度</button>
+          <button className={"tab-btn" + (grain === "year" ? " active" : "")} onClick={() => onGrainChange("year")}>Yearly</button>
+          <button className={"tab-btn" + (grain === "month" ? " active" : "")} onClick={() => onGrainChange("month")}>Monthly</button>
         </div>
         {grain === "month" && onMonthGrainChange && (
           <div className="tab-bar" style={{ marginLeft: 12 }}>
             {(["month", "quarter", "year"] as const).map(g => (
               <button key={g} className={"tab-btn tab-btn-sm" + (monthGrain === g ? " active" : "")} onClick={() => onMonthGrainChange(g)}>
-                {{ month: "月", quarter: "季", year: "年" }[g]}
+                {{ month: "Month", quarter: "Quarter", year: "Year" }[g]}
               </button>
             ))}
           </div>
         )}
         <div className="tab-bar" style={{ marginLeft: 12 }}>
-          <button className={"tab-btn tab-btn-sm" + (mode === "slider" ? " active" : "")} onClick={() => setMode("slider")}>滑动条</button>
-          <button className={"tab-btn tab-btn-sm" + (mode === "calendar" ? " active" : "")} onClick={() => setMode("calendar")}>日历输入</button>
+          <button className={"tab-btn tab-btn-sm" + (mode === "slider" ? " active" : "")} onClick={() => setMode("slider")}>Slider</button>
+          <button className={"tab-btn tab-btn-sm" + (mode === "calendar" ? " active" : "")} onClick={() => setMode("calendar")}>Calendar</button>
         </div>
-        <button className="btn btn-sm btn-secondary" style={{ marginLeft: "auto" }} onClick={resetRange}>重置时间</button>
+        <button className="btn btn-sm btn-secondary" style={{ marginLeft: "auto" }} onClick={resetRange}>Reset dates</button>
       </div>
 
       {mode === "slider" && (
@@ -122,8 +122,8 @@ export function TimeAxis({
               onChange={e => handleSliderChange("end", e.target.value)} />
           </div>
           <div className="time-axis-range-display">
-            选择范围：<strong>{labels[startIdx]}</strong> — <strong>{labels[endIdx]}</strong>
-            （共 {endIdx - startIdx + 1} 期）
+            Period: <strong>{labels[startIdx]}</strong> — <strong>{labels[endIdx]}</strong>
+            ({endIdx - startIdx + 1} periods)
           </div>
         </div>
       )}
@@ -131,16 +131,16 @@ export function TimeAxis({
       {mode === "calendar" && (
         <div className="time-axis-calendar">
           <div className="filter-group">
-            <label>起始</label>
+            <label>Start</label>
             <input type="text" placeholder={labels[0]} value={calStart}
               onChange={e => setCalStart(e.target.value)} style={{ width: 120 }} />
           </div>
           <div className="filter-group">
-            <label>结束</label>
+            <label>End</label>
             <input type="text" placeholder={labels[labels.length - 1]} value={calEnd}
               onChange={e => setCalEnd(e.target.value)} style={{ width: 120 }} />
           </div>
-          <button className="btn btn-sm btn-primary" onClick={applyCalendar}>应用</button>
+          <button className="btn btn-sm btn-primary" onClick={applyCalendar}>Apply</button>
         </div>
       )}
     </div>

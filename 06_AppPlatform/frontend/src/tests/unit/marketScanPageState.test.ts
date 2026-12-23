@@ -479,7 +479,7 @@ describe("buildMarketScanSlideFitAssessment", () => {
     expect(assessment.status).toBe("split");
     expect(assessment.splitSlides).toBeGreaterThan(1);
     expect(assessment.recommendedActions).toContain(
-      "单页图表建议控制在 2-3 个，超出时拆页。",
+      "Use 2–3 charts per slide.",
     );
   });
 });

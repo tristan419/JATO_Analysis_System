@@ -54,23 +54,23 @@ interface RoleUpgradeRequestItem {
 }
 
 const PERMISSION_MATRIX: { feature: string; order_filler: boolean; viewer: boolean; editor: boolean; admin: boolean }[] = [
-  { feature: "Dashboard / Market Scan 查看", order_filler: true, viewer: true, editor: true, admin: true },
-  { feature: "Order Genius / PI 查看 (授权国家＋品牌)", order_filler: true, viewer: false, editor: true, admin: true },
-  { feature: "Order 数量编辑 / 导入导出", order_filler: true, viewer: false, editor: true, admin: true },
-  { feature: "Material Master 上传与预览（Editor 需获配品牌）", order_filler: false, viewer: false, editor: true, admin: true },
+  { feature: "View Dashboard and Market Scan", order_filler: true, viewer: true, editor: true, admin: true },
+  { feature: "View Order Genius and PIs (assigned countries and brands)", order_filler: true, viewer: false, editor: true, admin: true },
+  { feature: "Edit order quantities, import and export orders", order_filler: true, viewer: false, editor: true, admin: true },
+  { feature: "Upload and preview Material Master (editors need assigned brands)", order_filler: false, viewer: false, editor: true, admin: true },
   { feature: "Publish Material Baseline", order_filler: false, viewer: false, editor: false, admin: true },
-  { feature: "Payment Term 勘误", order_filler: false, viewer: false, editor: false, admin: true },
-  { feature: "共享 BOM 编辑 (获配品牌)", order_filler: false, viewer: false, editor: true, admin: true },
-  { feature: "国家 FOB 编辑 (授权国家＋品牌)", order_filler: false, viewer: false, editor: true, admin: true },
-  { feature: "删除整张 PI (全部明细均获授权)", order_filler: false, viewer: false, editor: true, admin: true },
-  { feature: "分配账号国家（含本人）", order_filler: false, viewer: false, editor: false, admin: true },
-  { feature: "分配账号品牌", order_filler: false, viewer: false, editor: false, admin: true },
-  { feature: "用户管理 / 权限审批", order_filler: false, viewer: false, editor: false, admin: true },
-  { feature: "JATO 月更上传与 Review", order_filler: false, viewer: false, editor: true, admin: true },
-  { feature: "JATO 月更发布", order_filler: false, viewer: false, editor: false, admin: true },
-  { feature: "Hermes 治理面板", order_filler: false, viewer: false, editor: false, admin: true },
-  { feature: "工程配置管理", order_filler: false, viewer: true, editor: true, admin: true },
-  { feature: "MSRP 价格管理", order_filler: false, viewer: true, editor: true, admin: true },
+  { feature: "Correct payment terms", order_filler: false, viewer: false, editor: false, admin: true },
+  { feature: "Edit shared BOMs (assigned brands)", order_filler: false, viewer: false, editor: true, admin: true },
+  { feature: "Edit country FOB prices (assigned countries and brands)", order_filler: false, viewer: false, editor: true, admin: true },
+  { feature: "Delete a PI (requires access to every line)", order_filler: false, viewer: false, editor: true, admin: true },
+  { feature: "Assign countries to accounts, including your own", order_filler: false, viewer: false, editor: false, admin: true },
+  { feature: "Assign brands to accounts", order_filler: false, viewer: false, editor: false, admin: true },
+  { feature: "Manage users and approve access requests", order_filler: false, viewer: false, editor: false, admin: true },
+  { feature: "Upload and review monthly JATO updates", order_filler: false, viewer: false, editor: true, admin: true },
+  { feature: "Publish monthly JATO updates", order_filler: false, viewer: false, editor: false, admin: true },
+  { feature: "Hermes governance", order_filler: false, viewer: false, editor: false, admin: true },
+  { feature: "Engineering configuration", order_filler: false, viewer: true, editor: true, admin: true },
+  { feature: "MSRP management", order_filler: false, viewer: true, editor: true, admin: true },
 ];
 
 function CountryMultiSelect({
@@ -348,7 +348,7 @@ export function AccessControlPage() {
     <section className="crud-shell">
       <header className="crud-hero">
         <h1>Access Control</h1>
-        <p>用户管理 · 权限矩阵 · 审计日志</p>
+        <p>Users · Permissions · Audit log</p>
       </header>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
@@ -534,7 +534,7 @@ export function AccessControlPage() {
                 </div>
 
                 <fieldset style={{ marginBottom: 12 }}>
-                  <legend>Brands / 品牌</legend>
+                  <legend>Brands</legend>
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
                     {brandChoices.error && <span role="alert">{brandChoices.error}</span>}
                     {brandChoices.options.map((brand) => <label key={brand}>
@@ -543,7 +543,7 @@ export function AccessControlPage() {
                       })} /> {brand}
                     </label>)}
                   </div>
-                  <small>Viewer does not require brands; Admin+ always sees all. / Viewer无需品牌；Admin及以上始终全部可见。</small>
+                  <small>Viewers do not need assigned brands. Admins and above can access all brands.</small>
                 </fieldset>
 
                 {/* New Password */}
@@ -600,7 +600,7 @@ export function AccessControlPage() {
             <div>
               <h3 style={{ margin: "0 0 4px" }}>Role Upgrade Requests</h3>
               <p style={{ color: "#64748b", fontSize: 13, margin: 0 }}>
-                Viewer users can request editor access. Brand requests assign approved brands without changing the role. / 品牌申请批准后仅分配品牌，不提升角色。
+                Viewers can request editor access. Approving a brand request does not change the user’s role.
               </p>
             </div>
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -652,7 +652,7 @@ export function AccessControlPage() {
                       <td>{request.currentRole}</td>
                       <td>{request.requestedBrands ? (
                         <div>
-                          <div>Requested / 申请: {request.requestedBrands.join(", ")}</div>
+                          <div>Requested: {request.requestedBrands.join(", ")}</div>
                           {pending ? <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                             {brandChoices.error && <span role="alert">{brandChoices.error}</span>}
                             {brandChoices.options.map((brand) => {
@@ -698,7 +698,7 @@ export function AccessControlPage() {
       {tab === "matrix" && (
         <div className="card crud-card" style={{ padding: 16 }}>
           <h3 style={{ margin: "0 0 12px" }}>Permissions Matrix</h3>
-          <p>Admin+ always sees all countries and brands. Shared BOM edits affect the brand across countries. Viewer keeps existing read-only routes and needs no brands. / Admin及以上全国家、全品牌可见；共享BOM修改跨国家生效；Viewer保持原有只读页面，无需品牌。</p>
+          <p>Admins and above can access all countries and brands. Shared BOM changes apply to the brand in every country. Viewers retain read-only access and do not need assigned brands.</p>
           <table className="data-table" style={{ fontSize: 13 }}>
             <thead><tr><th>Feature</th><th style={{ textAlign: "center" }}>Order Filler</th><th style={{ textAlign: "center" }}>Viewer</th><th style={{ textAlign: "center" }}>Editor</th><th style={{ textAlign: "center" }}>Admin</th></tr></thead>
             <tbody>

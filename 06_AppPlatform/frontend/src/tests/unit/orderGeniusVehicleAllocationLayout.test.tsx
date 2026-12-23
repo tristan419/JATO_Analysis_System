@@ -115,15 +115,15 @@ async function selectPi() {
   render(<OrderGeniusVehicleAllocationPage />);
   await waitFor(() => expect(api.getVehicleAllocationPis).toHaveBeenCalled());
   fireEvent.click(await screen.findByText(PI, { selector: ".va-pi-list button > span" }, { timeout: 5000 }));
-  await screen.findByText("150 units / 台");
+  await screen.findByText("150 units");
   const table = within(screen.getByRole("table", { name: "Vehicle details" }));
   await waitFor(() => expect(table.getAllByRole("row").length).toBe(6));
 }
 
 async function applySearch(query: string): Promise<void> {
-  fireEvent.change(screen.getByLabelText("Search PI, VIN, material / 搜索"), { target: { value: query } });
+  fireEvent.change(screen.getByLabelText("Search PI, VIN, material"), { target: { value: query } });
   if (query) await waitFor(() => expect(api.searchVehicleAllocation).toHaveBeenCalledWith(query, undefined, 1, expect.any(AbortSignal)));
-  await waitFor(() => expect(screen.queryByText("查询中…")).toBeNull());
+  await waitFor(() => expect(screen.queryByText("Searching…")).toBeNull());
 }
 
 it("retains cross-country/month PI choices and exports the whole selected set then prunes removed PI vehicles", async () => {
@@ -145,12 +145,12 @@ it("retains cross-country/month PI choices and exports the whole selected set th
   fireEvent.click(screen.getByRole("button", { name: "Change grid filter" }));
   await applySearch("NO-SUCH-MODEL");
   await screen.findByText("0 filtered");
-  expect(screen.getByText("300 selected / 已勾选 · 300 outside current filters / 筛选外已选")).toBeTruthy();
+  expect(screen.getByText("300 selected · 300 outside current filters")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /Export selected 300/ }));
   await waitFor(() => expect(download).toHaveBeenCalled());
   expect(download.mock.calls[0][0]?.piCodes).toEqual([PI, otherCode]);
   expect(download.mock.calls[0][0]?.carCodes).toHaveLength(300);
-  expect((screen.getByRole("button", { name: "Update selected status / 更新勾选状态" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((screen.getByRole("button", { name: "Update selected status" }) as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole("checkbox", { name: `Include ${PI}` }));
   await waitFor(() => expect(screen.getByRole("button", { name: /Export selected 150/ })).toBeTruthy());
   expect(api.bulkUpdateVehicleAllocationVehicles).not.toHaveBeenCalled();
@@ -162,7 +162,7 @@ it("never displays a successful subset when one PI in the joint read fails", asy
   vi.mocked(api.getVehicleAllocationPi).mockImplementation(async (code) => { if (code === other.piCode) throw new Error("Forbidden"); return detail(); });
   await selectPi();
   fireEvent.click(screen.getByRole("checkbox", { name: `Include ${other.piCode}` }));
-  await screen.findByText(/联合范围读取失败/);
+  await screen.findByText(/Could not read all selected PIs/);
   expect(screen.getByRole("region", { name: "PI workspace" }).textContent).toContain("0 vehicles");
   expect(screen.queryByRole("cell", { name: "CAR-1" })).toBeNull();
 });
@@ -178,14 +178,14 @@ it.each(["failed read", "changed VIN"])("preserves the workspace and selection w
   vi.mocked(api.getVehicleAllocationPi).mockImplementation(async (pi) => {
     if (pi !== code) return detail(); if (failure === "failed read") throw new Error("Forbidden"); return other;
   });
-  fireEvent.change(screen.getByLabelText("Search PI, VIN, material / 搜索"), { target: { value: vin } });
-  const select = await screen.findByRole("button", { name: "勾选这 1 台" });
+  fireEvent.change(screen.getByLabelText("Search PI, VIN, material"), { target: { value: vin } });
+  const select = await screen.findByRole("button", { name: "Select 1 match" });
   expect(lookup).toHaveBeenCalledTimes(1); expect(api.getVehicleAllocationPi).toHaveBeenCalledTimes(1);
   fireEvent.click(select);
-  await waitFor(() => expect(screen.getByRole("status").textContent).toContain(failure === "failed read" ? "Forbidden" : "匹配车辆或权限已变化"));
-  expect(screen.getByRole("region", { name: "PI workspace" }).textContent).toContain("1 PIs / 已选PI · CH · 150 vehicles");
+  await waitFor(() => expect(screen.getByRole("status").textContent).toContain(failure === "failed read" ? "Forbidden" : "Search matches changed"));
+  expect(screen.getByRole("region", { name: "PI workspace" }).textContent).toContain("1 PI · CH · 150 vehicles");
   expect(screen.getByRole("heading", { name: PI })).toBeTruthy();
-  expect(screen.getByRole("button", { name: /Export selected 1 / })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Export selected 1" })).toBeTruthy();
   expect(screen.queryByRole("cell", { name: "CAR-SE-1" })).toBeNull();
   expect(api.bulkUpdateVehicleAllocationVehicles).not.toHaveBeenCalled();
 });
@@ -214,7 +214,7 @@ it("exports live cross-PI search results without selecting or opening their PIs"
   await applySearch("CH SE");
   expect(api.getVehicleAllocationPi).not.toHaveBeenCalled();
   expect(screen.queryByRole("button", { name: /Export selected/ })).toBeNull();
-  openView(); fireEvent.click(screen.getByRole("button", { name: "Export current view / 导出所见" }));
+  openView(); fireEvent.click(screen.getByRole("button", { name: "Export current view" }));
   await waitFor(() => expect(download).toHaveBeenCalled());
   expect(download.mock.calls[0][0]?.piCodes).toEqual(hits.map((v) => v.piCode));
   expect(download.mock.calls[0][0]?.piCode).toBeUndefined();
@@ -229,23 +229,23 @@ it("selects a VIN subset across PIs and confirms one logistics-only bulk request
   vi.mocked(api.getVehicleAllocationPi).mockImplementation(async (pi) => pi === code ? other : detail());
   vi.spyOn(api, "searchVehicleAllocation").mockResolvedValue({ vehicles: [first, second], items: [first, second].map((v) => ({ piCode: v.piCode, orderMonth: "2026-08", countries: [v.countryCode], powertrains: ["HEV"], matched: 1, vehicleTotal: 150, carCodes: [v.carCode] })), total: 2, matched: 2, page: 1, pageSize: 2, missingVins: [] });
   await selectPi(); fireEvent.click(screen.getByLabelText("Select CAR-0"));
-  fireEvent.change(screen.getByLabelText("Search PI, VIN, material / 搜索"), { target: { value: `${first.vin}\n${second.vin}` } });
-  fireEvent.click(await screen.findByRole("button", { name: "勾选这 2 台" }));
-  await screen.findByRole("button", { name: /Export selected 2 / });
+  fireEvent.change(screen.getByLabelText("Search PI, VIN, material"), { target: { value: `${first.vin}\n${second.vin}` } });
+  fireEvent.click(await screen.findByRole("button", { name: "Select all 2 matches" }));
+  await screen.findByRole("button", { name: "Export selected 2" });
   expect(screen.queryByLabelText("Select CAR-0")).toBeNull(); // Search displays only matches, never the rest of the PI.
   fireEvent.click(screen.getByRole("button", { name: /Update selected status/ }));
   const form = document.getElementById("vehicle-edit-form"); if (!form) throw new Error("Editor missing");
-  expect(within(form).getByText(/Costs \/ 运保费/)).toBeTruthy();
+  expect(within(form).getByText(/Costs/)).toBeTruthy();
   expect(within(form).queryByLabelText("VIN")).toBeNull();
-  fireEvent.change(within(form).getByLabelText("Logistics No / 物流号"), { target: { value: "LG-27" } });
-  fireEvent.change(within(form).getByLabelText("Physical country / 实际所在国"), { target: { value: "ch" } });
-  fireEvent.change(within(form).getByDisplayValue("Unconfirmed / 未确认"), { target: { value: "ready" } });
+  fireEvent.change(within(form).getByLabelText("Logistics No"), { target: { value: "LG-27" } });
+  fireEvent.change(within(form).getByLabelText("Physical country"), { target: { value: "ch" } });
+  fireEvent.change(within(form).getByDisplayValue("Unconfirmed"), { target: { value: "ready" } });
   fireEvent.change(within(form).getByLabelText("Ship"), { target: { value: "SHIP ALPHA" } });
   fireEvent.change(within(form).getByLabelText("ETA"), { target: { value: "2026-11-01" } });
-  fireEvent.change(within(form).getByLabelText("Freight / 运费 (EUR)"), { target: { value: "1700" } });
+  fireEvent.change(within(form).getByLabelText("Freight (EUR)"), { target: { value: "1700" } });
   fireEvent.submit(form);
   const dialog = await screen.findByRole("dialog", { name: /Confirm vehicle update/ });
-  expect(dialog.textContent).toContain("2 vehicles / 台 · 2 PIs");
+  expect(dialog.textContent).toContain("2 vehicles · 2 PIs");
   expect(api.bulkUpdateVehicleAllocationVehicles).not.toHaveBeenCalled();
   fireEvent.click(within(dialog).getByRole("button", { name: /Confirm save/ }));
   await waitFor(() => expect(api.bulkUpdateVehicleAllocationVehicles).toHaveBeenCalledTimes(1));
@@ -265,7 +265,7 @@ it("composes multi-axis metrics and filters, folds rows, and keeps drill selecti
   fireEvent.change(screen.getByLabelText("Add to measures"), { target: { value: "fob" } });
   fireEvent.click(screen.getByRole("button", { name: "Move fob up" }));
   fireEvent.change(screen.getByLabelText("Add to filters"), { target: { value: "brand" } });
-  fireEvent.change(screen.getByLabelText("All / 不限"), { target: { value: "OMODA" } });
+  fireEvent.change(screen.getByLabelText("All"), { target: { value: "OMODA" } });
   expect(screen.getByRole("status").textContent).toContain("2 vehicles");
   expect(drill).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: /Export pivot/ }));
@@ -276,7 +276,7 @@ it("composes multi-axis metrics and filters, folds rows, and keeps drill selecti
   expect(screen.queryByRole("button", { name: "Toggle CH / JAECOO5 HEV" })).toBeNull();
   fireEvent.click(screen.getAllByRole("button", { name: "2" })[0]);
   expect(drill.mock.calls[0][0]).toEqual([source[0].carCode, source[1].carCode]);
-  fireEvent.drop(screen.getByRole("group", { name: "Rows / 行" }), { dataTransfer: { getData: () => "shipName" } });
+  fireEvent.drop(screen.getByRole("group", { name: "Rows" }), { dataTransfer: { getData: () => "shipName" } });
   fireEvent.click(screen.getByRole("button", { name: /Export pivot/ }));
   expect(output.mock.calls.at(-1)?.[1].columns).toEqual(["logisticsStatus"]);
   expect(output.mock.calls.at(-1)?.[1].rows).toEqual(["countryCode", "modelName", "version", "shipName"]);
@@ -348,19 +348,19 @@ describe("vehicle detail search and view", () => {
     await selectPi();
     fireEvent.click(screen.getByLabelText("Select CAR-0"));
     openView();
-    fireEvent.change(screen.getByLabelText("VIN batch search / VIN 批量搜索"), { target: { value: vehicle(0).vin } });
-    fireEvent.click(screen.getByRole("button", { name: "Search VIN batch / 搜索 VIN" }));
+    fireEvent.change(screen.getByLabelText("VIN batch search"), { target: { value: vehicle(0).vin } });
+    fireEvent.click(screen.getByRole("button", { name: "Search VIN batch" }));
     expect(screen.getByText("1 filtered")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await applySearch("LG-27");
     expect(screen.getByText("2 filtered")).toBeTruthy();
     await screen.findByText(/1 selected .*1 outside current filters/);
-    fireEvent.click(screen.getByRole("button", { name: "勾选这 2 台" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select all 2 matches" }));
     await screen.findByText(/2 selected .*0 outside current filters/);
     fireEvent.click(screen.getByRole("button", { name: "Overview" }));
     const row = within(screen.getByLabelText("Vehicle overview")).getByText("LG-27").closest("tr");
     expect(row?.lastElementChild?.textContent).toBe("2");
-    fireEvent.click(screen.getByRole("button", { name: "Clear search / 清空搜索" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
     fireEvent.click(screen.getByRole("button", { name: "Table" }));
     expect(screen.getByText("150 filtered")).toBeTruthy();
     expect(screen.getByText(/2 selected .*0 outside current filters/)).toBeTruthy();
@@ -368,19 +368,19 @@ describe("vehicle detail search and view", () => {
 
   it("defaults VIN selection to global matches and permits filtered matches without auto selection", async () => {
     await selectPi(); openView();
-    fireEvent.change(screen.getByLabelText("VIN batch search / VIN 批量搜索"), { target: { value: [vehicle(0).vin, vehicle(1).vin].join("\n") } });
-    fireEvent.click(screen.getByRole("button", { name: "Search VIN batch / 搜索 VIN" }));
+    fireEvent.change(screen.getByLabelText("VIN batch search"), { target: { value: [vehicle(0).vin, vehicle(1).vin].join("\n") } });
+    fireEvent.click(screen.getByRole("button", { name: "Search VIN batch" }));
     // A header-filter snapshot is supplied by the real Grid in browser regression.
     expect((screen.getByLabelText("VIN selection scope") as HTMLSelectElement).value).toBe("global");
-    expect(screen.queryByText(/2 selected \/ 已勾选/)).toBeNull();
+    expect(screen.queryByText(/^2 selected ·/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Select matches/ }));
-    expect(screen.getByText(/2 selected \/ 已勾选/)).toBeTruthy();
-    expect(screen.getByText(/Global selected \/ 全局已选 2\/150/)).toBeTruthy();
+    expect(screen.getByText(/^2 selected ·/)).toBeTruthy();
+    expect(screen.getByText(/Global selected 2\/150/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Clear selection/ }));
     fireEvent.change(screen.getByLabelText("VIN selection scope"), { target: { value: "filtered" } });
-    expect(screen.queryByText(/2 selected \/ 已勾选/)).toBeNull();
+    expect(screen.queryByText(/^2 selected ·/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Select matches/ }));
-    expect(screen.getByText(/2 selected \/ 已勾选/)).toBeTruthy();
+    expect(screen.getByText(/^2 selected ·/)).toBeTruthy();
   });
 
   it("blocks export during a PI re-read and after a failed read", async () => {
@@ -389,12 +389,12 @@ describe("vehicle detail search and view", () => {
     let rejectRead: (reason: Error) => void = () => {};
     vi.mocked(api.getVehicleAllocationPi).mockImplementationOnce(() => new Promise((_, reject) => { rejectRead = reject; }));
     fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${PI}`) }));
-    const button = screen.getByRole("button", { name: "Export current view / 导出所见" });
+    const button = screen.getByRole("button", { name: "Export current view" });
     expect(button.hasAttribute("disabled")).toBe(true);
     fireEvent.click(button);
     expect(download).not.toHaveBeenCalled();
     rejectRead(new Error("read failed"));
-    await waitFor(() => expect(screen.queryByText("Loading PI / 正在读取 PI…")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Loading PI")).toBeNull());
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(download).not.toHaveBeenCalled();
   });
@@ -405,10 +405,10 @@ describe("vehicle detail search and view", () => {
     vi.mocked(api.getVehicleAllocationPi).mockResolvedValue(mixed);
     await selectPi();
     expect(screen.getByText("150 filtered")).toBeTruthy();
-    expect(screen.getByText("20 VIN assigned / 已录")).toBeTruthy();
+    expect(screen.getByText("20 VIN assigned")).toBeTruthy();
     await applySearch("BOM-ONE");
     expect(screen.getByText("75 filtered")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "PI workspace" }).textContent).toContain("150 vehicles / 台");
+    expect(screen.getByRole("region", { name: "PI workspace" }).textContent).toContain("150 vehicles");
   });
 
   it("ignores a slow previous PI and clears the old editor before reading", async () => {
@@ -420,8 +420,8 @@ describe("vehicle detail search and view", () => {
     let resolveOld: (value: PiOrderDetail) => void = () => {};
     vi.mocked(api.getVehicleAllocationPi).mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve; })).mockResolvedValueOnce(second);
     fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${PI}`) }));
-    expect(screen.queryByLabelText("Note / 备注")).toBeNull();
-    expect(screen.getByRole("button", { name: "Save changes / 保存修改" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByLabelText("Note")).toBeNull();
+    expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: /^PI-CH-202609-002/ }));
     await screen.findByRole("heading", { name: "PI-CH-202609-002" });
     resolveOld(detail());
@@ -433,8 +433,8 @@ describe("vehicle detail search and view", () => {
     fireEvent.click(screen.getByLabelText("Select filtered vehicles"));
     fireEvent.click(screen.getByText("Status", { selector: "button > span" }));
     fireEvent.click(screen.getByRole("tab", { name: /Update Status/i }));
-    expect(screen.getByText("150 selected vehicles / 勾选车辆")).toBeTruthy();
-    expect(screen.getByLabelText("Note / 备注")).toBeTruthy();
+    expect(screen.getByText("150 selected vehicles")).toBeTruthy();
+    expect(screen.getByLabelText("Note")).toBeTruthy();
   });
 
   it("shares editable field metadata and searches only meaningful text", () => {
@@ -449,8 +449,8 @@ describe("vehicle detail search and view", () => {
     testRole.value = "viewer";
     await selectPi();
     fireEvent.click(screen.getByRole("cell", { name: "CAR-1" }));
-    expect((screen.getByLabelText("Note / 备注") as HTMLTextAreaElement).readOnly).toBe(true);
-    expect(screen.getByRole("button", { name: "Save changes / 保存修改" }).hasAttribute("disabled")).toBe(true);
+    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).readOnly).toBe(true);
+    expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
   });
 
 
@@ -468,7 +468,7 @@ describe("PI month browsing", () => {
     fireEvent.change(screen.getByLabelText("Browse Year"), { target: { value: "2025" } });
     expect(screen.getByText("2026-10", { selector: "summary" })).toBeTruthy();
     await waitFor(() => expect(api.getVehicleAllocationPiMonths).toHaveBeenLastCalledWith(2025, ""));
-    expect(screen.getByText("150 units / 台")).toBeTruthy();
+    expect(screen.getByText("150 units")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "All months" }));
     await waitFor(() => expect(vi.mocked(api.getVehicleAllocationPis).mock.calls.at(-1)?.[0]?.month).toBe(""));
     expect(screen.getByText("All months", { selector: "summary" })).toBeTruthy();
@@ -508,15 +508,15 @@ describe("COC library lookup and downloads", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     await selectPi();
     expect(lookup).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "COC library / 在线库" }));
-    fireEvent.click(screen.getByRole("button", { name: "Search library / 在库里查找" }));
-    await screen.findByText(/COC PDF 1\/150 · Awaiting/);
+    fireEvent.click(screen.getByRole("button", { name: "COC library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search library" }));
+    await screen.findByText(/COC PDF 1\/150 · Awaiting/, { selector: "p[role=status]" });
     expect(lookup).toHaveBeenCalledWith(PI);
-    fireEvent.change(screen.getByLabelText("COC results / 查库结果"), { target: { value: "missing" } });
+    fireEvent.change(screen.getByLabelText("COC results"), { target: { value: "missing" } });
     expect(screen.getByRole("button", { name: "CAR-1" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "CAR-0" })).toBeNull();
     fireEvent.click(screen.getByLabelText("Select CAR-0"));
-    fireEvent.click(screen.getByRole("button", { name: "Download selected COCs / 下载勾选 COC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download selected COCs" }));
     await waitFor(() => expect(download).toHaveBeenCalledWith(PI, ["CAR-0"], { "CAR-0": vehicle(0).vin }));
     vi.unstubAllGlobals();
   });
@@ -524,11 +524,11 @@ describe("COC library lookup and downloads", () => {
   it("shows actionable guidance when library lookup fails", async () => {
     vi.spyOn(api, "piCocLookup").mockRejectedValue(new Error("503 Service Unavailable"));
     await selectPi();
-    fireEvent.click(screen.getByRole("button", { name: "COC library / 在线库" }));
-    fireEvent.click(screen.getByRole("button", { name: "Search library / 在库里查找" }));
-    await screen.findByText(/查库未完成/);
+    fireEvent.click(screen.getByRole("button", { name: "COC library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search library" }));
+    await screen.findByText(/Could not search COC library/);
     expect(screen.queryByText(/503/)).toBeNull();
-    expect(screen.getByRole("link", { name: "Open COC workbench / 打开 COC 工作台" }).getAttribute("href")).toBe("/product/coc-match");
+    expect(screen.getByRole("link", { name: "Open COC workbench" }).getAttribute("href")).toBe("/product/coc-match");
   });
 
   it("confirms mixed selection and downloads available PDFs only", async () => {
@@ -536,14 +536,14 @@ describe("COC library lookup and downloads", () => {
       items: [{ carCode: "CAR-0", vin: vehicle(0).vin, status: "available" }, { carCode: "CAR-1", vin: vehicle(1).vin, status: "missing" }, { carCode: "CAR-2", vin: null, status: "awaiting_vin" }] });
     const download = vi.spyOn(api, "piCocDownload").mockRejectedValue(new Error("409"));
     await selectPi();
-    fireEvent.click(screen.getByRole("button", { name: "COC library / 在线库" }));
-    fireEvent.click(screen.getByRole("button", { name: "Search library / 在库里查找" }));
-    await screen.findByText(/COC PDF 1\/150 · Awaiting/);
+    fireEvent.click(screen.getByRole("button", { name: "COC library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search library" }));
+    await screen.findByText(/COC PDF 1\/150 · Awaiting/, { selector: "p[role=status]" });
     for (const code of ["CAR-0", "CAR-1", "CAR-2"]) fireEvent.click(screen.getByLabelText(`Select ${code}`));
-    fireEvent.click(screen.getByRole("button", { name: "Download selected COCs / 下载勾选 COC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download selected COCs" }));
     expect(download).not.toHaveBeenCalled();
-    expect(screen.getByText(/仅下载 1 份可用 PDF/).textContent).toContain("缺 PDF 1 · 待录 VIN 1");
-    fireEvent.click(screen.getByRole("button", { name: "Confirm available only / 确认仅下载可用" }));
+    expect(screen.getByText(/Download 1 available PDF only/).textContent).toContain("Missing PDF 1 · Awaiting VIN 1");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm available only" }));
     await waitFor(() => expect(download).toHaveBeenCalledWith(PI, ["CAR-0"], { "CAR-0": vehicle(0).vin }));
   });
 
@@ -552,20 +552,20 @@ describe("COC library lookup and downloads", () => {
       items: [{ carCode: "CAR-0", vin: vehicle(0).vin, status: "available" }, { carCode: "CAR-1", vin: vehicle(1).vin, status: "missing" }] });
     const download = vi.spyOn(api, "piCocDownload").mockResolvedValue(new Blob());
     await selectPi();
-    fireEvent.click(screen.getByText("COC library / 在线库", { selector: "button" }));
+    fireEvent.click(screen.getByText("COC library", { selector: "button" }));
     const tools = within(screen.getByRole("complementary", { name: "Vehicle status and settings" }));
     const table = within(screen.getByRole("table", { name: "Vehicle details" }));
-    fireEvent.click(tools.getByRole("button", { name: "Search library / 在库里查找" }));
+    fireEvent.click(tools.getByRole("button", { name: "Search library" }));
     await tools.findByText(/COC PDF 1\/150 · Awaiting/);
     fireEvent.click(table.getByLabelText("Select CAR-1"));
-    fireEvent.click(tools.getByRole("button", { name: "Download selected COCs / 下载勾选 COC" }));
-    await screen.findByText(/勾选车辆均无可下载 PDF/);
+    fireEvent.click(tools.getByRole("button", { name: "Download selected COCs" }));
+    await screen.findByText(/No selected vehicles have a PDF/);
     expect(download).not.toHaveBeenCalled();
     fireEvent.click(table.getByLabelText("Select CAR-0"));
-    fireEvent.click(tools.getByRole("button", { name: "Download selected COCs / 下载勾选 COC" }));
-    expect(screen.getByText("Confirm available only / 确认仅下载可用", { selector: "button" })).toBeTruthy();
+    fireEvent.click(tools.getByRole("button", { name: "Download selected COCs" }));
+    expect(screen.getByText("Confirm available only", { selector: "button" })).toBeTruthy();
     fireEvent.click(table.getByLabelText("Select CAR-0"));
-    expect(screen.queryByText("Confirm available only / 确认仅下载可用", { selector: "button" })).toBeNull();
+    expect(screen.queryByText("Confirm available only", { selector: "button" })).toBeNull();
   });
 
   it("shows row download errors with the tools closed and does not show raw codes", async () => {
@@ -573,14 +573,14 @@ describe("COC library lookup and downloads", () => {
       items: [{ carCode: "CAR-0", vin: vehicle(0).vin, status: "available" }] });
     vi.spyOn(api, "piCocDownload").mockRejectedValue(new Error("500 Internal Server Error"));
     await selectPi();
-    fireEvent.click(screen.getByRole("button", { name: "COC library / 在线库" }));
-    fireEvent.click(screen.getByRole("button", { name: "Search library / 在库里查找" }));
-    await screen.findByText(/COC PDF 1\/150 · Awaiting/);
+    fireEvent.click(screen.getByRole("button", { name: "COC library" }));
+    fireEvent.click(screen.getByRole("button", { name: "Search library" }));
+    await screen.findByText(/COC PDF 1\/150 · Awaiting/, { selector: "p[role=status]" });
     fireEvent.click(screen.getByText("Status", { selector: "button > span" }));
-    expect(screen.queryByRole("button", { name: "Search library / 在库里查找" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Search library" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "PDF ↓" }));
-    await screen.findByText(/下载未完成/);
-    expect(screen.getByRole("button", { name: "Retry / 重试" })).toBeTruthy();
+    await screen.findByText(/Could not download/);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByText(/500 Internal/)).toBeNull();
   });
 });
@@ -741,7 +741,7 @@ describe("PI-scoped BOM + VIN import", () => {
     expect(await screen.findByText("ETA precedes ETD")).toBeTruthy();
     expect(screen.getByText("1 × Nov-Sea · ETA precedes ETD")).toBeTruthy();
     expect(screen.getByText("CH · Wave · 2026-10-02 → 2026-11-05")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText(/Voyage \/ 船次/), { target: { value: "Oct-Wave" } });
+    fireEvent.change(screen.getByLabelText(/Voyage/), { target: { value: "Oct-Wave" } });
     await screen.findByText("CH · Wave · — → 2026-11-05");
     expect(recheck.mock.calls[0][0].rows).toEqual([expect.objectContaining({ sourceSheet: "Oct-Wave", sheetRow: 2, ...schedule })]);
     expect(screen.queryByText(/ETA precedes ETD/)).toBeNull();
@@ -759,14 +759,14 @@ describe("PI-scoped BOM + VIN import", () => {
     vi.spyOn(api, "previewVehicleAllocationImport").mockResolvedValue(preview);
     const apply = vi.spyOn(api, "applyVehicleAllocationImport");
     await selectPi(); await uploadVinFile();
-    const select = await screen.findByRole("button", { name: "Select imported 2 / 勾选已录车辆" }, { timeout: 5000 });
+    const select = await screen.findByRole("button", { name: "Select imported 2" }, { timeout: 5000 });
     const digest = select.closest<HTMLElement>(".vehicle-import-digest-panel");
     if (!digest) throw new Error("Import digest not found");
     expect(within(digest).getByRole("button", { name: "Apply 0" }).hasAttribute("disabled")).toBe(true);
     fireEvent.click(select);
     await screen.findByText(/2 imported vehicles selected; VINs and filters unchanged/);
     expect((screen.getByRole("checkbox", { name: "Select CAR-0" }) as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText("2 selected / 已勾选 · 0 outside current filters / 筛选外已选")).toBeTruthy();
+    expect(screen.getByText("2 selected · 0 outside current filters")).toBeTruthy();
     expect(apply).not.toHaveBeenCalled();
     expect(api.bulkUpdateVehicleAllocationVehicles).not.toHaveBeenCalled();
   });
@@ -780,7 +780,7 @@ describe("PI-scoped BOM + VIN import", () => {
         { ...existing, sourceRow: 6 },
       ] });
     await selectPi(); await uploadVinFile();
-    fireEvent.click(await screen.findByRole("button", { name: "Select imported 1 / 勾选已录车辆" }, { timeout: 5000 }));
+    fireEvent.click(await screen.findByRole("button", { name: "Select imported 1" }, { timeout: 5000 }));
     await screen.findByText(/1 imported vehicles selected; VINs and filters unchanged/);
     expect((screen.getByRole("checkbox", { name: "Select CAR-1" }) as HTMLInputElement).checked).toBe(false);
     expect((screen.getByRole("checkbox", { name: "Select CAR-2" }) as HTMLInputElement).checked).toBe(false);
@@ -790,7 +790,7 @@ describe("PI-scoped BOM + VIN import", () => {
   it("does not offer imported selection for a VIN-removal preview", async () => {
     vi.spyOn(api, "previewVehicleAllocationImport").mockResolvedValue({ ...vinPreview(), removeVins: true });
     await selectPi(); await uploadVinFile();
-    await screen.findByText("Clear VIN preview / 清 VIN 预览");
+    await screen.findByText("Clear VIN preview");
     expect(screen.queryByRole("button", { name: /Select imported/ })).toBeNull();
   });
 
@@ -804,7 +804,7 @@ describe("PI-scoped BOM + VIN import", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Select CAR-1" }));
     openToolTab(/Import VINs/);
     fireEvent.click(screen.getByRole("button", { name: /Clear selected VINs/ }));
-    await screen.findByText("Clear VIN preview / 清 VIN 预览");
+    await screen.findByText("Clear VIN preview");
     expect(preview).toHaveBeenCalledWith({ piCode: PI, removeVins: true,
       rows: [{ sourceRow: 1, material_code: "BOM-ONE", car_code: "CAR-1", vin: vehicle(1).vin }] });
     fireEvent.click(screen.getByRole("button", { name: "Apply 1" }));
@@ -831,9 +831,9 @@ describe("PI-scoped BOM + VIN import", () => {
     const apply = vi.spyOn(api, "applyVehicleAllocationImport").mockResolvedValue({ createdUnits: 0, updatedUnits: 1, skippedUnits: 1, warnings: [] });
     await selectPi();
     const file = await uploadVinFile();
-    await screen.findByText("BOM + VIN preview / 匹配预览");
+    await screen.findByText("BOM + VIN preview");
     expect(preview).toHaveBeenCalledWith(file, { piCode: PI, allowReplacing: false, includeHidden: false });
-    expect(screen.getByText("Already imported / 已录跳过")).toBeTruthy();
+    expect(screen.getByText("Already imported")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Apply 1" }));
     await waitFor(() => expect(apply).toHaveBeenCalledWith("vin-preview"));
     await screen.findByText(/VIN saved: 1; already imported: 1/);
@@ -859,7 +859,7 @@ describe("PI-scoped BOM + VIN import", () => {
     vi.spyOn(api, "previewVehicleAllocationImport").mockResolvedValue(parsed);
     const repreview = vi.spyOn(api, "previewVehicleAllocationParsedRows").mockResolvedValue(parsed);
     await selectPi(); await uploadVinFile();
-    expect(await screen.findByText(/全表 295 · 可见 54 · 本次 54（仅可见行）/)).toBeTruthy();
+    expect(await screen.findByText(/Workbook rows: 295 · Visible: 54 · Selected: 54\s*\(visible rows only\)/)).toBeTruthy();
     expect(screen.getAllByText("— → ENGINE-A").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "Choose target row 2" }));
     fireEvent.change(screen.getByLabelText("Target CarCode row 2"), { target: { value: "CAR-21" } });
@@ -876,8 +876,8 @@ describe("PI-scoped BOM + VIN import", () => {
     await selectPi(); await uploadVinFile();
     vi.mocked(api.getVehicleAllocationPi).mockRejectedValueOnce(new Error("refresh unavailable"));
     fireEvent.click(await screen.findByRole("button", { name: "Apply 1" }, { timeout: 5000 }));
-    await screen.findByText(/VIN 已保存，但 PI 页面刷新失败/);
-    expect(screen.queryByText(/VIN 导入未完成/)).toBeNull();
+    await screen.findByText(/VINs were saved, but the PI view could not refresh/);
+    expect(screen.queryByText(/Could not complete VIN import/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Apply 1" })).toBeNull();
     expect(apply).toHaveBeenCalledTimes(1);
   });
@@ -895,7 +895,7 @@ describe("PI-scoped BOM + VIN import", () => {
     vi.spyOn(api, "previewVehicleAllocationImport").mockRejectedValue(new Error("500 Internal Server Error"));
     await selectPi(); await uploadVinFile();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("VIN 导入未完成");
+    expect(alert.textContent).toContain("Could not complete VIN import");
     expect(alert.textContent).not.toContain("500");
     expect(within(alert).getByRole("button", { name: /Re-upload/ })).toBeTruthy();
     expect(within(alert).getByRole("link").getAttribute("href")).toBe("/product/order-genius");
@@ -913,7 +913,7 @@ describe("PI allocation layout and scope", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete PI" }));
     expect(screen.getByText(/Delete 150 units \+ VINs/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Yes" }));
-    await screen.findByText(/月需求保留，占用已释放/);
+    await screen.findByText(/monthly demand is retained and the allocation is released/);
     expect(remove).toHaveBeenCalledWith(PI);
     expect(screen.queryByRole("button", { name: /PI lines/ })).toBeNull();
     expect(screen.getByText("2026-10", { selector: "summary" })).toBeTruthy();
@@ -934,10 +934,10 @@ describe("PI allocation layout and scope", () => {
     render(<OrderGeniusVehicleAllocationPage />);
     await chooseOctober();
     fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${PI}`) }));
-    await screen.findByText("150 units / 台");
+    await screen.findByText("150 units");
     expect(screen.getByText("2026-10", { selector: "summary" })).toBeTruthy();
     expect(api.listVehicleAllocationVehicles).not.toHaveBeenCalled();
-    expect(screen.getByText("130 no VIN / 待录")).toBeTruthy();
+    expect(screen.getByText("130 no VIN")).toBeTruthy();
     expect(screen.getByRole("button", { name: /50 ready for pickup · 50 allocated/ })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "PI lines" })).toBeNull();
   });
@@ -947,7 +947,7 @@ describe("PI allocation layout and scope", () => {
     fireEvent.click(screen.getByRole("button", { name: /PI lines/ }));
     const panel = screen.getByRole("region", { name: "PI lines" });
     fireEvent.click(within(panel).getByRole("button", { name: /L02/ }));
-    await screen.findByText("75 units / 台");
+    await screen.findByText("75 units");
     fireEvent.pointerDown(screen.getByRole("heading", { name: "Vehicle Allocation" }));
     expect(screen.queryByRole("region", { name: "PI lines" })).toBeNull();
     expect(screen.getByText("75 filtered")).toBeTruthy();
@@ -956,36 +956,36 @@ describe("PI allocation layout and scope", () => {
     expect(screen.queryByRole("region", { name: "PI lines" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /PI lines/ }));
     fireEvent.click(within(screen.getByRole("region", { name: "PI lines" })).getByRole("button", { name: /All PI/ }));
-    await screen.findByText("150 units / 台");
+    await screen.findByText("150 units");
   });
 
   it("keeps columns inside Status without taking space from the main grid", async () => {
     await selectPi();
     const main = screen.getByRole("main");
-    expect(within(main).queryByRole("button", { name: "Columns / 列设置" })).toBeNull();
-    expect(screen.queryByRole("group", { name: "Columns / 显示列" })).toBeNull();
+    expect(within(main).queryByRole("button", { name: "Columns" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Columns" })).toBeNull();
     fireEvent.click(screen.getByLabelText("Select CAR-1"));
     fireEvent.click(screen.getByText("Status", { selector: "button > span" }));
     const drawer = screen.getByRole("complementary", { name: "Vehicle status and settings" });
     expect(within(drawer).getByRole("tab", { name: /Update status/i }).getAttribute("aria-selected")).toBe("true");
     openView();
-    expect(within(drawer).getByRole("group", { name: "Columns / 显示列" })).toBeTruthy();
-    expect(within(main).queryByRole("group", { name: "Columns / 显示列" })).toBeNull();
-    fireEvent.click(within(drawer).getByText("系统列"));
-    fireEvent.click(within(drawer).getByRole("checkbox", { name: "Engine ID / 发动机序号" }));
+    expect(within(drawer).getByRole("group", { name: "Columns" })).toBeTruthy();
+    expect(within(main).queryByRole("group", { name: "Columns" })).toBeNull();
+    fireEvent.click(within(drawer).getByText("System columns"));
+    fireEvent.click(within(drawer).getByRole("checkbox", { name: "Engine ID" }));
     fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("group", { name: "Columns / 显示列" })).toBeNull();
-    expect(within(main).getByRole("columnheader", { name: "Engine ID / 发动机序号" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Columns" })).toBeNull();
+    expect(within(main).getByRole("columnheader", { name: "Engine ID" })).toBeTruthy();
     expect((screen.getByLabelText("Select CAR-1") as HTMLInputElement).checked).toBe(true);
     openView();
-    expect((screen.getByRole("checkbox", { name: "Engine ID / 发动机序号" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("checkbox", { name: "Engine ID" }) as HTMLInputElement).checked).toBe(true);
   });
 
   it("uses one column list for headers, cells and restore defaults", async () => {
     await selectPi();
     openView();
-    fireEvent.click(screen.getByText("系统列"));
-    const columns = within(screen.getByRole("group", { name: "Columns / 显示列" }));
+    fireEvent.click(screen.getByText("System columns"));
+    const columns = within(screen.getByRole("group", { name: "Columns" }));
     const table = screen.getByRole("table", { name: "Vehicle details" });
     const headers = within(table.querySelector("thead")!);
     fireEvent.click(columns.getByRole("checkbox", { name: "Interior" }));
@@ -993,10 +993,10 @@ describe("PI allocation layout and scope", () => {
     expect(table.querySelectorAll("tbody td").length).toBe(5 * table.querySelectorAll("thead th").length);
     fireEvent.click(columns.getByRole("checkbox", { name: "Production" }));
     expect(headers.getByRole("columnheader", { name: "Production" })).toBeTruthy();
-    expect(columns.getByRole("checkbox", { name: "Engine ID / 发动机序号" }).getAttribute("checked")).toBeNull();
-    fireEvent.click(columns.getByRole("checkbox", { name: "Engine ID / 发动机序号" }));
-    expect(headers.getByRole("columnheader", { name: "Engine ID / 发动机序号" })).toBeTruthy();
-    expect(columns.queryByRole("button", { name: "删除" })).toBeNull();
+    expect(columns.getByRole("checkbox", { name: "Engine ID" }).getAttribute("checked")).toBeNull();
+    fireEvent.click(columns.getByRole("checkbox", { name: "Engine ID" }));
+    expect(headers.getByRole("columnheader", { name: "Engine ID" })).toBeTruthy();
+    expect(columns.queryByRole("button", { name: "Delete" })).toBeNull();
     openView();
     fireEvent.click(screen.getByRole("button", { name: /Reset columns & filters/ }));
     expect(headers.getByRole("columnheader", { name: "Interior" })).toBeTruthy();
@@ -1025,23 +1025,23 @@ describe("unified Grid editing contract", () => {
     await applySearch("BOM-TWO");
     expect(screen.getByText("75 filtered")).toBeTruthy();
     expect(screen.queryByLabelText("ETD")).toBeNull();
-    expect(await screen.findByText("1 selected / 已勾选 · 1 outside current filters / 筛选外已选")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save changes / 保存修改" }).hasAttribute("disabled")).toBe(true);
+    expect(await screen.findByText("1 selected · 1 outside current filters")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
   });
   it("never implicitly updates the whole PI with an empty selection", async () => {
     await selectPi();
-    fireEvent.click(screen.getByRole("button", { name: /Status \/ 状态/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^Status\s*150 vehicles$/ }));
     expect(screen.queryByLabelText("ETD")).toBeNull();
-    expect(screen.getByRole("button", { name: "Save changes / 保存修改" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Save changes" }).hasAttribute("disabled")).toBe(true);
     expect(api.bulkUpdateVehicleAllocationVehicles).not.toHaveBeenCalled();
   });
   it("updates all 150 explicit targets with versions and only changed fields", async () => {
     await selectPi();
     fireEvent.click(screen.getByLabelText("Select filtered vehicles"));
     fireEvent.click(screen.getByRole("button", { name: /Update selected status/ }));
-    fireEvent.change(screen.getByLabelText("Freight / 运费 (EUR)"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("Freight (EUR)"), { target: { value: "0" } });
     fireEvent.change(screen.getByLabelText("Dealer name"), { target: { value: "Dealer" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes / 保存修改" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(api.bulkUpdateVehicleAllocationVehicles).toHaveBeenCalled());
     const payload = vi.mocked(api.bulkUpdateVehicleAllocationVehicles).mock.calls.at(-1)?.[0];
     expect(payload?.carCodes).toHaveLength(150);
@@ -1054,22 +1054,22 @@ describe("unified Grid editing contract", () => {
     await selectPi();
     fireEvent.click(screen.getByLabelText("Select CAR-2"));
     fireEvent.click(screen.getByRole("cell", { name: "CAR-1" }));
-    fireEvent.change(screen.getByLabelText("Freight / 运费 (EUR)"), { target: { value: "123.45" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes / 保存修改" }));
+    fireEvent.change(screen.getByLabelText("Freight (EUR)"), { target: { value: "123.45" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("CAR-1", { rowVersion: 1, freightEur: 123.45 }));
     expect(api.bulkUpdateVehicleAllocationVehicles).not.toHaveBeenCalled();
   });
   it("uses explicit clear; an untouched or blank field is not written", async () => {
     const save = vi.spyOn(api, "updateVehicleAllocationVehicle").mockResolvedValue(vehicle(1));
     await selectPi(); fireEvent.click(screen.getByRole("cell", { name: "CAR-1" }));
-    const field = screen.getByLabelText("Insurance / 保费 (EUR)").parentElement;
+    const field = screen.getByLabelText("Insurance (EUR)").parentElement;
     if (!field) throw Error("Missing cost field");
     fireEvent.click(within(field).getByRole("button", { name: "Clear" }));
-    fireEvent.click(screen.getByRole("button", { name: "Save changes / 保存修改" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("CAR-1", { rowVersion: 1, insuranceEur: null }));
   });
   it("keeps input on version conflicts and clears invalid editor on header filtering", async () => {
-    vi.mocked(api.bulkUpdateVehicleAllocationVehicles).mockRejectedValueOnce(new Error("Selection changed; nothing saved / 勾选车辆已变化，未保存"));
+    vi.mocked(api.bulkUpdateVehicleAllocationVehicles).mockRejectedValueOnce(new Error("Selection changed; nothing saved"));
     await selectPi(); fireEvent.click(screen.getByLabelText("Select filtered vehicles"));
     const actions = document.querySelector<HTMLElement>(".va-selected-actions");
     if (!actions) throw new Error("Missing selected actions");
@@ -1079,12 +1079,12 @@ describe("unified Grid editing contract", () => {
     if (!panel || !main) throw new Error("Missing allocation panel");
     const etd = within(panel).getByLabelText("ETD") as HTMLInputElement;
     fireEvent.change(etd, { target: { value: "2026-10-12" } });
-    fireEvent.click(within(panel).getByRole("button", { name: "Save changes / 保存修改" }));
-    await waitFor(() => expect(screen.getAllByText(/勾选车辆已变化/).length).toBeGreaterThan(0));
+    fireEvent.click(within(panel).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getAllByText(/Selection changed; nothing saved/).length).toBeGreaterThan(0));
     expect(etd.value).toBe("2026-10-12");
     fireEvent.click(within(main).getByRole("button", { name: "Change grid filter" }));
     expect(screen.queryByLabelText("ETD")).toBeNull();
-    expect(within(main).getByRole("button", { name: /Export selected 150 / })).toBeTruthy();
+    expect(within(main).getByRole("button", { name: "Export selected 150" })).toBeTruthy();
   });
   it("exports the entire visible view with the same columns, not a display page", async () => {
     const download = vi.spyOn(api, "exportVehicleAllocation").mockResolvedValue(new Blob());
@@ -1092,14 +1092,14 @@ describe("unified Grid editing contract", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
     await selectPi();
     openView();
-    const columns = within(screen.getByRole("group", { name: "Columns / 显示列" }));
-    fireEvent.click(columns.getByText("系统列"));
+    const columns = within(screen.getByRole("group", { name: "Columns" }));
+    fireEvent.click(columns.getByText("System columns"));
     fireEvent.click(columns.getByLabelText("Interior"));
-    fireEvent.click(columns.getByLabelText("Note / 备注"));
+    fireEvent.click(columns.getByLabelText("Note"));
     openView();
     const tools = within(screen.getByRole("complementary", { name: "Vehicle status and settings" }));
     expect(tools.queryByRole("button", { name: "Export PI" })).toBeNull();
-    fireEvent.click(tools.getByRole("button", { name: "Export current view / 导出所见" }));
+    fireEvent.click(tools.getByRole("button", { name: "Export current view" }));
     await waitFor(() => expect(download).toHaveBeenCalled());
     expect(download.mock.calls[0][0]?.carCodes).toHaveLength(150);
     expect(download.mock.calls[0][0]?.columns).not.toContain("interiorColorName");

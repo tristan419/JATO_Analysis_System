@@ -117,7 +117,7 @@ export function PriceHistoryTimeline({ entries }: { entries: PriceHistoryEntry[]
   if (segments.length === 0) {
     return (
       <div className="price-history-timeline price-history-timeline--empty">
-        <div className="crud-empty-state">暂无价格时间轴</div>
+        <div className="crud-empty-state">No price history</div>
       </div>
     );
   }

@@ -17,6 +17,30 @@ COLUMNS = ["Countries", "Region level 1", "Vehicle/Volumes type", "2026 Nov", "2
 CARS, LCV = swiss.VEHICLES
 
 
+def test_regional_spikes_compare_same_versions_across_complete_canton_windows(tmp_path, monkeypatch):
+    dates = ["2026-08", "2026-09", "2026-10", "2026-11"]
+    monkeypatch.setattr(swiss, "ROOT", tmp_path)
+    monkeypatch.setattr(swiss, "_published", lambda: {"sources": {"a": dates[:2], "b": dates[2:]}})
+    swiss._aggregate(iter([
+        [*COLUMNS[:3], "Make", "Model", "Version name", "动总规整", "细分市场（按车长）",
+         "2026 Aug", "2026 Sep", "2026 Oct", "2026 Nov"],
+        ["Switzerland", "Berne", CARS, "A", "X", "Plus", "BEV", "SUV", 10, 10, 10, 15],
+        ["Switzerland", "Vaud", CARS, "A", "X", "Plus", "BEV", "SUV", 0, 0, 0, 6],
+        ["Switzerland", "Berne", CARS, "B", "Y", "Plus", "BEV", "SUV", 10, 10, 10, 14],
+        ["Switzerland", "Jura", CARS, "A", "X", "Plus", "BEV", "SUV", 0, None, 0, 60],
+        ["Switzerland", "?", CARS, "A", "X", "Plus", "BEV", "SUV", 1, 1, 1, 80],
+        ["Switzerland", "Berne", LCV, "A", "X", "Plus", "BEV", "SUV", 0, 0, 0, 70],
+    ]), tmp_path / "a.parquet")
+    (tmp_path / "b.parquet").write_bytes((tmp_path / "a.parquet").read_bytes())
+    query = {"spike_period": dates[-1], "spike_vehicle": "bev"}
+    assert swiss.read_swiss_regions(spike_group="version", **query)["spikes"] == [
+        {"label": "A · X · Plus", "cantons": [
+            {"code": "VD", "now": 6, "avg": 0}, {"code": "BE", "now": 15, "avg": 10}]}]
+    assert swiss.read_swiss_regions({"make": ["B"]}, **query) == {"spikes": []}
+    assert swiss.read_swiss_regions({"model": ["X"]}, **query)["spikes"][0]["label"] == "SUV"
+    assert swiss.read_swiss_regions(spike_period=dates[-2]) == {"spikes": None}
+
+
 def test_months_do_not_include_annual_ytd_or_empty_periods():
     months = swiss._aggregate(iter([
         [*COLUMNS, "2026 Oct", "2026 Dec"],
@@ -66,7 +90,7 @@ def test_invalid_rows_fail_closed(row):
 def test_invalid_file_or_duplicate_month_is_not_accepted():
     with pytest.raises(HTTPException, match="422"):
         swiss.digest_swiss_regions(BytesIO(b"not an excel file"))
-    with pytest.raises(HTTPException, match="重复"):
+    with pytest.raises(HTTPException, match="Duplicate"):
         swiss._aggregate(iter([[*COLUMNS, "2026 NOV"]]))
 
 

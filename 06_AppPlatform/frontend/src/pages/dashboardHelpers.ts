@@ -107,46 +107,46 @@ export const DASHBOARD_CACHE_KEY = "dashboard-page";
 export const PAGE_CACHE_TTL_MS = 30 * 60 * 1000;
 
 export const ADV_GROUPS: { v: string; l: string }[] = [
-  { v: "market_structure", l: "市场结构" },
-  { v: "nev_analysis", l: "NEV分析" },
-  { v: "price_value", l: "价格价值" },
-  { v: "cost_analysis", l: "动力成本" },
+  { v: "market_structure", l: "Market structure" },
+  { v: "nev_analysis", l: "NEV analysis" },
+  { v: "price_value", l: "Price and value" },
+  { v: "cost_analysis", l: "Running costs" },
 ];
 
 export const ADV_CHARTS: Record<string, { v: string; l: string }[]> = {
   market_structure: [
-    { v: "powertrain_bubble", l: "动力气泡图" },
-    { v: "seasonality_heatmap", l: "季节性热力图" },
-    { v: "segment_share_by_length", l: "车长×细分市场" },
+    { v: "powertrain_bubble", l: "Powertrain bubbles" },
+    { v: "seasonality_heatmap", l: "Seasonality heatmap" },
+    { v: "segment_share_by_length", l: "Length by segment" },
   ],
   nev_analysis: [
-    { v: "nev_range_distribution", l: "续航分布" },
-    { v: "nev_length_vs_range", l: "车长 vs 纯电续航" },
-    { v: "nev_capacity_vs_msrp", l: "电池容量 vs MSRP" },
+    { v: "nev_range_distribution", l: "Range distribution" },
+    { v: "nev_length_vs_range", l: "Length vs electric range" },
+    { v: "nev_capacity_vs_msrp", l: "Battery capacity vs MSRP" },
   ],
   price_value: [
-    { v: "price_migration", l: "价格迁移" },
-    { v: "length_vs_price", l: "车长 vs 价格" },
-    { v: "price_per_meter", l: "每米价格" },
-    { v: "sales_vs_price", l: "销量 vs 价格" },
+    { v: "price_migration", l: "Price migration" },
+    { v: "length_vs_price", l: "Length vs price" },
+    { v: "price_per_meter", l: "Price per metre" },
+    { v: "sales_vs_price", l: "Sales vs price" },
   ],
   cost_analysis: [
-    { v: "rv_finance_dashboard", l: "RV金融杠杆看板" },
-    { v: "estimated_tco", l: "估算TCO vs MSRP" },
-    { v: "powertrain_vs_price", l: "动力×价格带" },
+    { v: "rv_finance_dashboard", l: "RV finance" },
+    { v: "estimated_tco", l: "Estimated TCO vs MSRP" },
+    { v: "powertrain_vs_price", l: "Powertrain by price band" },
   ],
 };
 
 export const GROUP_BY_OPTIONS = [
-  { v: "动总规整", l: "动力总成" },
-  { v: "细分市场（按车长）", l: "细分市场" },
-  { v: "Body type", l: "车身形式" },
-  { v: "Make", l: "品牌" },
+  { v: "动总规整", l: "Powertrain" },
+  { v: "细分市场（按车长）", l: "Segment" },
+  { v: "Body type", l: "Body type" },
+  { v: "Make", l: "Brand" },
   { v: "Model", l: "Model" },
   { v: "Version name", l: "Version" },
-  { v: "国家", l: "国家" },
-  { v: "四驱占比", l: "四驱占比" },
-  { v: "Business/Private 占比", l: "Business/Private 占比" },
+  { v: "国家", l: "Country" },
+  { v: "四驱占比", l: "AWD share" },
+  { v: "Business/Private 占比", l: "Business/private share" },
 ];
 
 export const TIME_SERIES_SHARE_GROUP_DIMENSIONS = new Set([
@@ -158,14 +158,14 @@ export const TIME_SERIES_SHARE_SPLIT_OPTIONS: Array<{
   value: TimeSeriesShareSplitDimension;
   label: string;
 }> = [
-  { value: "total", label: "整体" },
-  { value: "segment", label: "按细分市场" },
-  { value: "powertrain", label: "按动总规整" },
+  { value: "total", label: "Total" },
+  { value: "segment", label: "By segment" },
+  { value: "powertrain", label: "By powertrain" },
 ];
 
 export const BUBBLE_GROUP_DIMENSIONS: { v: BubbleGroupDimension; l: string; dataKey: "Segment" | "Powertrain" }[] = [
-  { v: "segment", l: "细分市场", dataKey: "Segment" },
-  { v: "powertrain", l: "动总规整", dataKey: "Powertrain" },
+  { v: "segment", l: "Segment", dataKey: "Segment" },
+  { v: "powertrain", l: "Powertrain", dataKey: "Powertrain" },
 ];
 
 export const SCATTER_CHARTS = new Set([

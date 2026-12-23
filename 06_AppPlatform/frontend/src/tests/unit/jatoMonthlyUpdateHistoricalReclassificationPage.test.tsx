@@ -237,42 +237,42 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
-    expect(await screen.findByText(/本次上传与 active 的历史逐月总销量不一致/)).toBeTruthy();
+    expect(await screen.findByText(/Monthly totals differ from Active/)).toBeTruthy();
     const useLatestRadios = await screen.findAllByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     });
     expect(useLatestRadios).toHaveLength(2);
-    const keepActiveRadios = screen.getAllByRole("radio", { name: /保留当前 active 历史/ });
+    const keepActiveRadios = screen.getAllByRole("radio", { name: /Keep Active history/ });
     expect(keepActiveRadios).toHaveLength(2);
     expect(useLatestRadios.every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
     expect(keepActiveRadios.every((radio) => (radio as HTMLInputElement).checked)).toBe(true);
     const unstableRiskId = useLatestRadios[1].getAttribute("aria-describedby");
     expect(unstableRiskId).toBeTruthy();
     expect(document.getElementById(unstableRiskId as string)?.textContent).toContain(
-      "历史 Dashboard、同比和份额会变化",
+      "Past dashboards, year-over-year comparisons and shares will change",
     );
     expect(useLatestRadios[0].getAttribute("aria-describedby")).toBeNull();
 
     fireEvent.click(useLatestRadios[1]);
-    fireEvent.click(screen.getByRole("button", { name: "应用选择并生成完整 Candidate" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply choices and generate Candidate" }));
 
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("保留 active 历史1 个国家");
-    expect(dialog.textContent).toContain("使用上传覆盖历史1 个国家");
-    expect(dialog.textContent).toContain("捷克");
-    expect(dialog.textContent).toContain("保留当前 active 历史");
-    expect(dialog.textContent).toContain("丹麦");
-    expect(dialog.textContent).toContain("覆盖至 2026-03 的 39 个历史月份");
-    expect(dialog.textContent).toContain("历史 Dashboard、同比与份额会变化");
-    expect(within(dialog).getByText("仅替换明确提供的历史月份，不与 active 累加")).toBeTruthy();
-    expect(dialog.textContent).toContain("文件未提供的旧月份");
-    expect(dialog.textContent).toContain("未上传国家");
+    expect(dialog.textContent).toContain("Keep Active history1 country");
+    expect(dialog.textContent).toContain("Replace history from upload1 country");
+    expect(dialog.textContent).toContain("Czechia");
+    expect(dialog.textContent).toContain("Keep Active history");
+    expect(dialog.textContent).toContain("Denmark");
+    expect(dialog.textContent).toContain("Through 2026-03, replace 39 historical months");
+    expect(dialog.textContent).toContain("historical dashboards, year-over-year comparisons and market shares");
+    expect(within(dialog).getByText("Replace supplied months without adding to Active")).toBeTruthy();
+    expect(dialog.textContent).toContain("omitted months");
+    expect(dialog.textContent).toContain("countries not uploaded");
 
     fireEvent.click(within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     }));
 
     await waitFor(() => {
@@ -305,9 +305,9 @@ describe("JATO historical reclassification review interaction", () => {
     expect(screen.queryByRole("button", { name: "Approve Review" })).toBeNull();
 
     const useLatestRadios = screen.getAllByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     });
-    const keepActiveRadios = screen.getAllByRole("radio", { name: /保留当前 active 历史/ });
+    const keepActiveRadios = screen.getAllByRole("radio", { name: /Keep Active history/ });
     expect(useLatestRadios).toHaveLength(2);
     expect(keepActiveRadios).toHaveLength(2);
     expect(useLatestRadios.every((radio) => !(radio as HTMLInputElement).checked)).toBe(true);
@@ -315,33 +315,33 @@ describe("JATO historical reclassification review interaction", () => {
     expect(await screen.findByText("2/2")).toBeTruthy();
 
     expect(screen.getByRole("group", {
-      name: "批量设置所有国家的历史数据处理方式",
+      name: "Set history choices for all countries",
     })).toBeTruthy();
     expect(screen.getByRole("button", {
-      name: "全部保留 active 历史",
+      name: "Keep Active history for all",
     }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", {
-      name: "高风险：全部使用上传覆盖历史",
+      name: "High risk: replace history for all countries",
     }).getAttribute("aria-pressed")).toBe("false");
 
     const resolveButton = screen.getByRole("button", {
-      name: "按默认保留 active 并生成完整 Candidate",
+      name: "Keep Active history and generate Candidate",
     });
     expect((resolveButton as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(resolveButton);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("保留 active 历史2 个国家");
-    expect(dialog.textContent).toContain("使用上传覆盖历史0 个国家");
-    expect(within(dialog).getByText("本批次全部保留 active 历史")).toBeTruthy();
-    expect(dialog.textContent).toContain("现有历史不会被上传文件覆盖");
-    expect(within(dialog).queryByText("仅替换明确提供的历史月份，不与 active 累加")).toBeNull();
+    expect(dialog.textContent).toContain("Keep Active history2 countries");
+    expect(dialog.textContent).toContain("Replace history from upload0 countries");
+    expect(within(dialog).getByText("Keep Active history for this entire batch")).toBeTruthy();
+    expect(dialog.textContent).toContain("Existing history will not be overwritten");
+    expect(within(dialog).queryByText("Replace supplied months without adding to Active")).toBeNull();
 
     fireEvent.click(within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     }));
 
     await waitFor(() => {
@@ -367,15 +367,15 @@ describe("JATO historical reclassification review interaction", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
     const lockedButton = await screen.findByRole("button", {
-      name: "先修复 Review blocker 再生成 Candidate",
+      name: "Resolve review blockers before creating Candidate",
     }) as HTMLButtonElement;
     expect(lockedButton.disabled).toBe(true);
     expect(lockedButton.getAttribute("aria-describedby"))
       .toBe("historical-reclassification-blockers");
     const blockerAlert = screen.getByRole("alert");
-    expect(within(blockerAlert).getByText(/当前 Review 有规则 blocker，历史选择不能消解/))
+    expect(within(blockerAlert).getByText(/History choices cannot resolve the current review blockers/))
       .toBeTruthy();
-    expect(within(blockerAlert).getByText("规则 SC004 · 目标 奥地利")).toBeTruthy();
+    expect(within(blockerAlert).getByText("Rule SC004 · Target Austria")).toBeTruthy();
     expect(within(blockerAlert).getByText(/奥地利存在 5,987 行重复配置/)).toBeTruthy();
 
     fireEvent.click(lockedButton);
@@ -405,25 +405,25 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
-    expect(screen.queryByText(/当前 Review 有规则 blocker，历史选择不能消解/)).toBeNull();
+    expect(screen.queryByText(/History choices cannot resolve the current review blockers/)).toBeNull();
     const useLatestRadios = await screen.findAllByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     });
     fireEvent.click(useLatestRadios[0]);
     const resolveButton = screen.getByRole("button", {
-      name: "应用选择并生成完整 Candidate",
+      name: "Apply choices and generate Candidate",
     }) as HTMLButtonElement;
     expect(resolveButton.disabled).toBe(false);
     fireEvent.click(resolveButton);
 
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
-    expect(dialog.textContent).toContain("捷克");
-    expect(dialog.textContent).toContain("使用本次上传覆盖历史");
-    expect(within(dialog).getByText("仅替换明确提供的历史月份，不与 active 累加")).toBeTruthy();
+    expect(dialog.textContent).toContain("Czechia");
+    expect(dialog.textContent).toContain("Replace history with this upload");
+    expect(within(dialog).getByText("Replace supplied months without adding to Active")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     }));
 
     await waitFor(() => {
@@ -463,11 +463,11 @@ describe("JATO historical reclassification review interaction", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
     const lockedButton = await screen.findByRole("button", {
-      name: "先修复 Review blocker 再生成 Candidate",
+      name: "Resolve review blockers before creating Candidate",
     }) as HTMLButtonElement;
     expect(lockedButton.disabled).toBe(true);
     const blockerAlert = screen.getByRole("alert");
-    expect(within(blockerAlert).getByText("规则 SC011 · 目标 捷克")).toBeTruthy();
+    expect(within(blockerAlert).getByText("Rule SC011 · Target Czechia")).toBeTruthy();
     expect(within(blockerAlert).getByText(/请先核对捷克历史配置变化后重新导出/))
       .toBeTruthy();
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).not.toHaveBeenCalled();
@@ -480,16 +480,16 @@ describe("JATO historical reclassification review interaction", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
     const keepAllButton = await screen.findByRole("button", {
-      name: "全部保留 active 历史",
+      name: "Keep Active history for all",
     });
     const useLatestAllButton = screen.getByRole("button", {
-      name: "高风险：全部使用上传覆盖历史",
+      name: "High risk: replace history for all countries",
     });
     const useLatestRadios = screen.getAllByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     });
     const keepActiveRadios = screen.getAllByRole("radio", {
-      name: /保留当前 active 历史/,
+      name: /Keep Active history/,
     });
 
     expect(keepAllButton.getAttribute("aria-pressed")).toBe("true");
@@ -509,20 +509,20 @@ describe("JATO historical reclassification review interaction", () => {
 
     fireEvent.click(useLatestAllButton);
     fireEvent.click(screen.getByRole("button", {
-      name: "应用选择并生成完整 Candidate",
+      name: "Apply choices and generate Candidate",
     }));
 
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).not.toHaveBeenCalled();
-    expect(dialog.textContent).toContain("保留 active 历史0 个国家");
-    expect(dialog.textContent).toContain("使用上传覆盖历史2 个国家");
-    expect(dialog.textContent).toContain("捷克");
-    expect(dialog.textContent).toContain("丹麦");
-    expect(dialog.textContent?.match(/覆盖至 2026-03 的 39 个历史月份/g)).toHaveLength(2);
+    expect(dialog.textContent).toContain("Keep Active history0 countries");
+    expect(dialog.textContent).toContain("Replace history from upload2 countries");
+    expect(dialog.textContent).toContain("Czechia");
+    expect(dialog.textContent).toContain("Denmark");
+    expect(dialog.textContent?.match(/Through 2026-03, replace 39 historical months/g)).toHaveLength(2);
     fireEvent.click(within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     }));
 
     await waitFor(() => {
@@ -549,13 +549,13 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
     fireEvent.click(await screen.findByRole("button", {
-      name: "按默认保留 active 并生成完整 Candidate",
+      name: "Keep Active history and generate Candidate",
     }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
     const confirmButton = within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     });
     fireEvent.click(confirmButton);
     fireEvent.click(confirmButton);
@@ -563,17 +563,17 @@ describe("JATO historical reclassification review interaction", () => {
     await waitFor(() => {
       expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).toHaveBeenCalledTimes(1);
       expect((screen.getByRole("button", {
-        name: "全部保留 active 历史",
+        name: "Keep Active history for all",
       }) as HTMLButtonElement).disabled).toBe(true);
     });
     expect((screen.getByRole("button", {
-      name: "高风险：全部使用上传覆盖历史",
+      name: "High risk: replace history for all countries",
     }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getAllByRole("radio").every(
       (radio) => radio.matches(":disabled")
     )).toBe(true);
     expect((within(dialog).getByRole("button", {
-      name: "正在生成 Candidate...",
+      name: "Generating Candidate…",
     }) as HTMLButtonElement).disabled).toBe(true);
 
     await act(async () => {
@@ -592,22 +592,22 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
     fireEvent.click(await screen.findByRole("button", {
-      name: "高风险：全部使用上传覆盖历史",
+      name: "High risk: replace history for all countries",
     }));
     expect(screen.getAllByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     }).every((radio) => (radio as HTMLInputElement).checked)).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "收起 Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Hide review" }));
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
     await waitFor(() => {
       expect(screen.getAllByRole("radio", {
-        name: /保留当前 active 历史/,
+        name: /Keep Active history/,
       }).every((radio) => (radio as HTMLInputElement).checked)).toBe(true);
     });
     expect(screen.getByRole("button", {
-      name: "全部保留 active 历史",
+      name: "Keep Active history for all",
     }).getAttribute("aria-pressed")).toBe("true");
   });
 
@@ -651,12 +651,12 @@ describe("JATO historical reclassification review interaction", () => {
 
     expect(screen.queryByRole("button", { name: "Approve Review" })).toBeNull();
     expect(await screen.findByText("2/2")).toBeTruthy();
-    expect(screen.getByText(/已应用选择：当前完整 Candidate 使用本次 washed 文件/)).toBeTruthy();
-    expect(screen.getByText(/最终 Candidate 复核通过：已保留当前 active 历史/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /应用选择并生成完整 Candidate/ })).toBeNull();
+    expect(screen.getByText(/Choice applied: Candidate uses the uploaded/)).toBeTruthy();
+    expect(screen.getByText(/Candidate verified: Active history retained/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Apply choices and generate Candidate/ })).toBeNull();
     const publishButton = screen.getByRole("button", { name: "Publish Candidate" });
     expect((publishButton as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.queryByText(/部分国家候选为隔离 Review 产物/)).toBeNull();
+    expect(screen.queryByText(/A partial-country Candidate/)).toBeNull();
 
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({
       rows: 1,
@@ -667,12 +667,12 @@ describe("JATO historical reclassification review interaction", () => {
     fireEvent.click(publishButton);
 
     const approvalDialog = await screen.findByRole("dialog", {
-      name: "确认发布 Candidate",
+      name: "Publish Candidate?",
     });
     expect(api.approveJatoMonthlyUpdateReview).not.toHaveBeenCalled();
-    expect(approvalDialog.textContent).toContain("确认后会改变 active 数据");
+    expect(approvalDialog.textContent).toContain("This will change Active data");
     fireEvent.click(within(approvalDialog).getByRole("button", {
-      name: "确认发布",
+      name: "Confirm publication",
     }));
 
     await waitFor(() => {
@@ -716,16 +716,16 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
-    const warning = await screen.findByText(/高风险选择已应用/);
+    const warning = await screen.findByText(/High-risk choice applied/);
     expect(warning.className).toContain("alert-danger");
-    expect(warning.textContent).toContain("历史 Dashboard、同比和份额会变化");
+    expect(warning.textContent).toContain("Past dashboards, year-over-year comparisons and shares will change");
     expect(screen.getByRole("button", { name: "Publish Candidate" })).toBeTruthy();
     expect(screen.queryByRole("group", {
-      name: "批量设置所有国家的历史数据处理方式",
+      name: "Set history choices for all countries",
     })).toBeNull();
-    expect(screen.queryByRole("button", { name: "全部保留 active 历史" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Keep Active history for all" })).toBeNull();
     expect(screen.queryByRole("button", {
-      name: "高风险：全部使用上传覆盖历史",
+      name: "High risk: replace history for all countries",
     })).toBeNull();
   });
 
@@ -735,27 +735,27 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
     const useLatestRadios = await screen.findAllByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     });
     fireEvent.click(useLatestRadios[0]);
     fireEvent.click(useLatestRadios[1]);
     fireEvent.click(screen.getByRole("button", {
-      name: "应用选择并生成完整 Candidate",
+      name: "Apply choices and generate Candidate",
     }));
 
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "返回修改" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Edit choices" }));
 
     await waitFor(() => {
       expect(screen.queryByRole("dialog", {
-        name: "确认生成完整 Candidate",
+        name: "Generate the full Candidate?",
       })).toBeNull();
     });
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).not.toHaveBeenCalled();
     expect(screen.getAllByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     }).every((radio) => (radio as HTMLInputElement).checked)).toBe(true);
   });
 
@@ -770,34 +770,34 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
     fireEvent.click(await screen.findByRole("button", {
-      name: "按默认保留 active 并生成完整 Candidate",
+      name: "Keep Active history and generate Candidate",
     }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
     const confirmButton = within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     }) as HTMLButtonElement;
     fireEvent.click(confirmButton);
 
     const alert = await within(dialog).findByRole("alert");
-    expect(within(alert).getByText("数据门禁阻止了本次操作")).toBeTruthy();
+    expect(within(alert).getByText("A data check blocked this action")).toBeTruthy();
     expect(within(alert).getByText("历史分类变化")).toBeTruthy();
-    expect(within(alert).getByText("HTTP 状态")).toBeTruthy();
+    expect(within(alert).getByText("HTTP status")).toBeTruthy();
     expect(within(alert).getByText("409")).toBeTruthy();
-    expect(within(alert).getByText("门禁类型")).toBeTruthy();
+    expect(within(alert).getByText("Gate type")).toBeTruthy();
     expect(within(alert).getByText("historical_configuration_changed")).toBeTruthy();
-    expect(within(alert).getByText("规则")).toBeTruthy();
+    expect(within(alert).getByText("Rule")).toBeTruthy();
     expect(within(alert).getByText("SC011")).toBeTruthy();
-    expect(within(alert).getByText("对象")).toBeTruthy();
+    expect(within(alert).getByText("Target")).toBeTruthy();
     expect(within(alert).getByText("丹麦")).toBeTruthy();
-    expect(within(alert).getByText("建议处理")).toBeTruthy();
+    expect(within(alert).getByText("Suggested action")).toBeTruthy();
     expect(within(alert).getByText("联系洗数人员")).toBeTruthy();
-    expect(within(alert).getByText("给洗数人员")).toBeTruthy();
+    expect(within(alert).getByText("For data preparation")).toBeTruthy();
     expect(within(alert).getByText("丹麦字段需修正")).toBeTruthy();
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     })).toBeTruthy();
     await waitFor(() => {
       expect(confirmButton.disabled).toBe(false);
@@ -815,25 +815,25 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
     fireEvent.click(await screen.findByRole("button", {
-      name: "按默认保留 active 并生成完整 Candidate",
+      name: "Keep Active history and generate Candidate",
     }));
     const dialog = await screen.findByRole("dialog", {
-      name: "确认生成完整 Candidate",
+      name: "Generate the full Candidate?",
     });
     fireEvent.click(within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     }));
 
     const alert = await within(dialog).findByRole("alert");
-    expect(alert.textContent).toContain("服务暂时未完成操作");
-    expect(alert.textContent).toContain("HTTP 状态");
+    expect(alert.textContent).toContain("The service could not complete this action");
+    expect(alert.textContent).toContain("HTTP status");
     expect(alert.textContent).toContain("502");
-    expect(alert.textContent).toContain("网关未返回结构化失败原因");
-    expect(alert.textContent).toContain("不要立即重复提交");
-    expect(alert.textContent).toContain("已锁定再次提交");
+    expect(alert.textContent).toContain("The gateway returned no details");
+    expect(alert.textContent).toContain("before resubmitting");
+    expect(alert.textContent).toContain("Resubmission is locked");
     expect(alert.textContent).not.toContain("<html>");
     expect((within(dialog).getByRole("button", {
-      name: "确认并生成 Candidate",
+      name: "Generate Candidate",
     }) as HTMLButtonElement).disabled).toBe(true);
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).toHaveBeenCalledTimes(1);
   });
@@ -864,13 +864,13 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
-    expect(await screen.findByText(/以下国家没有可用的 keep_active 默认策略/)).toBeTruthy();
-    expect(screen.getByText(/捷克。请先修复后端决策契约/)).toBeTruthy();
+    expect(await screen.findByText(/keep_active is unavailable for/)).toBeTruthy();
+    expect(screen.getByText(/Czechia. Fix the decision contract/)).toBeTruthy();
     const keepAllButton = screen.getByRole("button", {
-      name: "全部保留 active 历史",
+      name: "Keep Active history for all",
     }) as HTMLButtonElement;
     const useLatestAllButton = screen.getByRole("button", {
-      name: "高风险：全部使用上传覆盖历史",
+      name: "High risk: replace history for all countries",
     }) as HTMLButtonElement;
     expect(keepAllButton.disabled).toBe(true);
     expect(useLatestAllButton.disabled).toBe(true);
@@ -878,14 +878,14 @@ describe("JATO historical reclassification review interaction", () => {
     expect(useLatestAllButton.getAttribute("aria-pressed")).toBe("false");
 
     const useLatestRadio = screen.getByRole("radio", {
-      name: /使用本次上传覆盖历史/,
+      name: /Replace history with this upload/,
     }) as HTMLInputElement;
     const keepActiveRadio = screen.getByRole("radio", {
-      name: /保留当前 active 历史/,
+      name: /Keep Active history/,
     }) as HTMLInputElement;
     expect(useLatestRadio.checked).toBe(false);
     expect(keepActiveRadio.checked).toBe(true);
-    const lockedButton = screen.getByRole("button", { name: "还需选择 1 个国家" });
+    const lockedButton = screen.getByRole("button", { name: "Choices still needed: 1 country" });
     expect((lockedButton as HTMLButtonElement).disabled).toBe(true);
     expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).not.toHaveBeenCalled();
   });
@@ -915,10 +915,10 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
-    expect(await screen.findAllByText(/最终 Candidate 历史复核缺失或失败/)).toHaveLength(1);
+    expect(await screen.findAllByText(/final verification is missing or failed/)).toHaveLength(1);
     expect((screen.getByRole("button", { name: "Publish Candidate" }) as HTMLButtonElement).disabled)
       .toBe(true);
-    expect(screen.getByText(/当前不能批准 Publish/)).toBeTruthy();
+    expect(screen.getByText(/Approval is blocked/)).toBeTruthy();
   });
 
   it("keeps a legacy partial job fail-closed when candidateScope is missing", async () => {
@@ -943,7 +943,7 @@ describe("JATO historical reclassification review interaction", () => {
     });
     fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
 
-    expect(await screen.findByText(/部分国家候选为隔离 Review 产物/)).toBeTruthy();
+    expect(await screen.findByText(/A partial-country Candidate/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Approve Review" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Publish/ })).toBeNull();
   });

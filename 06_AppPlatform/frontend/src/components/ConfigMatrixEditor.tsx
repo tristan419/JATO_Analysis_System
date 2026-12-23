@@ -27,7 +27,7 @@ export function ConfigMatrixEditor() {
     api.listEngineeringConfigTrims({ limit: 100 }).then((d) => {
       const items = (d.items || []) as unknown as VehicleTrimItem[];
       setTrims(items); if (items.length) setSelIds(items.slice(0, 3).map((t) => t.trimId));
-    }).catch((e) => setError(e instanceof Error ? e.message : "加载失败")).finally(() => setLoading(false));
+    }).catch((e) => setError(e instanceof Error ? e.message : "Could not load data")).finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -52,7 +52,7 @@ export function ConfigMatrixEditor() {
           return { ...f, cells };
         });
         setRows(built);
-      }).catch((e) => setError(e instanceof Error ? e.message : "加载失败")).finally(() => setLoading(false));
+      }).catch((e) => setError(e instanceof Error ? e.message : "Could not load data")).finally(() => setLoading(false));
   }, [selIds]);
 
   const toggleTrim = (id: string) => setSelIds((p) => p.includes(id) ? p.filter((x) => x !== id) : p.length < 5 ? [...p, id] : p);
@@ -75,7 +75,7 @@ export function ConfigMatrixEditor() {
       }
       setRows((p) => p.map((r) => { if (r.featureCode !== featureCode) return r; const c = r.cells[trimId]; if (!c) return r; return { ...r, cells: { ...r.cells, [trimId]: { ...c, valueId: result.valueId || c.valueId, rawValue: rawValue, availability: result.availability as AvailabilityState, version: version + 1 } } }; }));
       setFlash(key); setTimeout(() => setFlash(null), 1200); setEditing(null);
-    } catch (err) { setError(err instanceof Error ? err.message : "保存失败"); } finally { setSaving(null); }
+    } catch (err) { setError(err instanceof Error ? err.message : "Save failed"); } finally { setSaving(null); }
   }, [editing, rows]);
 
   const filtered = useMemo(() => {
@@ -100,14 +100,14 @@ export function ConfigMatrixEditor() {
           {trims.map((t) => <label key={t.trimId} className="matrix-trim-chip"><input type="checkbox" checked={selIds.includes(t.trimId)} onChange={() => toggleTrim(t.trimId)} /><span>{t.fullTrimName}</span></label>)}
         </div>
         <div className="matrix-toolbar-actions">
-          <input className="input input-sm" placeholder="搜索配置项..." value={search} onChange={(e) => setSearch(e.target.value)} />
-          <label className="toggle-label"><input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />隐藏空配置</label>
+          <input className="input input-sm" placeholder="Search features…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <label className="toggle-label"><input type="checkbox" checked={hideEmpty} onChange={(e) => setHideEmpty(e.target.checked)} />Hide empty features</label>
         </div>
       </div>
       {error && <div className="alert alert-error">{error}<button onClick={() => setError(null)} style={{ marginLeft: 8 }}>×</button></div>}
       <div className="matrix-table-wrapper">
         <table className="matrix-table">
-          <thead><tr><th>大类</th><th>配置项</th>{selTrims.map((t) => <th key={t.trimId}>{t.fullTrimName}</th>)}</tr></thead>
+          <thead><tr><th>Category</th><th>Feature</th>{selTrims.map((t) => <th key={t.trimId}>{t.fullTrimName}</th>)}</tr></thead>
           <tbody>
             {groups.map((g) => {
               const c = collapsed.has(g.category);
@@ -117,8 +117,8 @@ export function ConfigMatrixEditor() {
                   {selTrims.map((t) => {
                     const cell = r.cells[t.trimId]; const key = `${t.trimId}:${r.featureCode}`; const isEdit = editing?.trimId === t.trimId && editing?.featureCode === r.featureCode;
                     if (isEdit) return <td key={t.trimId} className="matrix-cell editing"><input ref={inpRef} className="input input-sm edit-input" value={editing?.rawValue || ""} onChange={(e) => setEditing((p) => p ? { ...p, rawValue: e.target.value } : null)} onKeyDown={(e) => { if (e.key === "Enter") saveEdit(); if (e.key === "Escape") setEditing(null); }} autoFocus /><button className="btn btn-sm btn-primary" onClick={saveEdit} disabled={saving === key}>{saving === key ? "..." : "✓"}</button></td>;
-                    return <td key={t.trimId} className={`matrix-cell ${AVAIL_CLASS[cell?.availability || "UNKNOWN"]} ${flash === key ? "cell-flash-saved" : ""}`} onClick={() => startEdit(t.trimId, r.featureCode)} title={cell?.rawValue || "点击编辑"}>
-                      {cell?.availability === "STANDARD" && "● 标配"}{cell?.availability === "OPTIONAL" && "○ 选装"}{cell?.availability === "NOT_AVAILABLE" && "-"}{cell?.availability === "NOT_APPLICABLE" && "N/A"}{cell?.availability === "UNKNOWN" && "?"}{cell?.availability === "VALUE" && cell.rawValue}
+                    return <td key={t.trimId} className={`matrix-cell ${AVAIL_CLASS[cell?.availability || "UNKNOWN"]} ${flash === key ? "cell-flash-saved" : ""}`} onClick={() => startEdit(t.trimId, r.featureCode)} title={cell?.rawValue || "Click to edit"}>
+                      {cell?.availability === "STANDARD" && "● Standard"}{cell?.availability === "OPTIONAL" && "○ Optional"}{cell?.availability === "NOT_AVAILABLE" && "-"}{cell?.availability === "NOT_APPLICABLE" && "N/A"}{cell?.availability === "UNKNOWN" && "?"}{cell?.availability === "VALUE" && cell.rawValue}
                     </td>;
                   })}
                 </tr>)}
