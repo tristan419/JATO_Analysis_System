@@ -208,6 +208,23 @@
 .swiss-mix-chart rect[role="button"] { cursor: pointer; }
 .swiss-spikes { order: 2; margin-top: 10px; font-size: 12px; color: #153756; }
 .swiss-spikes summary { cursor: pointer; font-weight: 700; padding: 7px 0; }
+.swiss-spikes .swiss-radar {
+  position: relative; padding: 10px 12px; color: #426379; background: #eef8f7;
+  font-weight: 500; line-height: 1.45; border-radius: 10px; font-variant-numeric: tabular-nums;
+}
+.swiss-radar::marker, .swiss-radar > span:first-child { color: #006958; font-weight: 700; }
+.swiss-radar:is(:hover, :focus-visible) { box-shadow: inset 0 0 0 1px #76bdb1; }
+.swiss-radar-call { display: block; color: #163551; font-size: 13px; margin-top: 4px; }
+.swiss-radar-proof {
+  position: absolute; z-index: 2; inset-inline: 0; top: 100%; cursor: auto;
+  display: grid; gap: 5px; padding: 12px; color: #d2e3f4; background: #132b46;
+  border-radius: 10px; box-shadow: 0 5px 18px #10243a33;
+}
+.swiss-radar-proof[data-side="above"] { top: auto; bottom: 100%; }
+.swiss-radar-proof strong { color: white; }
+.swiss-radar-line { display: grid; grid-template-columns: 1fr auto 46px 50px; gap: 6px; }
+.swiss-radar-line > :not(:first-child) { text-align: right; color: #9bf3d4; }
+.swiss-spikes[open] > .swiss-radar { margin-bottom: 8px; }
 .swiss-spikes section { border-top: 1px solid #dbe5ef; padding: 8px 0; }
 .swiss-spikes small { display: block; margin: 6px 0; }
 .swiss-spikes section button {
