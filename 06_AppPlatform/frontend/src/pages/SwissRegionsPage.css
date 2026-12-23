@@ -170,6 +170,30 @@
 .swiss-detail div a:first-child { background: #1961bb; color: white; }
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
 .swiss-summary { display: grid; gap: 14px; overflow-y: auto; }
+.swiss-mix { display: grid; gap: 8px; padding: 12px; border: 1px solid #dce6f1; border-radius: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.swiss-mix .swiss-switch { background: #edf2f7; padding: 3px; }
+.swiss-mix .swiss-switch button { flex: 1; padding: 5px; }
+.swiss-mix-row { display: grid; grid-template-columns: 28% 1fr 54px 46px; gap: 6px; align-items: center; font-size: 12px; }
+.swiss-mix-row b, .swiss-mix-row span:last-child { text-align: right; }
+.swiss-mix-row span:last-child { color: #526983; }
+.swiss-mix-track { background: #edf2f7; height: 8px; border-radius: 3px; }
+.swiss-mix-track i { display: block; height: 100%; border-radius: inherit; min-width: 1px; }
+.swiss-mix-more { color: #175ec2; font: inherit; cursor: pointer; }
+.swiss-mix-more { background: none; padding: 0; border: 0; justify-self: start; }
+.swiss-mix-chart { position: relative; border-top: 1px solid #e4eaf2; padding-top: 8px; }
+.swiss-drivers {
+  position: absolute; inset-inline: 0; bottom: calc(100% - 32px); z-index: 1; pointer-events: none;
+  display: grid; gap: 5px; padding: 10px 12px; border-radius: 9px; background: #132b46; color: white;
+  box-shadow: 0 4px 15px #10243a33; font-size: 12px;
+}
+.swiss-drivers > span { color: #bcd1e6; font-size: 11px; }
+.swiss-drivers > div { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; }
+.swiss-drivers b { min-width: 40px; text-align: right; }
+.swiss-mix-controls { display: flex; gap: 6px; font-size: 12px; }
+.swiss-mix-controls .swiss-switch { gap: 0; }
+.swiss-mix-chart select { flex: 1; min-width: 0; font: inherit; color: inherit; border: 1px solid #dbe5ef; background: white; border-radius: 6px; }
+.swiss-mix-chart small { display: block; font-size: 12px; color: #334e70; }
+.swiss-mix-chart svg { display: block; width: 100%; font-size: 11px; fill: #526983; }
 .swiss-match { padding: 11px 13px; background: #f0f6ff; border-radius: 12px; line-height: 1.55; font-size: 13px; }
 .swiss-advice { --signal: #596a80; padding: 9px 10px; margin: 8px 0; border-left: 3px solid var(--signal); border-radius: 0 8px 8px 0; background: white; color: #284661; }
 .swiss-advice[data-priority="high"] { --signal: #bd2532; }

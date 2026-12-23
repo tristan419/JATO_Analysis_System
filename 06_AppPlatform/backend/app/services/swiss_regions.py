@@ -211,7 +211,7 @@ def _published() -> dict:
     return monthly._read_json(path) if path.exists() else {"months": {}}
 
 
-def _filtered_months(table: pa.Table, periods: list[str]) -> Months:
+def _filtered_months(table: pa.Table, periods: list[str], group_by: str = "region") -> Months:
     result: Months = {p: {} for p in periods}
     for vehicle in ("cars", "lcv", "bev", "deck"):
         mask = pc.equal(table["vehicle"], "lcv" if vehicle == "lcv" else "cars")
@@ -223,12 +223,14 @@ def _filtered_months(table: pa.Table, periods: list[str]) -> Months:
             if "powertrain" not in table.column_names:
                 continue
             mask = pc.and_(mask, pc.equal(table["powertrain"], "BEV"))
-        sums = table.filter(mask).group_by("region").aggregate([(p, "sum") for p in periods])
+        sums = table.filter(mask).group_by(group_by).aggregate([(p, "sum") for p in periods])
         for row in sums.to_pylist():
+            label = row[group_by] or "Unclassified"
             for period in periods:
                 count = row[period + "_sum"]
                 if count is not None:
-                    result[period].setdefault(vehicle, {})[row["region"]] = count
+                    counts = result[period].setdefault(vehicle, {})
+                    counts[label] = counts.get(label, 0) + count
     return result
 
 
@@ -292,10 +294,19 @@ def _model_shares(groups: ShareTotals, expected: int) -> dict:
 
 def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: bool = False,
                        share_period: str | None = None, share_start: str | None = None,
-                       share_canton: str | None = None) -> dict:
+                       share_canton: str | None = None, mix_canton: str | None = None,
+                       mix_models: bool = False) -> dict:
     selected = {k: v for k, v in (filters or {}).items() if v}
     if selected.keys() - FILTERS.keys():
         raise HTTPException(422, "不支持的分州筛选字段。")
+    if mix_models and (not mix_canton or not any(len(selected.get(key, [])) == 1 for key in ("powertrain", "segment"))):
+        raise HTTPException(422, "Choose a canton and a powertrain or segment for model details.")
+    if mix_canton is not None:
+        if mix_canton not in set(REGIONS.values()) - {"FL", "unknown"}:
+            raise HTTPException(422, "Select a Swiss canton.")
+        if by_make or share_period is not None or share_canton is not None:
+            raise HTTPException(422, "Request the canton mix separately.")
+        mix: dict[str, Months] = {"model": {}} if mix_models else {"powertrain": {}, "segment": {}}
     if by_make and not 1 <= len(selected.get("make", [])) <= 20:
         raise HTTPException(422, "品牌对比请选择 1–20 个品牌。")
     if share_start is not None and share_period is None:
@@ -330,6 +341,8 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
         if not path.exists():
             continue
         fields = set(pq.read_schema(path).names) & FILTERS.keys()
+        if selected.keys() - fields:
+            continue
         if by_make:
             fields &= selected.keys() | {"powertrain", "vehicle_class"}
         if share_period is not None:
@@ -337,9 +350,27 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
             if not required <= fields:
                 continue
             fields = required
-        table = pq.read_table(path, columns=[*fields, *(["region", "vehicle", *periods] if selected else [])])
+        if mix_canton is not None:
+            fields &= selected.keys() | mix.keys() | {"powertrain", "vehicle_class"} | ({"make"} if mix_models else set())
+            if mix_models and not {"model", "make"} <= fields:
+                continue
+            table = pq.read_table(path, columns=[*fields, "vehicle", *periods],
+                                  filters=[("region", "=", mix_canton)])
+            if mix_models:
+                for key in ("segment", "powertrain"):
+                    if "Unclassified" in selected.get(key, []):
+                        table = table.set_column(table.column_names.index(key), key, pc.fill_null(table[key], "Unclassified"))
+        else:
+            table = pq.read_table(path, columns=[*fields, *(["region", "vehicle", *periods] if selected else [])])
         masks = {k: pc.is_in(table[k], value_set=pa.array(v)) for k, v in selected.items() if k in fields}
-        if selected.keys() - fields:
+        if mix_canton is not None:
+            subset = table.filter(reduce(pc.and_, masks.values())) if masks else table
+            if mix_models:
+                labels = pc.binary_join_element_wise(subset["make"], subset["model"], " · ",
+                                                     null_handling="replace", null_replacement="Unknown")
+                subset = subset.set_column(subset.column_names.index("model"), "model", labels)
+            for dimension in mix.keys() & fields:
+                mix[dimension].update(_filtered_months(subset, periods, dimension))
             continue
         if share_period is not None:
             _add_share_totals(groups, table, reduce(pc.and_, masks.values()), periods, codes)
@@ -367,6 +398,8 @@ def read_swiss_regions(filters: dict[str, list[str]] | None = None, *, by_make: 
             options.setdefault(key, set()).update(column.drop_null().unique().to_pylist())
         if selected:
             months.update(_filtered_months(table.filter(reduce(pc.and_, masks.values())), periods))
+    if mix_canton is not None:
+        return {"mix": mix}
     if share_period is not None:
         return {"shares": None}
     if by_make:

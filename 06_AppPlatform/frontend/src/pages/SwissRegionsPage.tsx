@@ -12,6 +12,7 @@ import { PageLoadingShell } from "../components/PageFeedback";
 import { useAuth } from "../contexts/AuthContext";
 import { isAdminRole } from "../utils/pageNavigation";
 import { segmentLabel, SwissMarketShare } from "./SwissMarketShare";
+import { SwissCantonMix } from "./SwissCantonMix";
 import type { MapNote } from "./SwissMapNotes";
 import { shiftPeriod } from "../utils/marketScanInsights";
 import "./SwissRegionsPage.css";
@@ -22,7 +23,7 @@ const SwissRadiusCoverage = lazy(() => import("./SwissRadiusCoverage"));
 const vehicles = [["cars", "Passenger cars"], ["deck", "SwissDeck"], ["bev", "BEV cars"], ["lcv", "LCVs"], ["all", "All vehicles"]] as const;
 type Vehicle = typeof vehicles[number][0];
 type Counts = Record<string, number>;
-type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
+export type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
 type Dimension = Exclude<FilterKey, "country"> | "registration";
 type Selections = Partial<Record<Dimension, string[]>>;
 type PlannedDealer = {
@@ -680,6 +681,12 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
               {vehicles.map(([key, label]) => key === "bev" && filters.powertrain?.length ? null : <button key={key} aria-pressed={key === vehicle}
                 className={key === vehicle ? "btn btn-primary" : "btn btn-secondary"} onClick={() => setVehicle(key)}>{label}</button>)}
             </div>
+            {selected && period && (report?.options?.powertrain?.length || report?.options?.segment?.length) ? (
+              <SwissCantonMix canton={selected} name={names[selected]} filters={filters}
+                defaultDimension={report.options.powertrain?.length ? "powertrain" : "segment"}
+                periods={periods.slice(startIndex, endIndex + 1)} total={registrationTotal(current, vehicle, selected)}
+                countsFor={month => countsFor(month, vehicle)} />
+            ) : null}
             {vehicle === "deck" && <small>SwissDeck: cars, SUVs, MPVs and pickups.</small>}
             {period && vehicle === "deck" && periods.some(p => p >= start && p <= period && !report?.months[p]?.deck)
               ? <p role="status">Missing vehicle categories. Reimport the canton report in JATO Monthly Update.</p>
