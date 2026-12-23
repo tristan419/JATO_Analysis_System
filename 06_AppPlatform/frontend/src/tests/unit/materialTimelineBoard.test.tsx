@@ -65,6 +65,51 @@ describe("Lightweight Notice Board", () => {
     expect(screen.queryByText("NEW**")).toBeNull();
     rendered.rerender(view()); expect(screen.getByText("NEW**")).toBeTruthy();
   });
+  it("searches all selected countries once while folded, intersects the selection and updates reminders", async () => {
+    const get = vi.spyOn(api, "getMaterialTimeline").mockImplementation(async country => {
+      const nodes = [node("A**"), node("B**", { modelName: "J8" })];
+      return { ...data(country, nodes), notices: nodes.map(n => ({ ...n, key: country + n.bomTemplate,
+        countryCode: country, kind: "start" as const, date: "2026-10-15", read: false, target: null, note: "" })) };
+    });
+    const search = vi.spyOn(api, "searchMaterialTimeline").mockResolvedValue({ materialCodes: ["B**-CL"] });
+    const countries = ["GR", "CH", "CH"];
+    const rendered = render(view({ countries }));
+    await screen.findByText("2 materials");
+    const field = screen.getByRole("searchbox", { name: "Search Notice Board" });
+    fireEvent.change(field, { target: { value: "j" } });
+    fireEvent.change(field, { target: { value: "J8，active" } });
+    expect(search).not.toHaveBeenCalled();
+    await screen.findByText("1 materials");
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledWith("CH,GR", "J8，active", expect.any(AbortSignal));
+    expect(document.querySelector(".mw-notices-compact")?.textContent).toContain("Reminders 1");
+    fireEvent.click(screen.getByRole("button", { name: "▸ Notice Board" }));
+    expect(screen.queryByText("A**")).toBeNull();
+    expect(screen.getByText("B**")).toBeTruthy();
+    rendered.rerender(view({ countries, selectionRows: [] }));
+    expect(screen.getByText("0 materials")).toBeTruthy();
+    expect(screen.queryByText("B**")).toBeNull();
+    expect(document.querySelector(".mw-notices summary")?.textContent).toContain("Reminders 0");
+    rendered.rerender(view({ countries }));
+    fireEvent.change(field, { target: { value: "" } });
+    expect(screen.getByText("2 materials")).toBeTruthy();
+    expect(search).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+  it("aborts a pending search when cleared and ignores late matches", async () => {
+    vi.spyOn(api, "getMaterialTimeline").mockResolvedValue(data());
+    let resolve: (value: { materialCodes: string[] }) => void = () => undefined;
+    const search = vi.spyOn(api, "searchMaterialTimeline").mockImplementation(() => new Promise(done => { resolve = done; }));
+    renderExpanded();
+    await screen.findByText("NEW**");
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "other" } });
+    await waitFor(() => expect(search).toHaveBeenCalledTimes(1));
+    fireEvent.change(input, { target: { value: "" } });
+    expect(search.mock.calls[0][2].aborted).toBe(true);
+    await act(async () => resolve({ materialCodes: [] }));
+    expect(screen.getByText("NEW**")).toBeTruthy();
+  });
   it("clears old countries immediately and ignores late responses", async () => {
     let resolveOld: (value: MaterialTimelineResponse) => void = () => undefined;
     vi.spyOn(api, "getMaterialTimeline").mockImplementation(country => country === "CH" ? new Promise(resolve => { resolveOld = resolve; }) : Promise.resolve(data("SE", [node("SWEDEN**")])));

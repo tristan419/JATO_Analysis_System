@@ -239,18 +239,6 @@ function getOrderGeniusColumnWidthState(
   });
 }
 
-function getOrderGeniusDefaultColumnWidthState(
-  columnDefs: ReadonlyArray<ColDef<OrderGeniusGridRow>>,
-): Array<{ colId: string; width: number }> {
-  return columnDefs.flatMap((col) => {
-    const colId = getOrderGeniusColumnDefId(col);
-    const width = typeof col.initialWidth === "number"
-      ? col.initialWidth
-      : typeof col.width === "number" ? col.width : undefined;
-    return colId && width != null ? [{ colId, width: clampOrderGeniusColumnWidth(colId, width) }] : [];
-  });
-}
-
 export function buildOrderGeniusColumnDefs(
   showCountry: boolean,
   selectedMonth: number | null,
@@ -668,22 +656,6 @@ export function OrderGeniusGrid({
     writeOrderGeniusColumnWidths(columnWidthStorageKey, currentWidths);
   }, [columnWidthStorageKey]);
 
-  const resetColumnWidths = useCallback(() => {
-    if (typeof window !== "undefined" && typeof window.localStorage !== "undefined") {
-      try {
-        window.localStorage.removeItem(columnWidthStorageKey);
-      } catch {
-        // Ignore storage failures; the in-memory grid can still reset.
-      }
-    }
-    if (localGridApiRef.current) {
-      localGridApiRef.current.applyColumnState({
-        state: getOrderGeniusDefaultColumnWidthState(columnDefs),
-        applyOrder: false,
-      });
-    }
-  }, [columnDefs, columnWidthStorageKey]);
-
   const defaultColDef = useMemo<ColDef<OrderGeniusGridRow>>(
     () => ({
       resizable: true,
@@ -868,17 +840,6 @@ export function OrderGeniusGrid({
 
   return (
     <div ref={gridWrapperRef} style={{ width: "100%" }}>
-      <div style={{ display: "flex", justifyContent: "flex-end", marginBottom: 6 }}>
-        <button
-          type="button"
-          className="btn btn-sm btn-ghost"
-          onClick={resetColumnWidths}
-          aria-label="Reset order grid column widths"
-          title="Clear saved column widths and restore the defaults"
-        >
-          Reset column widths
-        </button>
-      </div>
       <div className="og-grid-wrapper" style={{ height: "70vh", width: "100%" }}>
         <AgGridReact<OrderGeniusGridRow>
           theme={themeAlpine}

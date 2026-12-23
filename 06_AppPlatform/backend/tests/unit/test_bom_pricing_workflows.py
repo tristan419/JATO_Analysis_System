@@ -309,6 +309,36 @@ def test_bom_search_combines_models_countries_powertrain_and_effective_lc(db):
     assert search("JAECOO5, HEV, CH, Active") == (set(), {"CH"})
 
 
+def test_notice_search_uses_bom_facets_without_exposing_prices_or_unselected_markets(db, monkeypatch):
+    for code, model, country, brand in [
+        ("T7000CL001", "JAECOO 7 SHS", "CH", "JAECOO"), ("T7100CL002", "JAECOO5", "GR", "JAECOO"),
+        ("T7000BW001", "JAECOO 7 SHS", "SE", "JAECOO"), ("T7000BC001", "JAECOO5", "CH", "OTHER"),
+    ]:
+        item = sku(db, code, "single", brand=brand, model=model, template=code[:5]+"**"+code[-3:])
+        fob(db, code, 14500, country=country)
+        if country == "GR":
+            item.effective_to_date = date.today() - timedelta(days=1)
+    sku(db, "NOSTOCK", "single", brand="JAECOO", model="JAECOO5", template="Z**")
+    fob(db, "NOSTOCK", 0, country="CH")
+    db.commit()
+    user = SimpleNamespace(name="reader", role="order_filler")
+    monkeypatch.setattr(routes, "ordering_brands", lambda *_: {"JAECOO"})
+    def check(_session, _name, _role, code):
+        if code not in {"CH", "GR"}:
+            raise HTTPException(403, "Denied")
+    monkeypatch.setattr(routes, "validate_country_access", check)
+    def search(keyword):
+        return routes.search_material_timeline("ch,GR", keyword, db, user)
+    assert search("jaecoo7，jaecoo5,PHEV,Premium,active") == {"materialCodes": ["T7000CL001"]}
+    assert search("T7000**001") == {"materialCodes": ["T7000CL001"]}
+    assert search("T7100CL002,history") == {"materialCodes": ["T7100CL002"]}
+    assert search("active,HEV") == {"materialCodes": []}
+    assert search("NOSTOCK") == {"materialCodes": []}
+    with pytest.raises(HTTPException) as denied:
+        routes.search_material_timeline("CH,SE", "JAECOO", db, user)
+    assert denied.value.status_code == 403
+
+
 def test_bom_brands_ignore_search_but_respect_access_and_share_model_surcharges(db, monkeypatch):
     models_to_price = [sku(db, name, "special", brand="EXLANTIX", model=name, template=f"{name}**")
                        for name in ("ES", "ET")]

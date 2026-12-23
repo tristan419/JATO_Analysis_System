@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactElement } from "react";
 import cantonWeights from "../assets/swiss-canton-weights-2025.json";
 import residents from "../assets/swiss-residents-2025.json";
+import quarter from "../assets/swiss-residents-quarterly.json";
 import income from "../assets/swiss-income.json";
 import { contextPoints, districts, malls, samples } from "./swissContext";
 import { RadiusControl } from "./SwissPopulation";
@@ -181,6 +182,8 @@ export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, mo
   const median = medians[incomeCode];
   const official = samples.charging.official;
   const locations: Record<string, number> = official.locations;
+  const stations: Record<string, number> = official.stations;
+  const latestResidents: Record<string, number> = quarter.values;
   const market = region || "CH";
   const second = ranked.find(g => g.code !== top?.code);
   const opportunities = useMemo(() => {
@@ -211,7 +214,7 @@ export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, mo
       <span>BEV cars · {bev ? bev.percent + " · " + bev.amount : "—"}</span>
       <span>Population · {pop ?? "—"}</span>
       <small>Mapped sites within {driving ? method.minutes + " min" : km + " km"}</small>
-      <span>Charging stations · {charging}</span>
+      <span>Mapped charging sites · {charging}</span>
       <span>Shopping centres · {retail}</span>
       <span>Retail streets · {streets}</span>
     </details>;
@@ -259,7 +262,7 @@ export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, mo
     </details>}
     {plan && residentsHere > 0 && perStore > 0 && <details className="swiss-capacity" aria-label="Site capacity">
       <summary>Capacity · {gapStores >= 0.05 ? "Below benchmark" : "On target"}</summary>
-      <span>{region ? names[region] : excludeAI ? "Switzerland excluding AI" : "Switzerland"} · {number(residentsHere)} residents</span>
+      <span>{region ? names[region] : excludeAI ? "Switzerland excluding AI" : "Switzerland"} · {number(residentsHere)} residents · 2025 grid</span>
       <span>{peers.length === 1 ? peers[0].name : "Peer median"} · {number(perStore)} residents / site</span>
       <span>Target {rate(target)} · {(target / perStore).toFixed(1)} site equivalents</span>
       <span>O&amp;J reach {rate(reachable)} · Capacity adjusted {rate(served)}</span>
@@ -268,16 +271,20 @@ export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, mo
     </details>}
     <details>
       <summary>Market context &amp; method</summary>
+      {latestResidents[market] != null && !(excludeAI && market === "AI") && <span>
+        {market}{excludeAI && !region ? " excl. AI" : ""} · {number(latestResidents[market] - (excludeAI && !region ? latestResidents.AI : 0))} permanent residents · <a href={quarter.url} target="_blank" rel="noreferrer">{quarter.period}</a>
+      </span>}
       {median != null && !(excludeAI && incomeCode === "AI") && <span>
-        {incomeCode} · Median net income <b>CHF {number(median)}</b> per tax unit
+        {incomeCode} · Median net income <b>CHF {number(median)}</b> per tax unit · {income.year}
         {incomeCode !== "CH" && ` · CH CHF ${number(medians.CH)}`}
       </span>}
       {locations[market] != null && !(excludeAI && (!region || region === "AI")) && <span>
-        {market} · {official.month} · {number(locations[market])} public charging locations (monthly average)
+        {market} · {official.month} · {number(locations[market])} public charging locations · {number(stations[market])} stations
+        {market === "CH" && ` · ${number(official.connectorsCH)} connectors`} (monthly average)
       </span>}
       {driving ? <small><a target="_blank" rel="noreferrer" href="https://doi.org/10.5281/zenodo.15755932">ARE · NPVM 2023 · CC BY 4.0</a> · Car travel from the nearest zone centres to sites, grouped by time. Not live traffic.</small>
         : <small>{method === "weighted" ? `Full weight to ${km / 2} km, falling linearly to zero at ${km} km.` : `Full weight within ${km} km.`} Nearest site only. Straight-line estimate, not drive time.</small>}
-      <small>Registrations follow the population distribution within each canton (2 km grid). Market totals ignore brand, model and trim filters. The period applies to registrations only.</small>
+      <small>Reach uses the 2025 population grid (2 km). Registrations follow population within each canton. The period applies to registrations only.</small>
       <small>Ranks positive competitor advantages by estimated registrations. Priority requires a local shortfall of at least one site equivalent. O&amp;J sites are planned.</small>
       <small><a href="https://statistik.admin.ch/en/asset/36856441" target="_blank" rel="noreferrer">FSO · STATPOP 2025</a> · <a href={income.url} target="_blank" rel="noreferrer">Income · {income.year}</a></small>
       <small><a href={official.url} target="_blank" rel="noreferrer">BFE · {official.month}</a> · <a href={samples.charging.url} target="_blank" rel="noreferrer">Mapped BFE sites · {samples.charging.asOf}</a></small>

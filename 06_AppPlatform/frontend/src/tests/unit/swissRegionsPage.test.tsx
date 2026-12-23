@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
@@ -9,6 +9,7 @@ import { readDriveTime } from "../../pages/swissDriveTime";
 import { cantonReach, catchmentLoads, proximity, sampleReach, storeCapacity } from "../../pages/SwissRadiusCoverage";
 import { contextPoints, districts, malls, samples } from "../../pages/swissContext";
 import residents from "../../assets/swiss-residents-2025.json";
+import quarterly from "../../assets/swiss-residents-quarterly.json";
 import income from "../../assets/swiss-income.json";
 import { network, salesSites } from "../../pages/swissSales";
 import { gridPoint, populationReach } from "../../pages/SwissPopulation";
@@ -51,8 +52,20 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   expect(screen.getByText("2 sites")).toBeTruthy();
   expect(screen.queryByLabelText("Co-located sites only")).toBeNull();
   expect(screen.getByText(/GE · O&J · Planned 2027-02 · Approximate/)).toBeTruthy();
+  expect(screen.getByLabelText("Planned network summary").textContent).toContain("2 planned sites · 2 dealers · 1 approximate pin");
   fireEvent.change(screen.getByLabelText("Search planned sites"), { target: { value: "8001" } });
   expect(screen.getByText("1 site")).toBeTruthy();
+  expect(screen.getByLabelText("Planned network summary").textContent).toContain("1 planned site · 1 dealer");
+  const site = screen.getByRole("button", { name: /Garage A/ });
+  const panel = screen.getByRole("complementary", { name: "O&J planned sites" });
+  panel.scrollTop = 320;
+  fireEvent.click(site);
+  expect(panel.scrollTop).toBe(0);
+  expect(screen.getByLabelText("Site details").textContent).toContain("8001 Zürich");
+  expect(screen.getByRole("link", { name: /Directions/ }).getAttribute("href")).toContain("destination=47.37,8.54");
+  fireEvent.click(screen.getByRole("button", { name: "Close site details" }));
+  expect(screen.queryByLabelText("Site details")).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("Search planned sites").value).toBe("8001");
   const reach = populationReach(population, [{ lat: 47.37, lon: 8.54 }], 20);
   expect(await screen.findByText(new RegExp(reach.reached.toLocaleString("en-US") + " people"))).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "GE" } });
@@ -74,6 +87,7 @@ it("opens the verified national network, deduplicates addresses and links canton
   expect(screen.getByText("84 sites")).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Co-located sites only"));
   fireEvent.click(screen.getByText("Tesla"));
+  expect(screen.getByText("SALES NETWORK · Checked 2026-12-23")).toBeTruthy();
   expect(screen.getByText("13 sites")).toBeTruthy();
   await screen.findByLabelText("Zürich · 15");
   expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ make: ["TESLA"] });
@@ -362,7 +376,7 @@ it("filters the CH map, keeps the selected canton and resets without reloading t
     return { months: { "2026-11": { cars: { ZH: count } } }, options };
   });
   render(<SwissRegionsPage />);
-  fireEvent.click(screen.getByText("Canton registrations"));
+  fireEvent.click(await screen.findByText("Canton registrations"));
   const canton = await screen.findByRole("button", { name: "Zürich · 105" });
   fireEvent.click(canton);
   fireEvent.click(screen.getByLabelText("Expand registration filters"));
@@ -385,8 +399,11 @@ it("filters the CH map, keeps the selected canton and resets without reloading t
   expect(JSON.parse(calls()[1][1].body)).toEqual({
     origin: ["中系"], make: ["A"], powertrain: ["BEV", "HEV"], segment: ["SUV C及以上", "Car C及以上"],
   });
-  expect(request.mock.calls.at(-1)?.[0]).toContain("mix_canton=ZH");
-  expect(request.mock.calls.at(-1)?.[1].body).toBe(calls()[1][1].body);
+  await waitFor(() => {
+    const mix = request.mock.calls.filter(([url]) => url.endsWith("?mix_canton=ZH")).at(-1);
+    expect(mix?.[1].body).toBe(calls()[1][1].body);
+    expect(mix?.[1].signal.aborted).toBe(false);
+  });
   fireEvent.click(screen.getByText("Reset filters"));
   expect(screen.getByRole("button", { name: "Zürich · 105" })).toBeTruthy();
   expect(calls()).toHaveLength(2);
@@ -597,6 +614,10 @@ it("overlays plans without inflating rival counts, hides the top banner and keep
   expect(document.querySelector(".swiss-head")).toBeNull();
   fireEvent.click(screen.getByLabelText("Registrations"));
   for (const title of ["Population density", "Public charging", "Retail areas"]) fireEvent.click(screen.getByLabelText(title));
+  expect(screen.getByText(/9,175,991 residents/).textContent).toContain("2026 Q3");
+  fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "ZH" } });
+  expect(screen.getByText(/1,640,414 residents/).textContent).toContain("CHF 63,593 per tax unit");
+  fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "" } });
   fireEvent.click(plan);
   expect(screen.getByLabelText("Map layers").querySelectorAll("input:checked")).toHaveLength(3);
   expect(screen.queryByText("Plan ZH")).toBeNull();
@@ -648,6 +669,12 @@ it("deduplicates overlapping catchments, distinguishes an empty sample and verif
   expect(Object.keys(income.values).sort()).toEqual([...Object.keys(zeros), "CH"].sort());
   expect(Object.keys(samples.charging.official.locations).sort()).toEqual([...Object.keys(zeros), "CH"].sort());
   expect(samples.charging.official.locations.CH).toBe(9097);
+  expect(Object.keys(quarterly.values).sort()).toEqual([...Object.keys(zeros), "CH"].sort());
+  const { CH, ...cantons } = quarterly.values;
+  expect(Object.values(cantons).reduce((total, n) => total + n, 0)).toBe(CH);
+  expect(Object.keys(samples.charging.official.stations).sort()).toEqual(Object.keys(quarterly.values).sort());
+  expect(samples.charging.official.stations.CH).toBe(19903);
+  expect(samples.charging.official.connectorsCH).toBe(20593);
   expect(malls).toHaveLength(292);
   expect(districts).toHaveLength(18);
   expect(contextPoints.charging).toHaveLength(6080);
@@ -722,6 +749,9 @@ it("prioritizes rival-only demand and keeps the radius on canton drilldown", asy
   expect(screen.getByText("15 km").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText(/CHF 63,593/)).toBeTruthy();
   expect(screen.getByText(/ZH · 2026-11 · 909 public charging locations/)).toBeTruthy();
+  expect(screen.getByText(/1,640,414 permanent residents/).textContent).toContain("2026 Q3");
+  expect(screen.getByText(/909 public charging locations/).textContent).toContain("2,845 stations");
+  expect(screen.queryByText(/20,593 connectors/)).toBeNull();
   expect(screen.getAllByText(/Population ·/)[0].textContent).toContain("0 / 1,632,918");
   fireEvent.click(screen.getByText("Exclude AI from comparison"));
   fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "AI" } });
@@ -759,9 +789,12 @@ it("identifies partial networks and soft launches without mixing them into confi
   const kia = salesSites(["KIA"], "", "", false);
   expect(kia.some(site => site.name.includes("Keigel") && site.address.includes("Pratteln"))).toBe(false);
   expect(salesSites(["BYD"], "", "Pratteln", false)).toHaveLength(1);
-  expect(screen.getByText(/83 \/ 84 matched/)).toBeTruthy();
+  expect(screen.getByText(/84 \/ 84 matched/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText(/Matched sites only/));
-  expect(screen.getByText("83 sites")).toBeTruthy();
+  expect(screen.getByText("84 sites")).toBeTruthy();
+  const praz = salesSites(["KIA"], "FR", "Montbrelloz", false, true);
+  expect(praz).toHaveLength(1);
+  expect(praz[0].listings[0].url).toBe("https://www.garage-du-praz.ch/");
   expect(salesSites(["BYD"], "", "", false, true)).toHaveLength(19);
   expect(populationReach(population, kia, 20).reached).toBe(network.brands.find(b => b.make === "KIA")?.residents20km);
   expect(salesSites(["KIA", "BYD"], "VD", "Saint-Sulpice", true)).toHaveLength(1);
@@ -1779,12 +1812,11 @@ it("handles lookup failure without claiming the business is an authorized dealer
   expect(await screen.findByText(/No canton reports published/)).toBeTruthy();
 });
 
-it("links admins to the shared monthly update page instead of a second uploader", async () => {
+it("keeps monthly imports in Data Ops, without an extra map footer entry even for admins", async () => {
   user.role = "admin";
   render(<MemoryRouter><SwissRegionsPage /></MemoryRouter>);
   fireEvent.click(screen.getByText("Canton registrations"));
   await screen.findByText(/No canton reports published/);
-  expect(screen.getByRole("link", { name: /JATO Monthly Update/ }).getAttribute("href"))
-    .toBe("/data/jato-monthly-update");
+  expect(screen.queryByRole("link", { name: /JATO Monthly Update/ })).toBeNull();
   expect(screen.queryByLabelText(/Upload Data Export/)).toBeNull();
 });

@@ -16,6 +16,10 @@ it("does not rebuild columns while quantities, PI eligibility, selection or comp
     comparisonMaterials={quantity ? [{ brand: "JAECOO", modelName: "J7", bomTemplate: "T7150D**WT1001" }] : []}
     piSelectionSummary={{ selectableCount: quantity, selectedCount: 0, allSelected: false, partialSelected: false, onToggleAll: () => undefined }} />;
   const result = render(view(0)), original = captured.get("props")?.columnDefs;
+  expect(result.queryByRole("button", { name: /reset.*width/i })).toBeNull();
+  expect(result.container.querySelector(".og-grid-wrapper")?.previousElementSibling).toBeNull();
+  expect(captured.get("props")?.onColumnResized).toBeTypeOf("function");
+  expect(captured.get("props")?.defaultColDef?.resizable).toBe(true);
   expect(original?.length).toBeGreaterThan(0);
   result.rerender(view(15));
   expect(captured.get("props")?.columnDefs).toBe(original);
