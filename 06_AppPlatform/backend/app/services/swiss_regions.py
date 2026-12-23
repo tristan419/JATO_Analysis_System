@@ -5,6 +5,7 @@ from collections.abc import Iterator, Sequence
 from contextlib import closing
 from datetime import datetime
 from functools import reduce
+from hashlib import sha256
 from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
@@ -45,6 +46,41 @@ def require_swiss_update() -> None:
             raise HTTPException(423, "Swiss regional imports require an isolated Candidate slot.")
         return
     monthly.require_jato_monthly_enabled()
+
+
+class MapNote(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+    lat: float = Field(ge=45.8, le=47.9)
+    lon: float = Field(ge=5.9, le=10.5)
+    text: str = Field(min_length=1, max_length=500)
+
+
+def _notes_path(username: str) -> Path:
+    return ROOT / "notes" / (sha256(username.encode()).hexdigest() + ".json")
+
+
+def read_map_notes(username: str) -> list[dict]:
+    path = _notes_path(username)
+    return monthly._read_json(path)["notes"] if path.is_file() else []
+
+
+def change_map_note(username: str, note_id: str | None, note: MapNote | None) -> list[dict]:
+    require_swiss_update()
+    path = _notes_path(username)
+    with monthly._exclusive_file_lock(path.with_suffix(".lock")):
+        notes = read_map_notes(username)
+        if note_id is not None:
+            previous = next((item for item in notes if item["id"] == note_id), None)
+            if previous is None:
+                raise HTTPException(404, "Note not found")
+            notes.remove(previous)
+        if note is not None:
+            if len(notes) >= 500:
+                raise HTTPException(409, "最多保存 500 条地图备注，请先删除旧备注。")
+            notes.insert(0, {**note.model_dump(), "id": note_id or uuid4().hex})
+        monthly._write_json(path, {"notes": notes})
+        return notes
 
 
 class PlannedDealer(BaseModel):

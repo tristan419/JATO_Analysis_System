@@ -2,12 +2,23 @@
   "source": "© OpenStreetMap contributors · ODbL 1.0",
   "url": "https://www.openstreetmap.org/copyright",
   "license": "https://opendatacommons.org/licenses/odbl/1-0/",
-  "asOf": "2026-12-22",
+  "asOf": "2026-12-23",
   "unit": "站",
   "definition": "OSM 明确公开、可供汽车使用的充电站样本，非全国全量、枪数或实时可用数。按站点对象去重，剔除 8 条已计入站点关系的子记录，州界归属不唯一或越界剔除 0 条。各州标注完整度不同，不能据此判定缺桩。",
   "extract": "https://overpass.osm.ch/api/interpreter",
-  "osmBase": "119368",
-  "selection": "Overpass CH (ISO3166-1=CH, admin_level=2) 2026-12-22: 1704 amenity=charging_station, access=yes. Exclude conditional or restricted vehicle access and disused/construction tags; require motorcar=yes/designated or positive/yes socket:type1, type2, type1_cable, type2_cable, type1_combo, type2_combo, type3_cable, chademo, tesla_supercharger, tesla_supercharger_ccs or ccs. Keep relation over member, unique OSM type/id and six-decimal coordinate, use way/relation bounding-box center. Require one swiss-cantons.json polygon. Rows: longitude, latitude, station weight, canton.",
+  "osmBase": "119381",
+  "official": {
+    "source": "瑞士联邦能源局 BFE/SFOE · Key figures about the charging infrastructure for electrical vehicles",
+    "url": "https://opendata.swiss/en/dataset/kennzahlen-offentliche-ladeinfrastruktur-elektromobilitat",
+    "month": "2026-11",
+    "locations": {
+      "CH": 9097, "AG": 703, "AI": 22, "AR": 48, "BE": 1161, "BL": 248, "BS": 209, "FR": 351,
+      "GE": 207, "GL": 88, "GR": 556, "JU": 91, "LU": 527, "NE": 214, "NW": 97, "OW": 79,
+      "SG": 725, "SH": 131, "SO": 201, "SZ": 187, "TG": 294, "TI": 349, "UR": 73,
+      "VD": 794, "VS": 628, "ZG": 203, "ZH": 909
+    }
+  },
+  "selection": "Overpass CH (ISO3166-1=CH, admin_level=2) 2026-12-23 recheck of 2026-12-22 extract: 1704 amenity=charging_station, access=yes. Exclude conditional or restricted vehicle access and disused/construction tags; require motorcar=yes/designated or positive/yes socket:type1, type2, type1_cable, type2_cable, type1_combo, type2_combo, type3_cable, chademo, tesla_supercharger, tesla_supercharger_ccs or ccs. Keep relation over member, unique OSM type/id and six-decimal coordinate, use way/relation bounding-box center. Require one swiss-cantons.json polygon. Rows: longitude, latitude, station weight, canton.",
   "points": [
     [7.734067,47.53858,1,"AG"],
     [7.827326,47.563047,1,"AG"],

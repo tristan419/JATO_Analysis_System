@@ -3,6 +3,14 @@
   display: flex; align-items: center; gap: 6px;
 }
 .swiss-more summary { cursor: pointer; color: #526983; font-size: 12px; }
+.swiss-notes[open] { background: #fffaf0; padding: 10px; border-radius: 8px; }
+.swiss-notes small { display: block; margin: 7px 0; }
+.swiss-notes textarea { box-sizing: border-box; padding: 8px; width: 100%; resize: vertical; border: 1px solid #cfb788; border-radius: 6px; font: inherit; }
+.swiss-note-list { display: grid; max-height: 160px; overflow: auto; }
+.swiss-note-list button { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: transparent; padding: 7px 0; border: 0; border-bottom: 1px solid #ebdfc6; cursor: pointer; }
+.swiss-canvas .swiss-note-pin { background: #ffdc83; color: #593508; font-size: 17px; border: 2px solid white; border-radius: 50% 50% 50% 2px; width: 26px; height: 26px; padding: 0; box-shadow: 0 2px 5px #17293748; cursor: pointer; }
+.swiss-placing-note canvas { cursor: crosshair !important; }
+.swiss-placing-note .maplibregl-marker { pointer-events: none; }
 .swiss-views { display: flex; gap: 12px; }
 .swiss-views button { cursor: pointer; padding: 6px 0; color: #155cb6; background: none; border: 0; font: 500 13px/1.4 system-ui; }
 .swiss-views button:hover { text-decoration: underline; }
