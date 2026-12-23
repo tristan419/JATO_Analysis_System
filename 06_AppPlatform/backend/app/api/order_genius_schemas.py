@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -92,6 +92,11 @@ class BomTemplateFobAdjustment(BaseModel):
     materialCodes: list[str] = Field(min_length=1)
     countryCodes: list[str] = Field(min_length=1)
     deltaEur: float = Field(allow_inf_nan=False)
+
+
+class BomTemplatePhaseAdjustment(BomTemplateFobAdjustment):
+    validFrom: date
+    fingerprint: str | None = Field(default=None, min_length=1)
 
 
 class ColourSurchargeUpdate(BaseModel):

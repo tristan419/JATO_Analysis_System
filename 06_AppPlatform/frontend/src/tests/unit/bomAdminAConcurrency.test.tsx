@@ -142,6 +142,43 @@ describe("BOM Admin A load continuity", () => {
     expect(adjust).toHaveBeenCalledWith({ bomTemplate: "T-ET-**", materialCodes: ["T-ET"], countryCodes: ["CH", "GR"], deltaEur: 200 });
   });
 
+  it("previews each country and confirms a new phase without ever adjusting the default", async () => {
+    const response = bomResponse("ET");
+    vi.spyOn(api, "getBomAdmin").mockResolvedValue({ ...response, countries: ["CH", "GR"],
+      items: [{ ...response.items[0], fobByCountry: { CH: { baseFobEur: 15000 }, GR: { baseFobEur: 14300 } } }] });
+    const defaults = vi.spyOn(api, "adjustBomTemplateFobs");
+    const phases = vi.spyOn(api, "adjustBomTemplatePhases").mockResolvedValue({
+      fingerprint: "confirmed", changes: [
+        { countryCode: "CH", oldBaseEur: 15000, newBaseEur: 15200, validFrom: "2027-01-01",
+          validTo: null, previousFrom: "2026-03-01", periodId: null },
+        { countryCode: "GR", oldBaseEur: 14300, newBaseEur: 14500, validFrom: "2027-01-01",
+          validTo: "2027-06-30", previousFrom: "2026-01-01", periodId: "existing" },
+      ],
+    });
+    await act(async () => { render(<BomAdminPanel isAdmin={true} />); });
+    fireEvent.click(screen.getByRole("button", { name: /OMODA ET/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "New phase" }));
+    const quick = screen.getByRole("button", { name: "Preview phase" }).parentElement!;
+    fireEvent.click(within(quick).getByText("+200"));
+    expect(phases).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("New phase month"), { target: { value: "2027-01" } });
+    await act(async () => fireEvent.click(within(quick).getByText("+200")));
+    const params = { bomTemplate: "T-ET-**", countryCodes: ["CH", "GR"], materialCodes: ["T-ET"],
+      validFrom: "2027-01-01", deltaEur: 200 };
+    expect(phases).toHaveBeenCalledWith(params);
+    const dialog = within(screen.getByRole("dialog", { name: /New FOB phase/ }));
+    expect(dialog.getByText("15,200")).toBeTruthy();
+    expect(dialog.getByText("14,500")).toBeTruthy();
+    expect(dialog.getByText("2027-06-30")).toBeTruthy();
+    fireEvent.click(dialog.getByText("Cancel"));
+    expect(phases).toHaveBeenCalledTimes(1);
+    await act(async () => fireEvent.click(within(quick).getByText("+200")));
+    await act(async () => fireEvent.click(screen.getByText("Confirm phases")));
+    expect(phases).toHaveBeenLastCalledWith({ ...params, fingerprint: "confirmed" });
+    expect(defaults).not.toHaveBeenCalled();
+  });
+
   it("orders model groups by brand, numeric model and saved powertrain after reload", async () => {
     const identities: Array<[string, string, string]> = [
       ["JAECOO", "JAECOO5 HEV", "HEV"],
@@ -202,11 +239,15 @@ describe("BOM Admin A load continuity", () => {
     const response = bomResponse("OMODA5 BEV");
     Object.assign(response.items[0], {
       powertrain: "HEV", materialCode: "T71506JBWMH0008", bomTemplate: "T71506J**MH0008",
-      colourCode: "BW", colourHex: "", interiorColorName: "", fobByCountry: {},
+      colourCode: "BW", colourHex: "", interiorColorName: "", remark: "New interior",
+      fobByCountry: { SE: { baseFobEur: 15000, remark: "SE only" } },
       lifecycleStatus: "historical",
     });
     vi.spyOn(api, "getBomAdmin").mockResolvedValue(response);
     const create = vi.spyOn(api, "createMaterialSku").mockResolvedValue({ materialCode: "T71506JBWMH0011" });
+    const price = vi.spyOn(api, "updateBomTemplateFob").mockResolvedValue({
+      bomTemplate: "T71506J**MH0011", countryCode: "SE", baseFobEur: 15000, created: 1, updated: 0, cleared: 0, details: [],
+    });
     const update = vi.spyOn(api, "updateSkuMetadata");
     render(<BomAdminPanel isAdmin={true} />);
     await act(async () => { await Promise.resolve(); });
@@ -218,8 +259,9 @@ describe("BOM Admin A load continuity", () => {
     fireEvent.click(within(screen.getByLabelText("Draft lifecycle status")).getByRole("button", { name: "Active" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add" })); });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
-      materialCode: "T71506JBWMH0011", powertrain: "HEV", modelName: "OMODA5 BEV", lifecycleStatus: "active",
+      materialCode: "T71506JBWMH0011", powertrain: "HEV", modelName: "OMODA5 BEV", lifecycleStatus: "active", remark: "New interior",
     }));
+    expect(price).toHaveBeenCalledWith(expect.objectContaining({ countryCode: "SE", remark: "SE only" }));
     expect(response.items[0].powertrain).toBe("HEV");
     expect(response.items[0].lifecycleStatus).toBe("historical");
     expect(update).not.toHaveBeenCalled();

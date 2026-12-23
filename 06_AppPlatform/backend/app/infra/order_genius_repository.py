@@ -1315,6 +1315,87 @@ def save_country_template_fob_period(
     return row
 
 
+def adjust_template_phases(
+    session: Session, template: str, codes: list[str], countries: list[str], start: date,
+    delta: float, fingerprint: str | None, changed_by: str,
+) -> dict:
+    """Preview read-only; on confirmation rebuild the schedule before splitting the effective phase."""
+    baseline = get_latest_baseline(session)
+    if baseline is None:
+        raise LookupError("No material baseline")
+    lifecycle = get_bom_template_lifecycle(session, template, baseline.baseline_version_id)
+    if lifecycle["inconsistent"] or set(codes) != set(lifecycle["materials"]):
+        raise ValueError("Check the full template and its lifecycle before adjusting phases")
+    first, last = lifecycle["effectiveFrom"], lifecycle["effectiveTo"]
+    if (first and start < first) or (last and start > last):
+        raise ValueError("The new price must start within the material lifecycle")
+    if fingerprint:
+        session.execute(select(CountryTemplateFobPeriod).where(
+            CountryTemplateFobPeriod.bom_template == template, CountryTemplateFobPeriod.country_code.in_(countries),
+        ).order_by(CountryTemplateFobPeriod.country_code).with_for_update()).all()
+        session.execute(select(CountrySkuFobResolved).where(
+            CountrySkuFobResolved.material_code.in_(codes), CountrySkuFobResolved.country_code.in_(countries),
+        ).order_by(CountrySkuFobResolved.country_code).with_for_update()).all()
+    skus = lifecycle["rows"]
+    surcharges = resolve_colour_surcharges_for_skus(session, skus)
+    changes = []
+    for country in countries:
+        periods = list_country_template_fob_periods(session, country, template)
+        period = resolve_country_template_fob_period(session, country, template, start, periods=periods)
+        if periods:
+            if not period or period.base_fob_eur <= 0:
+                raise ValueError(f"{country}: no active price on {start}")
+            if period.valid_from == start:
+                raise ValueError(f"{country}: a phase already starts on {start}")
+            base, previous_from, end = float(period.base_fob_eur), period.valid_from, period.valid_to
+            colours = period.allowed_colour_codes
+        else:
+            # A first phase disables default fallback on every date, including earlier orders.
+            if not first:
+                raise ValueError(f"{country}: set the lifecycle start date before creating the first phase")
+            prices = list_fobs_for_country_material_codes(session, country, codes)
+            base = (_resolve_colour_surcharge_reprice_base(session, skus[0], next(iter(prices.values())))["baseFobEur"]
+                    if prices else None)
+            if not base:
+                raise ValueError(f"{country}: confirm a unique positive default base FOB")
+            previous_from, end = first, last
+            colours = list_default_colour_scopes(session, country).get(template)
+        for sku in skus:
+            if colours is not None and clean_text(sku.exterior_color_code).upper() not in colours:
+                continue
+            amount = surcharges[sku.material_sku_id].get("amount")
+            if amount is None:
+                raise ValueError(f"{country}: check the colour surcharge for {sku.material_code}")
+            if not periods:
+                row = prices.get(sku.material_code)
+                if not row or round(float(row.final_fob_eur), 2) != round(float(base) + float(amount), 2):
+                    raise ValueError(f"{country}: check the default price for {sku.material_code} before creating phases")
+        adjusted = round(float(base) + delta, 2)
+        if adjusted <= 0 or not math.isfinite(adjusted):
+            raise ValueError(f"{country}: adjusted base FOB must be positive")
+        changes.append({
+            "countryCode": country, "previousFrom": previous_from, "validFrom": start, "validTo": end,
+            "oldBaseEur": base, "newBaseEur": adjusted, "allowedColourCodes": colours,
+            "periodId": period.country_template_fob_period_id if period else None,
+            "rowVersion": period.row_version if period else None, "remark": period.remark if period else None,
+        })
+    digest = hashlib.sha256(json.dumps([template, sorted(codes), changes], default=str, sort_keys=True).encode()).hexdigest()
+    if fingerprint:
+        if fingerprint != digest:
+            raise ValueError("Prices or dates changed. Preview again")
+        for item in changes:
+            common = dict(country_code=item["countryCode"], bom_template=template, changed_by=changed_by,
+                          allowed_colour_codes=item["allowedColourCodes"], remark=item["remark"])
+            if item["previousFrom"] < start:
+                save_country_template_fob_period(session, **common, valid_from=item["previousFrom"],
+                    valid_to=start - timedelta(days=1), base_fob_eur=item["oldBaseEur"],
+                    period_id=item["periodId"], row_version=item["rowVersion"])
+                session.flush()
+            save_country_template_fob_period(session, **common, valid_from=start,
+                valid_to=item["validTo"], base_fob_eur=item["newBaseEur"])
+    return {"changes": changes, "fingerprint": digest}
+
+
 def delete_country_template_fob_period(
     session: Session,
     period_id: UUID,

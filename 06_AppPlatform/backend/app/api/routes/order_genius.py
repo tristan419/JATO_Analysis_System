@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.api.order_genius_schemas import (
     BomTemplateFobAdjustment,
+    BomTemplatePhaseAdjustment,
     ColourSurchargeUpdate,
     ExportRequest,
     PublishBaselineRequest,
@@ -1123,13 +1124,7 @@ def patch_bom_template_material_code(
     }
 
 
-@router.post("/bom-templates/adjust-fobs")
-def adjust_bom_template_fobs(
-    body: BomTemplateFobAdjustment,
-    session: Session = Depends(get_db_session),
-    user=Depends(require_min_role("admin")),
-) -> dict:
-    """Apply the same delta to explicitly selected country defaults in one transaction."""
+def _validated_fob_adjustment(body: BomTemplateFobAdjustment, session: Session, user) -> tuple[str, list[str], list[str], float]:
     template = clean_text(body.bomTemplate).upper()
     codes = [clean_text(code).upper() for code in body.materialCodes]
     countries = sorted({clean_text(code).upper() for code in body.countryCodes})
@@ -1140,6 +1135,38 @@ def adjust_bom_template_fobs(
     _validate_template_access(session, user, template)
     for country in countries:
         validate_country_access(session, user.name, user.role, country)
+    return template, codes, countries, delta
+
+
+@router.post("/bom-templates/adjust-fob-phases")
+def adjust_bom_template_phases(
+    body: BomTemplatePhaseAdjustment,
+    session: Session = Depends(get_db_session),
+    user=Depends(require_min_role("admin")),
+) -> dict:
+    template, codes, countries, delta = _validated_fob_adjustment(body, session, user)
+    if body.validFrom.day != 1:
+        raise HTTPException(400, "Choose the first day of a month. Each month must have a single base FOB.")
+    try:
+        result = repo.adjust_template_phases(session, template, codes, countries, body.validFrom, delta,
+                                             body.fingerprint, user.name)
+        if body.fingerprint:
+            session.commit()
+        return result
+    except (LookupError, ValueError, RuntimeError, IntegrityError) as exc:
+        session.rollback()
+        detail = "Price schedule changed. Preview again" if isinstance(exc, IntegrityError) else str(exc)
+        raise HTTPException(409, detail=f"{detail}. No countries were changed.") from exc
+
+
+@router.post("/bom-templates/adjust-fobs")
+def adjust_bom_template_fobs(
+    body: BomTemplateFobAdjustment,
+    session: Session = Depends(get_db_session),
+    user=Depends(require_min_role("admin")),
+) -> dict:
+    """Apply the same delta to explicitly selected country defaults in one transaction."""
+    template, codes, countries, delta = _validated_fob_adjustment(body, session, user)
     try:
         for country in countries:
             repo.update_bom_template_base_fob(
@@ -2178,6 +2205,7 @@ def create_material_sku(
         colour_tier=colour_tier,
         interior_color_name=interior_color_name,
         edition_tag=edition_tag,
+        remark=clean_text(body.get("remark")) or None,
         lifecycle_status=lifecycle_status,
         effective_from_date=effective_from,
         effective_to_date=effective_to,
