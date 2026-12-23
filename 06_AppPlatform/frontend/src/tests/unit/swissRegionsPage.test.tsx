@@ -433,6 +433,9 @@ it("uses a shared rolling window across years, moves its endpoint and never make
   const slider = await screen.findByLabelText("Registration end");
   expect(screen.getByText("Rolling 12").getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText("2025-12 — 2026-11")).toBeTruthy();
+  const firstMonth = screen.getByRole("combobox", { name: "First registration month" }) as HTMLSelectElement;
+  expect(firstMonth.selectedOptions[0].textContent).toBe("2025-12");
+  expect((screen.getByRole("combobox", { name: "Registration month" }) as HTMLSelectElement).selectedOptions[0].textContent).toBe("2026-11");
   expect(screen.getByLabelText("Zürich · 90")).toBeTruthy();
   const verdict = await screen.findByLabelText("Competitor performance");
   expect(verdict.querySelector("tbody tr td:nth-child(3)")?.textContent).toBe("90");
@@ -449,6 +452,8 @@ it("uses a shared rolling window across years, moves its endpoint and never make
   fireEvent.change(slider, { target: { value: "10" } });
   fireEvent.click(screen.getByText("Rolling 12"));
   expect(screen.getByText(/Missing 2025-10/)).toBeTruthy();
+  expect(firstMonth.value).toBe("2025-10");
+  expect(firstMonth.selectedOptions[0].disabled).toBe(true);
   expect(screen.getByLabelText("Zürich · —")).toBeTruthy();
   fireEvent.click(screen.getByText("Latest month"));
   fireEvent.click(screen.getByText("YTD"));

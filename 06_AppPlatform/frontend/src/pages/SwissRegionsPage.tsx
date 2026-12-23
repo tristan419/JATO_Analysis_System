@@ -661,15 +661,19 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
                     onChange={e => changeRange(periods[Math.min(e.target.valueAsNumber, startIndex)], periods[e.target.valueAsNumber])} />
                 </div>
                 <div>
-                  <input type="month" aria-label="First registration month" min={periods[0]} max={period} value={start}
-                    onChange={e => changeRange(e.target.value, period)} />
+                  <select aria-label="First registration month" value={start} onChange={e => changeRange(e.target.value, period)}>
+                    {!periods.includes(start) && <option disabled value={start}>{start}</option>}
+                    {periods.slice(0, endIndex + 1).map(key => <option key={key}>{key}</option>)}
+                  </select>
                   <span>to</span>
-                  <input type="month" aria-label="Registration month" min={periods[0]} max={latest} value={period}
+                  <select aria-label="Registration month" value={period}
                     onChange={e => {
                       const value = e.target.value;
                       if (typeof mode !== "string") changeRange(value < start ? value : start, value);
                       else if (periods.includes(value)) setMonth(value);
-                    }} />
+                    }}>
+                    {periods.map(key => <option key={key}>{key}</option>)}
+                  </select>
                 </div>
                 {missing.length > 0 && <small role="status">Missing {missing.join(", ")}. Period total unavailable.</small>}
               </div>}

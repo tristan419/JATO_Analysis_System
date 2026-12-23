@@ -243,8 +243,8 @@
   appearance: none; width: 15px; height: 15px; border: 2px solid white; border-radius: 50%;
   background: #1663c7; box-shadow: 0 0 0 1px #1663c7;
 }
-.swiss-time input[type=month], .swiss-time button:disabled { font: inherit; color: inherit; }
-.swiss-time input[type=month] { min-width: 0; width: min(45%, 140px); border: 1px solid #dde5ee; border-radius: 5px; padding: 2px; }
+.swiss-time select, .swiss-time button:disabled { font: inherit; color: inherit; }
+.swiss-time select { min-width: 0; width: min(45%, 140px); border: 1px solid #dde5ee; border-radius: 5px; padding: 4px; background: white; }
 .swiss-time button:not(.swiss-switch button) { border: none; background: none; color: #175ec2; font: inherit; cursor: pointer; }
 .swiss-time button:disabled { opacity: .5; }
 .swiss-time small { color: #935200; }
