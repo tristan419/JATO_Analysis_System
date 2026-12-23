@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SwissRegionsPage from "../../pages/SwissRegionsPage";
@@ -376,7 +376,7 @@ it("filters the CH map, keeps the selected canton and resets without reloading t
     return { months: { "2026-11": { cars: { ZH: count } } }, options };
   });
   render(<SwissRegionsPage />);
-  fireEvent.click(screen.getByText("Canton registrations"));
+  fireEvent.click(await screen.findByText("Canton registrations"));
   const canton = await screen.findByRole("button", { name: "Zürich · 105" });
   fireEvent.click(canton);
   fireEvent.click(screen.getByLabelText("Expand registration filters"));
@@ -399,8 +399,11 @@ it("filters the CH map, keeps the selected canton and resets without reloading t
   expect(JSON.parse(calls()[1][1].body)).toEqual({
     origin: ["中系"], make: ["A"], powertrain: ["BEV", "HEV"], segment: ["SUV C及以上", "Car C及以上"],
   });
-  expect(request.mock.calls.at(-1)?.[0]).toContain("mix_canton=ZH");
-  expect(request.mock.calls.at(-1)?.[1].body).toBe(calls()[1][1].body);
+  await waitFor(() => {
+    const mix = request.mock.calls.filter(([url]) => url.endsWith("?mix_canton=ZH")).at(-1);
+    expect(mix?.[1].body).toBe(calls()[1][1].body);
+    expect(mix?.[1].signal.aborted).toBe(false);
+  });
   fireEvent.click(screen.getByText("Reset filters"));
   expect(screen.getByRole("button", { name: "Zürich · 105" })).toBeTruthy();
   expect(calls()).toHaveLength(2);
@@ -786,9 +789,12 @@ it("identifies partial networks and soft launches without mixing them into confi
   const kia = salesSites(["KIA"], "", "", false);
   expect(kia.some(site => site.name.includes("Keigel") && site.address.includes("Pratteln"))).toBe(false);
   expect(salesSites(["BYD"], "", "Pratteln", false)).toHaveLength(1);
-  expect(screen.getByText(/83 \/ 84 matched/)).toBeTruthy();
+  expect(screen.getByText(/84 \/ 84 matched/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText(/Matched sites only/));
-  expect(screen.getByText("83 sites")).toBeTruthy();
+  expect(screen.getByText("84 sites")).toBeTruthy();
+  const praz = salesSites(["KIA"], "FR", "Montbrelloz", false, true);
+  expect(praz).toHaveLength(1);
+  expect(praz[0].listings[0].url).toBe("https://www.garage-du-praz.ch/");
   expect(salesSites(["BYD"], "", "", false, true)).toHaveLength(19);
   expect(populationReach(population, kia, 20).reached).toBe(network.brands.find(b => b.make === "KIA")?.residents20km);
   expect(salesSites(["KIA", "BYD"], "VD", "Saint-Sulpice", true)).toHaveLength(1);
