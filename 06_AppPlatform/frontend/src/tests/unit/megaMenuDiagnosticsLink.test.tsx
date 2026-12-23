@@ -52,6 +52,19 @@ describe("MegaMenu route diagnostics entry", () => {
     vi.clearAllMocks();
   });
 
+  it("uses English only for SwissDeck and restores bilingual navigation on exit", () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={["/market/swiss-regions/?q=CH"]}><MegaMenu /></MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Market Scan" }));
+    expect(screen.getByRole("menuitem", { name: "MSRP Monitor" }).getAttribute("href")).toBe("/market/msrp-monitor");
+    expect(screen.queryByRole("menuitem", { name: "SwissDeck" })).toBeNull(); // SE-only editor
+    expect(container.innerHTML).not.toMatch(/\p{Script=Han}/u);
+    expect(container.querySelector("[class$='-sublabel']")).toBeNull();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Overview" }));
+    expect(screen.getByRole("button", { name: /Market Scan\s*市场扫描/ })).toBeTruthy();
+  });
+
   it("warms just the intended page, not links passed over or a closed menu", () => {
     vi.useFakeTimers();
     render(<MemoryRouter initialEntries={["/dashboard"]}><MegaMenu /></MemoryRouter>);

@@ -10,12 +10,12 @@ type Entry = { code: string; position: [number, number]; label: string; weight: 
 function sample(rows: (string | number)[][], prefix = ""): Entry[] {
   return rows.map(([x, y, title, code]) => ({
     position: [Number(x), Number(y)], code: String(code), weight: 1,
-    label: typeof title === "string" ? prefix + title : "公共充电站样本",
+    label: typeof title === "string" ? prefix + title : "Charging station sample",
   }));
 }
 
 export const malls = sample(retail.points);
-export const districts = sample(retail.districts, "商业街区 · ");
+export const districts = sample(retail.districts, "Retail area · ");
 export const contextPoints: Record<ContextKey, Entry[]> = {
   population: Object.entries(weights).flatMap(([code, cells]) => cells.map(([x, y, weight]): Entry =>
     ({ code, position: [x, y], label: "", weight }))),

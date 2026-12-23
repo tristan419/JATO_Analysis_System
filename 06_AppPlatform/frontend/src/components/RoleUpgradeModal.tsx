@@ -7,9 +7,10 @@ interface Props {
   currentRole: string;
   onClose: () => void;
   kind?: "role" | "brands";
+  englishOnly?: boolean;
 }
 
-export function RoleUpgradeModal({ currentRole, onClose, kind = "role" }: Props) {
+export function RoleUpgradeModal({ currentRole, onClose, kind = "role", englishOnly = false }: Props) {
   const [role, setRole] = useState("editor");
   const [reason, setReason] = useState("");
   const [brands, setBrands] = useState<string[]>([]);
@@ -22,10 +23,10 @@ export function RoleUpgradeModal({ currentRole, onClose, kind = "role" }: Props)
     try {
       const res = await api.requestRoleUpgrade({ requested_role: role, reason,
         ...(kind === "brands" ? { requestedBrands: brands } : {}) });
-      setMsg(`申请已提交。当前状态: ${(res as Record<string,unknown>).status}`);
+      setMsg(englishOnly ? "Request submitted." : `申请已提交。当前状态: ${(res as Record<string,unknown>).status}`);
       setStatus("done");
     } catch (err) {
-      setMsg(err instanceof Error ? err.message : "提交失败");
+      setMsg(englishOnly ? "Could not submit the request. Try again." : err instanceof Error ? err.message : "提交失败");
       setStatus("error");
     }
   };
@@ -34,7 +35,7 @@ export function RoleUpgradeModal({ currentRole, onClose, kind = "role" }: Props)
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 400 }}>
         <div className="modal-header">
-          <h3>{kind === "brands" ? "Request brand access / 申请品牌权限" : "申请权限升级"}</h3>
+          <h3>{kind === "brands" ? "Request brand access / 申请品牌权限" : englishOnly ? "Request Upgrade" : "申请权限升级"}</h3>
           <button className="btn btn-sm" onClick={onClose}>×</button>
         </div>
         <div className="modal-body">
@@ -43,7 +44,7 @@ export function RoleUpgradeModal({ currentRole, onClose, kind = "role" }: Props)
           ) : (
             <>
               <div className="form-group">
-                <label>当前角色: <strong>{currentRole}</strong></label>
+                <label>{englishOnly ? "Current role" : "当前角色"}: <strong>{currentRole}</strong></label>
               </div>
               <div className="form-group">
                 {kind === "brands" ? <>
@@ -58,25 +59,25 @@ export function RoleUpgradeModal({ currentRole, onClose, kind = "role" }: Props)
                   </div>
                   <p className="text-muted">Admin approval assigns brands, not a new role. / 批准仅分配品牌，不提升角色。</p>
                 </> : <>
-                <label>申请角色</label>
+                <label>{englishOnly ? "Requested role" : "申请角色"}</label>
                 <select className="input" value={role} onChange={(e) => setRole(e.target.value)}>
-                  {currentRole === "viewer" && <option value="editor">Editor（编辑者）</option>}
+                  {currentRole === "viewer" && <option value="editor">{englishOnly ? "Editor" : "Editor（编辑者）"}</option>}
                 </select>
                 <p style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>
-                  Admin 权限只能由现有管理员在 Access Control 中手动分配。
+                  {englishOnly ? "Only an admin can grant admin access." : "Admin 权限只能由现有管理员在 Access Control 中手动分配。"}
                 </p>
                 </>}
               </div>
               <div className="form-group">
-                <label>申请理由</label>
-                <textarea className="input" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="请简述申请理由..." />
+                <label>{englishOnly ? "Reason" : "申请理由"}</label>
+                <textarea className="input" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={englishOnly ? "Why do you need access?" : "请简述申请理由..."} />
               </div>
               {status === "error" && <div className="alert alert-error">{msg}</div>}
               <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                 <button className="btn btn-primary" onClick={submit} disabled={status === "loading" || (kind === "brands" && (!brands.length || !reason.trim()))}>
-                  {status === "loading" ? "提交中..." : "提交申请"}
+                  {englishOnly ? (status === "loading" ? "Submitting…" : "Submit request") : (status === "loading" ? "提交中..." : "提交申请")}
                 </button>
-                <button className="btn btn-secondary" onClick={onClose}>取消</button>
+                <button className="btn btn-secondary" onClick={onClose}>{englishOnly ? "Cancel" : "取消"}</button>
               </div>
             </>
           )}
