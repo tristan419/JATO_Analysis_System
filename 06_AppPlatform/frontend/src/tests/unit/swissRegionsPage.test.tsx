@@ -53,6 +53,16 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   expect(screen.getByText(/GE · O&J · Planned 2027-02 · Approximate/)).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Search planned sites"), { target: { value: "8001" } });
   expect(screen.getByText("1 site")).toBeTruthy();
+  const site = screen.getByRole("button", { name: /Garage A/ });
+  const panel = screen.getByRole("complementary", { name: "O&J planned sites" });
+  panel.scrollTop = 320;
+  fireEvent.click(site);
+  expect(panel.scrollTop).toBe(0);
+  expect(screen.getByLabelText("Site details").textContent).toContain("8001 Zürich");
+  expect(screen.getByRole("link", { name: /Directions/ }).getAttribute("href")).toContain("destination=47.37,8.54");
+  fireEvent.click(screen.getByRole("button", { name: "Close site details" }));
+  expect(screen.queryByLabelText("Site details")).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("Search planned sites").value).toBe("8001");
   const reach = populationReach(population, [{ lat: 47.37, lon: 8.54 }], 20);
   expect(await screen.findByText(new RegExp(reach.reached.toLocaleString("en-US") + " people"))).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "GE" } });
@@ -1779,12 +1789,11 @@ it("handles lookup failure without claiming the business is an authorized dealer
   expect(await screen.findByText(/No canton reports published/)).toBeTruthy();
 });
 
-it("links admins to the shared monthly update page instead of a second uploader", async () => {
+it("keeps monthly imports in Data Ops, without an extra map footer entry even for admins", async () => {
   user.role = "admin";
   render(<MemoryRouter><SwissRegionsPage /></MemoryRouter>);
   fireEvent.click(screen.getByText("Canton registrations"));
   await screen.findByText(/No canton reports published/);
-  expect(screen.getByRole("link", { name: /JATO Monthly Update/ }).getAttribute("href"))
-    .toBe("/data/jato-monthly-update");
+  expect(screen.queryByRole("link", { name: /JATO Monthly Update/ })).toBeNull();
   expect(screen.queryByLabelText(/Upload Data Export/)).toBeNull();
 });

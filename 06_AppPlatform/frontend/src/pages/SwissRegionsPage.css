@@ -287,6 +287,39 @@
 .swiss-tools .swiss-gap-controls label { display: flex; gap: 4px; align-items: center; margin: 0; cursor: pointer; }
 .swiss-tools textarea { width: 100%; padding: 10px; resize: vertical; }
 .swiss-tools [role="alert"] { color: var(--c-danger); }
+.swiss-network .swiss-detail header { display: flex; align-items: start; justify-content: space-between; gap: 8px; }
+.swiss-network .swiss-detail header button {
+  flex: none; border: 0; background: white; border-radius: 50%; cursor: pointer;
+  width: 26px; height: 26px; color: #254268; font-size: 18px;
+}
+@media (min-width: 1100px) {
+  .swiss-workspace:has(> .swiss-live[data-network="true"]) {
+    position: relative; isolation: isolate; overflow: hidden; border-radius: 16px;
+    box-shadow: 0 2px 14px #1537551a;
+  }
+  .swiss-workspace:has(> .swiss-live[data-network="true"]) > .filter-sidebar {
+    z-index: 1; margin: 14px 0 14px 14px; border-radius: 14px; max-height: max(512px, calc(100dvh - 153px));
+  }
+  .swiss-live[data-network="true"] {
+    overflow: visible; background: transparent; box-shadow: none; border-radius: 0;
+    padding: 14px; box-sizing: border-box;
+  }
+  .filter-sidebar + .swiss-live[data-network="true"] { padding-left: 0; }
+  .swiss-live[data-network="true"] .swiss-streets { position: absolute; inset: 0; z-index: 0; }
+  .swiss-live[data-network="true"] :is(.swiss-network, .swiss-list) {
+    min-width: 0; background: #fffffffa; border-radius: 14px;
+    box-shadow: 0 2px 5px #102d461a, 0 8px 26px #102d4621; overscroll-behavior: contain;
+  }
+  .swiss-streets .swiss-modes {
+    left: calc(var(--map-left, 0px) + 14px);
+    max-width: calc(100% - var(--map-left, 0px) - var(--map-right, 0px) - 80px);
+  }
+  .swiss-streets :is(.swiss-nearby, [role="alert"]) {
+    left: calc((100% + var(--map-left, 0px) - var(--map-right, 0px)) / 2);
+  }
+  .swiss-streets .maplibregl-ctrl-bottom-right { right: calc(var(--map-right, 0px) + 6px); }
+  .swiss-streets .maplibregl-ctrl-bottom-left { left: calc(var(--map-left, 0px) + 6px); }
+}
 @media (max-width: 760px) {
   .crud-shell.swiss-page { padding: 10px; gap: 10px; }
   .swiss-switch button { padding: 7px 10px; font-size: 13px; }

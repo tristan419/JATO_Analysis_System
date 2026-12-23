@@ -415,10 +415,10 @@ export default function SwissRegionsPage(): ReactElement {
         <Link className="btn btn-primary" to="/login?redirect=%2Fmarket%2Fswiss-regions">Sign in to SwissDeck</Link>}
     </p>;
   }
-  return <SwissMap key={user?.username} admin={admin} />;
+  return <SwissMap key={user?.username} />;
 }
 
-function SwissMap({ admin }: { admin: boolean }): ReactElement {
+function SwissMap(): ReactElement {
   const [report, setReport] = useState<Dataset | null>(null);
   const [loadError, setLoadError] = useState<string>("");
   const [collapsed, setCollapsed] = useState(true);
@@ -793,8 +793,5 @@ function SwissMap({ admin }: { admin: boolean }): ReactElement {
       </label>
       {invalid > 0 && <p role="alert">{invalid} invalid or out-of-range.</p>}
     </details>}
-    {registrations && admin && <Link to="/data/jato-monthly-update">
-      JATO Monthly Update
-    </Link>}
   </section>;
 }

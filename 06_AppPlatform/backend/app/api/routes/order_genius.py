@@ -2516,6 +2516,26 @@ def get_material_timeline(
     return result
 
 
+@router.get("/material-timeline/search")
+def search_material_timeline(
+    countries: str = Query(min_length=2, max_length=239),
+    search: str = Query(min_length=1, max_length=160),
+    session: Session = Depends(get_db_session),
+    user=Depends(require_roles("order_filler", "editor", "admin", "developer")),
+) -> dict:
+    """Search all selected markets once; never return BOM prices or administrator details."""
+    codes = {code.strip().upper() for code in countries.split(",")}
+    if any(len(code) != 2 or not code.isalpha() for code in codes) or not search.strip():
+        raise HTTPException(400, "Choose valid countries and enter a search term.")
+    for code in sorted(codes):
+        validate_country_access(session, user.name, user.role, code)
+    matches = repo.list_all_material_skus_for_admin(
+        session, country_code=codes, search=search.strip(), allowed_brands=ordering_brands(session, user), limit=None,
+        positive_fob_only=True,
+    )
+    return {"materialCodes": [sku.material_code for sku in matches if sku.bom_template]}
+
+
 @router.post("/wvta-reference")
 def post_wvta_reference(
     body: dict,

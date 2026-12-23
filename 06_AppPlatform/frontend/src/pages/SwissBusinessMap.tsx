@@ -210,6 +210,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
   const [networkMode, setNetworkMode] = useState<PointMode>("cluster");
   const [gridMetres, setGridMetres] = useState(20000);
   const [gridNumbers, setGridNumbers] = useState(false);
+  const sitePanel = useRef<HTMLElement>(null);
   const [focus, setFocus] = useState<Business>();
   const display = network ? networkMode : mode;
   const gridSize = network ? gridMetres : metres;
@@ -249,8 +250,26 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
     instance.on("error", () => setMapError(true));
     instance.on("load", () => { setReady(true); setMapError(false); });
     instance.on("idle", () => setMapError(false));
-    const observer = new ResizeObserver(() => instance.resize());
-    observer.observe(canvas.current);
+    // Keep the camera and controls inside the gap between the two floating panels.
+    const surface = canvas.current;
+    const live = surface.closest(".swiss-live")!;
+    const resize = (): void => {
+      const rect = surface.getBoundingClientRect();
+      const start = sitePanel.current?.getBoundingClientRect().right ?? rect.left;
+      const end = live.querySelector(".swiss-list")?.getBoundingClientRect().left ?? rect.right;
+      const floating = sitePanel.current && end - start > 120;
+      const left = floating ? Math.max(0, Math.ceil(start - rect.left)) : 0;
+      const right = floating ? Math.max(0, Math.ceil(rect.right - end)) : 0;
+      surface.parentElement?.style.setProperty("--map-left", left + "px");
+      surface.parentElement?.style.setProperty("--map-right", right + "px");
+      const padding = instance.getPadding();
+      if (left !== padding.left || right !== padding.right) instance.setPadding({ left, right, top: 0, bottom: 0 });
+      instance.resize();
+    };
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(surface);
+    observer.observe(live);
     return () => { observer.disconnect(); map.current = null; instance.remove(); };
   }, []);
 
@@ -345,6 +364,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
     view.setPaintProperty("borders", "line-width", ["case", ["==", ["get", "code"], selected], 3, 0.7]);
     const click = (event: MapLayerMouseEvent): void => {
       if (layer.network && !picking) {
+        if (!shade || event.originalEvent.detail > 1) return;
         const target = display === "grid" ? "site-cells" : "site-points";
         if (view.getLayer(target) && view.queryRenderedFeatures(event.point, { layers: [target] }).length) return;
       }
@@ -358,7 +378,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
         layer.showShops();
         return;
       }
-      if (typeof code === "string") select(code === selected ? "" : code);
+      if (typeof code === "string" && code !== selected) select(code);
     };
     view.on("click", "cantons", click);
     return () => { view.off("click", "cantons", click); };
@@ -398,7 +418,8 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
 
   function locateSales(place: Business): void {
     setFocus(place);
-    map.current?.easeTo({ center: [place.lon, place.lat], zoom: 14, duration: 300 });
+    if (sitePanel.current) sitePanel.current.scrollTop = 0;
+    map.current?.easeTo({ center: [place.lon, place.lat], zoom: Math.max(14, map.current.getZoom()), duration: 300 });
   }
 
   useEffect(() => {
@@ -524,7 +545,7 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
     {dealers.map((place, index) => placeButton(place, index))}
   </>;
   return <section className="swiss-live" data-network={nationwide} aria-label="Swiss business map">
-    {network && layer && <aside className="swiss-places swiss-network" aria-label={plan ? "O&J planned sites" : "Competitor network"}>
+    {network && layer && <aside ref={sitePanel} className="swiss-places swiss-network" aria-label={plan ? "O&J planned sites" : "Competitor network"}>
       <div className="swiss-network-heading">
         <div><small>{plan ? "O&J · Planned, not open" : "SALES NETWORK · " + (selectedBrands.length === 1 ? selectedBrands[0].asOf ?? sales.asOf : "CH")}</small><h2>{layer.name || "Switzerland"}{showSites && ` · ${matching.length} ${overlay ? "competitor " : ""}${matching.length === 1 ? "site" : "sites"}`}</h2></div>
         <button type="button" onClick={() => {
@@ -534,6 +555,30 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
           map.current?.fitBounds([[5.94, 45.8], [10.5, 47.84]], { padding: 26, duration: 300 });
         }}>Reset view</button>
       </div>
+      {focused && <section className="swiss-detail" aria-label="Site details">
+        <header>
+          <h2>{focused.name}</h2>
+          <button type="button" aria-label="Close site details" onClick={() => setFocus(undefined)}>×</button>
+        </header>
+        <p>{focused.address}</p>
+        {"listings" in focused && focused.listings.map(item => {
+          const make = sales.brands.find(b => b.make === item.make);
+          return <p key={item.make}><a target="_blank" rel="noreferrer" href={item.url ?? make?.url}>{make?.name} ↗</a> · {item.name}{item.matched === false && " · Check address"}{item.softLaunch && " · Soft launch"}
+            {make?.partial && item.url && (/\.kia\.ch\//.test(item.url) ? " · Brand website" : " · Dealer website")}</p>;
+        })}
+        {"multiplePins" in focused && focused.multiplePins && <small>Pins differ. Select one brand for its exact location.</small>}
+        {"service" in focused && <small>O&J · {focused.service}</small>}
+        <div><button onClick={() => {
+          streetCamera.current = { center: [focused.lon, focused.lat], zoom: 13.7 };
+          setQuery("");
+          void find(focused, false);
+          layer.showShops();
+        }}>Search nearby</button>
+        <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(focused.name + ", " + focused.address)}
+          target="_blank" rel="noopener noreferrer">Google Maps ↗</a>
+        <a href={`https://www.google.com/maps/dir/?api=1&destination=${focused.lat},${focused.lon}`}
+          target="_blank" rel="noopener noreferrer">Directions ↗</a></div>
+      </section>}
       <div className="swiss-layers" role="group" aria-label="Map layers">
         {(Object.keys(layerNames) as LayerKey[]).map(key =>
           <label key={key} title={key === "planned" && !network.hasPlan ? "No planned sites with coordinates" : layerNames[key]}>
@@ -593,24 +638,6 @@ export default function SwissBusinessMap({ dealers, layer, navigation, cantonLin
       <div className="swiss-legend">
         {region && <button onClick={() => layer.select("")}>Clear {region} ×</button>}
       </div>
-      {focused && <section className="swiss-detail" aria-label="Site details">
-        <h2>{focused.name}</h2><p>{focused.address}</p>
-        {"listings" in focused && focused.listings.map(item => {
-          const make = sales.brands.find(b => b.make === item.make);
-          return <p key={item.make}><a target="_blank" rel="noreferrer" href={item.url ?? make?.url}>{make?.name} ↗</a> · {item.name}{item.matched === false && " · Check address"}{item.softLaunch && " · Soft launch"}
-            {make?.partial && item.url && (/\.kia\.ch\//.test(item.url) ? " · Brand website" : " · Dealer website")}</p>;
-        })}
-        {"multiplePins" in focused && focused.multiplePins && <small>Pins differ. Select one brand for its exact location.</small>}
-        {"service" in focused && <small>{focused.service}</small>}
-        <div><button onClick={() => {
-          streetCamera.current = { center: [focused.lon, focused.lat], zoom: 13.7 };
-          setQuery("");
-          void find(focused, false);
-          layer.showShops();
-        }}>Search nearby</button>
-        <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(focused.name + ", " + focused.address)}
-          target="_blank" rel="noopener noreferrer">Google Maps ↗</a></div>
-      </section>}
       {showSites && <><div className="swiss-hits">
         {!matching.length && <p role="status">{plan ? "No matching planned sites." : "No verified sites match these filters."}</p>}
         {(showAll ? visible : visible.slice(0, 30)).map(site => <button key={site.name + ":" + site.address} aria-pressed={site === focused} onClick={() => locateSales(site)}>

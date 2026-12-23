@@ -2551,6 +2551,7 @@ def list_all_material_skus_for_admin(
     limit: int | None = 500,
     allowed_brands: set[str] | None = None,
     country_month: tuple[date, date] | None = None,
+    *, positive_fob_only: bool = False,
 ) -> list[MaterialSkuMaster]:
     """List SKUs with optional filters for the BOM admin panel.
 
@@ -2593,7 +2594,7 @@ def list_all_material_skus_for_admin(
             stmt = stmt.where(expression)
     if country_code:
         countries = [country_code] if isinstance(country_code, str) else sorted(country_code)
-        materials = {code for country in countries for code in list_active_fob_material_codes(session, country)}
+        materials = list_active_fob_material_codes(session, country_code, positive_fob_only=positive_fob_only)
         if country_month:
             # A monthly download can also rely on explicit country/SKU evidence without a current quote.
             first, last = country_month
@@ -5093,19 +5094,23 @@ def list_fob_by_country(
 
 def list_active_fob_material_codes(
     session: Session,
-    country_code: str,
+    country_code: str | set[str],
     payment_term_code: str | None = None,  # kept for API compat, no longer filters
+    *, positive_fob_only: bool = False,
 ) -> set[str]:
+    countries = [country_code] if isinstance(country_code, str) else sorted(country_code)
     defaults = {row[0] for row in session.execute(
         select(CountrySkuFobResolved.material_code).where(
-            CountrySkuFobResolved.country_code == country_code,
+            CountrySkuFobResolved.country_code.in_(countries),
             CountrySkuFobResolved.is_active == True,
+            *([CountrySkuFobResolved.final_fob_eur > 0] if positive_fob_only else []),
         )
     ).all()}
     period_materials = session.execute(select(MaterialSkuMaster.material_code).where(
         MaterialSkuMaster.bom_template.in_(select(CountryTemplateFobPeriod.bom_template).where(
-            CountryTemplateFobPeriod.country_code == country_code,
+            CountryTemplateFobPeriod.country_code.in_(countries),
             CountryTemplateFobPeriod.status == "active",
+            *([CountryTemplateFobPeriod.base_fob_eur > 0] if positive_fob_only else []),
         )),
     )).scalars().all()
     return defaults | set(period_materials)

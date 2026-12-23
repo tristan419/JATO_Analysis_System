@@ -65,7 +65,7 @@ export function timelineBar(node: MaterialTimelineNode, from: number, to: number
   const end = Math.min(right, node.effectiveTo ? day(node.effectiveTo) + 86400000 : right);
   return end <= start ? null : { left: `${100 * (start - left) / (right - left)}%`, width: `${100 * (end - start) / (right - left)}%` };
 }
-function visibleRows(data: MaterialTimelineResponse[], selectionRows: Props["selectionRows"]): TimelineRow[] {
+function visibleRows(data: MaterialTimelineResponse[], selectionRows: Props["selectionRows"], matches?: Set<string>): TimelineRow[] {
   const rows = new Map<string, TimelineRow>();
   for (const response of data) {
     const visible = new Set(response.nodes.filter(n => !selectionRows || selectionRows.some(row =>
@@ -79,6 +79,7 @@ function visibleRows(data: MaterialTimelineResponse[], selectionRows: Props["sel
       } }
     }
     for (const node of response.nodes.filter(n => visible.has(n.bomTemplate))) {
+      if (matches && !node.materialCodes.some(code => matches.has(code))) continue;
       const target = response.links.find(link => link.from === node.bomTemplate)?.to;
       const id = JSON.stringify([node.brand, node.modelName, node.version, node.bomTemplate, node.effectiveFrom, node.effectiveTo, node.issues, target]);
       const existing = rows.get(id);
@@ -110,6 +111,18 @@ function calendarLanes(data: MaterialTimelineResponse[], visible: TimelineRow[])
   lanes.sort((a, b) => rows.indexOf(a.members[0]) - rows.indexOf(b.members[0]));
   return lanes;
 }
+function NoticeSearch({ onSearch }: { onSearch: (value: string) => void }) {
+  const [input, setInput] = useState("");
+  useEffect(() => {
+    if (!input.trim()) { onSearch(""); return; }
+    const timer = window.setTimeout(() => onSearch(input.trim()), 350);
+    return () => window.clearTimeout(timer);
+  }, [input, onSearch]);
+  return <input type="search" aria-label="Search Notice Board" className="mw-notice-search" maxLength={160}
+    placeholder="Search material, brand, model, trim, powertrain or status"
+    title="Example: OMODA4, JAECOO7, HEV, active" value={input} onChange={e => setInput(e.target.value)} />;
+}
+
 export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
   const { language, setLanguage, t } = useAssetLanguage();
   const [expanded, setExpanded] = useState(false);
@@ -132,33 +145,50 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
     }).catch(() => { if (current) setLoad({ scope, data: [], error: true }); });
     return () => { current = false; };
   }, [scope, countryKey, showWvta, revision, bomEditing]);
-  const ready = !bomEditing && load.scope === scope;
+  const [query, setQuery] = useState("");
+  const [result, setResult] = useState<{ key: string; matches: Set<string> | null }>();
+  const searchKey = JSON.stringify([authorizationKey, countryKey, revision, query]);
+  useEffect(() => {
+    if (!query || !countryKey || bomEditing) return;
+    const controller = new AbortController();
+    void api.searchMaterialTimeline(countryKey, query, controller.signal).then(({ materialCodes }) => {
+      if (!controller.signal.aborted) setResult({ key: searchKey, matches: new Set(materialCodes) });
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult({ key: searchKey, matches: null });
+    });
+    return () => controller.abort();
+  }, [query, countryKey, searchKey, bomEditing]);
+  const searching = Boolean(query && countryKey);
+  const ready = !bomEditing && load.scope === scope && (!searching || result?.key === searchKey);
+  const failed = load.error || (searching && result?.matches === null);
+  const matches = searching ? result?.matches : undefined;
   const data = ready ? load.data : [];
   const today = data[0]?.today ?? new Date().toISOString().slice(0, 10);
   const now = monthIndex(today), minimum = now - 36, maximum = now + 36;
   const from = range?.anchor === today ? range.from : now - 3, to = range?.anchor === today ? range.to : now;
   const setWindow = (left: number, right: number): void => setRange({ anchor: today, from: left, to: right });
-  const rows = useMemo(() => visibleRows(data, selectionRows), [data, selectionRows]);
+  const rows = useMemo(() => matches === null ? [] : visibleRows(data, selectionRows, matches), [data, selectionRows, matches]);
   const notices = useMemo(() => {
     const all = data.flatMap(item => item.notices ?? []);
-    return selectionRows ? all.filter((notice: MaterialNotice) => rows.some(({ node, countries }) =>
+    return selectionRows || matches ? all.filter((notice: MaterialNotice) => rows.some(({ node, countries }) =>
       countries.includes(notice.countryCode) && node.brand === notice.brand && node.modelName === notice.modelName
       && (node.bomTemplate === notice.bomTemplate || node.bomTemplate === notice.target),
     )) : all;
-  }, [data, rows, selectionRows]);
+  }, [data, rows, selectionRows, matches]);
   const lanes = useMemo(() => expanded ? calendarLanes(data, rows) : [], [expanded, data, rows]);
   const openAssets = (nodes: MaterialTimelineNode[], compare = false): void => onOpenAssets({ materials: nodes.map(({ brand, modelName, bomTemplate }) => ({ brand, modelName, bomTemplate })), compare });
   const months = Array.from({ length: to - from + 1 }, (_, i) => from + i);
   const pan = (direction: number): void => { const offset = Math.min(Math.max(direction * months.length, minimum - from), maximum - to); setWindow(from + offset, to + offset); };
   return <section className={`mw-board${expanded ? "" : " is-collapsed"}`} aria-label={t("Notice Board", "物料公告")}>
     <header className="mw-toolbar"><button type="button" className="mw-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "▾" : "▸"} {t("Notice Board", "物料公告")}</button>
-      {!ready ? <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} /> : <span className="mw-muted" role="status">{load.error ? t("Read failed", "读取失败") : `${rows.length} ${t("materials", "基准物料")}`}</span>}
+      <NoticeSearch onSearch={setQuery} />
+      {!ready ? <LoadingSurface mode="inline" label={t("Loading…", "读取中…")} /> : <span className="mw-muted" role="status">{failed ? t("Read failed", "读取失败") : `${rows.length} ${t("materials", "基准物料")}`}</span>}
       <span className="mw-spacer" />
       <button type="button" aria-label={t("Reload", "重读")} onClick={() => setRevision(v => v + 1)}>↻</button>
       <button type="button" onClick={() => setLanguage(language === "en" ? "zh" : "en")}>{language === "en" ? "中文" : "EN"}</button>
     </header>
-    {ready && load.error ? <p role="alert">{t("Unable to load this scope. Retry or sign in again.", "当前范围读取失败，请重试或重新登录。")}</p> : null}
-    {ready && !load.error ? <MaterialNotices key={scope} compact={!expanded} notices={notices} language={language}
+    {ready && failed ? <p role="alert">{t("Unable to load this scope. Retry or sign in again.", "当前范围读取失败，请重试或重新登录。")}</p> : null}
+    {ready && !failed ? <MaterialNotices key={scope} compact={!expanded} notices={notices} language={language}
       onReload={() => setRevision(v => v + 1)} onViewModel={(brand, model, country) => { setExpanded(true); onViewModel(brand, model, country); }} /> : null}
     {expanded ? <>
       <div className="mw-toolbar mw-calendar-tools"><button type="button" aria-label={t("Previous window", "上一窗口")} disabled={from === minimum} onClick={() => pan(-1)}>←</button>

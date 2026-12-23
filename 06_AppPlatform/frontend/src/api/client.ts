@@ -5061,6 +5061,11 @@ export const api = {
     `/order-genius/material-timeline?${new URLSearchParams({ country })}${includeWvta ? "&include_wvta=true" : ""}${includeNotices ? "&include_notices=true" : ""}`,
   ),
 
+  searchMaterialTimeline: (countries: string, search: string, signal: AbortSignal) =>
+    request<{ materialCodes: string[] }>(
+      `/order-genius/material-timeline/search?${new URLSearchParams({ countries, search })}`, { signal },
+    ),
+
   getOrderGeniusOptions: (params: {
     country: string;
     brand?: string;
