@@ -1,4 +1,4 @@
-import type { FormEventHandler, ReactNode } from "react";
+import { useState, type FormEventHandler, type ReactNode } from "react";
 
 import "./BomEditPanel.css";
 
@@ -27,8 +27,7 @@ type BomEditPanelProps = {
   fobSaving: boolean;
   fobError?: string | null;
   onFobDeltaChange: (value: string) => void;
-  onApplyFobDelta: () => void;
-  onApplyQuickFobDelta: (deltaEur: number) => void;
+  onApplyFobDelta: (deltaEur?: number, phaseMonth?: string) => void;
   onSelectFilledCountries: () => void;
   onSelectUnfilledCountries: () => void;
   onSelectAllCountries: () => void;
@@ -53,7 +52,6 @@ export function BomEditPanel({
   fobError,
   onFobDeltaChange,
   onApplyFobDelta,
-  onApplyQuickFobDelta,
   onSelectFilledCountries,
   onSelectUnfilledCountries,
   onSelectAllCountries,
@@ -96,7 +94,6 @@ export function BomEditPanel({
           selectedCountryCount={selectedCountryCount}
           onDeltaChange={onFobDeltaChange}
           onApply={onApplyFobDelta}
-          onQuickApply={onApplyQuickFobDelta}
           onSelectFilled={onSelectFilledCountries}
           onSelectUnfilled={onSelectUnfilledCountries}
           onSelectAll={onSelectAllCountries}
@@ -192,7 +189,6 @@ function FobToolsBar({
   selectedCountryCount,
   onDeltaChange,
   onApply,
-  onQuickApply,
   onSelectFilled,
   onSelectUnfilled,
   onSelectAll,
@@ -202,19 +198,31 @@ function FobToolsBar({
   saving: boolean;
   selectedCountryCount: number;
   onDeltaChange: (value: string) => void;
-  onApply: () => void;
-  onQuickApply: (deltaEur: number) => void;
+  onApply: BomEditPanelProps["onApplyFobDelta"];
   onSelectFilled: () => void;
   onSelectUnfilled: () => void;
   onSelectAll: () => void;
   onClear: () => void;
 }) {
+  const [phaseMonth, setPhaseMonth] = useState<string>();
+  const phase = phaseMonth !== undefined;
+  const disabled = saving || (phase && (!phaseMonth || !selectedCountryCount));
   return (
     <div className="bom-edit-fob-tools">
       <span className="bom-edit-card-title bom-edit-ops-title">FOB tools</span>
       <div className="bom-edit-fob-controls">
+        <label>
+          <input type="checkbox" checked={phase} disabled={saving}
+            onChange={event => setPhaseMonth(event.target.checked ? "" : undefined)} /> New phase
+        </label>
+        {phase && <label>From
+          <input type="month" aria-label="New phase month" value={phaseMonth} disabled={saving}
+            title="Starts on the first day of this month" onChange={event => setPhaseMonth(event.target.value)} />
+        </label>}
         <input
           type="number"
+          step="0.01"
+          disabled={saving}
           value={deltaEur}
           placeholder="± EUR"
           onChange={(event) => onDeltaChange(event.target.value)}
@@ -226,24 +234,24 @@ function FobToolsBar({
         <button
           type="button"
           className="btn btn-sm btn-primary"
-          disabled={saving}
-          onClick={onApply}
+          disabled={disabled}
+          onClick={() => onApply(undefined, phaseMonth)}
         >
-          {saving ? "Saving..." : `Apply to ${selectedCountryCount || 0}`}
+          {saving ? "Working..." : phase ? "Preview phase" : `Apply to ${selectedCountryCount || 0}`}
         </button>
         <button
           type="button"
           className="btn btn-sm btn-ghost bom-edit-fob-quick-button is-positive"
-          disabled={saving}
-          onClick={() => onQuickApply(200)}
+          disabled={disabled}
+          onClick={() => onApply(200, phaseMonth)}
         >
           +200
         </button>
         <button
           type="button"
           className="btn btn-sm btn-ghost bom-edit-fob-quick-button is-negative"
-          disabled={saving}
-          onClick={() => onQuickApply(-300)}
+          disabled={disabled}
+          onClick={() => onApply(-300, phaseMonth)}
         >
           -300
         </button>
