@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useId, useState, type ReactElement } from "react";
 import { request } from "../api/core";
 import { SERIES_COLORS, seriesColor } from "../utils/colors";
 import { shiftPeriod } from "../utils/marketScanInsights";
@@ -40,46 +40,91 @@ type Comparison = {
 };
 type Spike = { label: string; cantons: { code: string; now: number; avg: number }[] };
 const fmt = (value: number): string => value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+const gain = (now: number, avg: number): string => avg ? "+" + Math.round((now / avg - 1) * 100) + "%" : "New";
+function priority(cantons: Spike["cantons"]): string {
+  return cantons[0].avg < 2 ? "Verify early registrations" : cantons.length > 1 ? "Review stock" : "Check local demand";
+}
+
+function MarketRadar({ period, group, names, lead, status }: {
+  period: string; group: string; names: Comparison["names"]; lead?: Spike; status: string;
+}): ReactElement {
+  const id = useId();
+  const [side, setSide] = useState<"above" | "below">();
+  useEffect(() => {
+    if (!side) return;
+    const dismiss = (e: KeyboardEvent): void => { if (e.key === "Escape") setSide(undefined); };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [side]);
+  const show = (target: HTMLElement): void => {
+    const panel = target.closest(".swiss-summary")?.getBoundingClientRect();
+    setSide(panel && target.getBoundingClientRect().top > panel.top + panel.height / 2 ? "above" : "below");
+  };
+  const cantons = lead?.cantons ?? [];
+  const top = cantons.slice(0, 3);
+  const places = new Intl.ListFormat("en").format(top.map(({ code }) => names[code] ?? code));
+  const avg = cantons.reduce((sum, c) => sum + c.avg, 0);
+  const now = cantons.reduce((sum, c) => sum + c.now, 0);
+  return <summary className="swiss-radar" aria-describedby={side && lead ? id : undefined}
+    onMouseEnter={e => show(e.currentTarget)} onMouseLeave={() => setSide(undefined)}
+    onFocus={e => show(e.currentTarget)} onBlur={() => setSide(undefined)}
+    onClick={() => setSide(undefined)}>
+    <span>Market Radar</span> · CH · {group === "segment" ? "Segment" : "Version"} · {period}
+    <span className="swiss-radar-call" aria-live="polite">{lead
+      ? <><strong>{englishLabel(lead.label)}</strong> surged in {cantons.length} {cantons.length === 1 ? "canton" : "cantons"}. {priority(cantons)} in {places}.</>
+      : status}</span>
+    {side && lead && <span id={id} role="tooltip" className="swiss-radar-proof" data-side={side}>
+      <strong>Registrations in flagged cantons only</strong>
+      <span>{shiftPeriod(period, -3)} – {shiftPeriod(period, -1)} monthly avg → {period}</span>
+      <span>Combined: {fmt(avg)} → {fmt(now)} (+{fmt(now - avg)})</span>
+      <strong>Largest gains</strong>
+      {top.map(c => <span className="swiss-radar-line" key={c.code}>
+        <span>{names[c.code] ?? c.code}</span><span>{fmt(c.avg)} → {fmt(c.now)}</span>
+        <span>+{fmt(c.now - c.avg)}</span><strong>{gain(c.now, c.avg)}</strong>
+      </span>)}
+      <span>Threshold per canton: +5 registrations and ≥50% growth, or ≥5 after three zero months (New).</span>
+      <span>Ranked by number of flagged cantons, then total gain.</span>
+    </span>}
+  </summary>;
+}
 
 export function RegionalSpikes({ period, filters, vehicle, names, select, pinned }: Comparison & {
   period: string; filters: Scope["filters"]; pinned?: boolean;
 }): ReactElement {
-  const [open, setOpen] = useState(Boolean(pinned));
   const [group, setGroup] = useState("segment");
   const body = JSON.stringify(filters);
   const path = `/market-scan/swiss-regions/query?spike_period=${period}&spike_group=${group}&spike_vehicle=${vehicle}`;
   const [result, setResult] = useState<{ key: string; spikes: Spike[] | null; error?: boolean }>();
   useEffect(() => {
-    if (!open) return;
     const controller = new AbortController();
     const key = path + body;
-    void request<{ spikes: Spike[] | null }>(path, { method: "POST", body, signal: controller.signal }).then(({ spikes }) => {
-      if (!controller.signal.aborted) setResult({ key, spikes });
-    }).catch(() => {
-      if (!controller.signal.aborted) setResult({ key, spikes: null, error: true });
-    });
-    return () => controller.abort();
-  }, [open, path, body]);
+    const timer = window.setTimeout(() => {
+      void request<{ spikes: Spike[] | null }>(path, { method: "POST", body, signal: controller.signal }).then(({ spikes }) => {
+        if (!controller.signal.aborted) setResult({ key, spikes });
+      }).catch(() => {
+        if (!controller.signal.aborted) setResult({ key, spikes: null, error: true });
+      });
+    }, pinned ? 0 : 200);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [pinned, path, body]);
   const current = result?.key === path + body ? result : undefined;
+  const status = !current ? "Checking cantons…" : current.error ? "Comparison unavailable."
+    : !current.spikes ? "Incomplete history for this breakdown." : "No qualifying spikes.";
   const hit = ({ code, now, avg }: Spike["cantons"][number]): ReactElement =>
     <button type="button" key={code} onClick={() => select(code)}>
       <span>{names[code] ?? code}</span><span>{fmt(avg)} → {fmt(now)}</span>
-      <b>{avg ? "+" + Math.round((now / avg - 1) * 100) + "%" : "New"}</b>
+      <b>{gain(now, avg)}</b>
     </button>;
-  return <details className="swiss-spikes" open={open} onToggle={e => setOpen(e.currentTarget.open)}>
-    <summary>Regional spikes · {period}</summary>
+  return <details className="swiss-spikes" open={pinned}>
+    <MarketRadar period={period} group={group} names={names} lead={current?.spikes?.[0]} status={status} />
     <div className="swiss-switch" role="group" aria-label="Compare across cantons">
       {["segment", "version"].map(key => <button type="button" key={key} aria-label={"Compare by " + key} aria-pressed={group === key}
         onClick={() => setGroup(key)}>{key === "segment" ? "Segment" : "Version"}</button>)}
     </div>
-    <small>Swiss top 8 · Prior 3-month avg → month · +5 or more and ≥50% growth, or new.</small>
-    {!current ? <small>Checking cantons…</small> : current.error ? <small>Comparison unavailable.</small>
-      : !current.spikes ? <small>Incomplete history for this breakdown.</small>
-      : !current.spikes.length ? <small>No qualifying spikes.</small>
-      : current.spikes.map(({ label, cantons }) => <section key={label}>
+    <small>Regional spikes · Swiss top 8 · Prior 3-month avg → month · +5 or more and ≥50% growth, or new.</small>
+    {current?.spikes?.map(({ label, cantons }) => <section key={label}>
           <strong>{englishLabel(label)}</strong>
-          <small>{cantons.length} {cantons.length === 1 ? "canton" : "cantons"} · {cantons[0].avg < 2
-            ? "Check launch registrations in " : cantons.length > 1 ? "Review stock first in " : "Check local demand in "}
+          <small>{cantons.length} {cantons.length === 1 ? "canton" : "cantons"} · {priority(cantons)} in{" "}
             {names[cantons[0].code] ?? cantons[0].code} (+{fmt(cantons[0].now - cantons[0].avg)})</small>
           {cantons.slice(0, 3).map(hit)}
           {cantons.length > 3 && <details><summary>{cantons.length - 3} more cantons</summary>

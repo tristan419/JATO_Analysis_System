@@ -414,7 +414,7 @@ it("filters the CH map, keeps the selected canton and resets without reloading t
   fireEvent.click(screen.getByLabelText("BEV"));
   fireEvent.click(screen.getByLabelText("HEV"));
   expect((await screen.findByRole("button", { name: "Zürich · 42" })).getAttribute("aria-pressed")).toBe("true");
-  const calls = () => request.mock.calls.filter(([url]) => !url.includes("mix_canton"));
+  const calls = () => request.mock.calls.filter(([url]) => !url.includes("mix_canton") && !url.includes("spike_period"));
   expect(calls()).toHaveLength(2);
   expect(calls()[1][0]).toBe("/market-scan/swiss-regions/query");
   expect(JSON.parse(calls()[1][1].body)).toEqual({
@@ -446,8 +446,8 @@ it("compares canton bars, switches dimensions and cumulatively adds only the sel
       "2026-02": { cars: { "SUV C及以上": 10 } },
     },
   };
-  request.mockResolvedValueOnce({ months, options: { powertrain: ["BEV", "ICE"], segment: ["SUV A", "SUV C及以上"] } })
-    .mockResolvedValueOnce({ mix });
+  request.mockImplementation(async (url: string) => url.includes("spike_period") ? { spikes: [] }
+    : url.includes("mix_canton") ? { mix } : { months, options: { powertrain: ["BEV", "ICE"], segment: ["SUV A", "SUV C及以上"] } });
   render(<SwissRegionsPage />);
   await screen.findByLabelText("Registration end");
   expect(request).toHaveBeenCalledTimes(1);
@@ -468,7 +468,52 @@ it("compares canton bars, switches dimensions and cumulatively adds only the sel
   fireEvent.change(screen.getByLabelText("First registration month"), { target: { value: "2026-01" } });
   expect(points()[0]).toBe("SUV C and above · 2026-01 · 0");
   expect(points()[1]).toBe("SUV C and above · 2026-02 · 10");
+  expect(request.mock.calls.filter(([url]) => !url.includes("spike_period"))).toHaveLength(2);
+});
+
+it("shows a Swiss Market Radar lead before expansion and explains only flagged cantons without refetching", async () => {
+  const months = Object.fromEntries(["08", "09", "10", "11"].map(m => ["2026-" + m, { cars: { ZH: 100 } }]));
+  request.mockResolvedValueOnce({ months, options: { segment: ["Car A0"] } })
+    .mockResolvedValueOnce({ spikes: [{ label: "Car A0", cantons: [
+      { code: "ZH", avg: 18, now: 53 }, { code: "BE", avg: 10, now: 32 },
+      { code: "AG", avg: 0, now: 9 }, { code: "VD", avg: 2, now: 7 },
+    ] }] });
+  render(<SwissRegionsPage />);
+  const radar = (await screen.findByText("Market Radar")).closest("summary")!;
+  await waitFor(() => expect(radar.textContent).toContain("Car A0 surged in 4 cantons. Review stock in Zürich, Bern, and Aargau."));
+  expect(radar.closest("details")?.open).toBe(false);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.mouseEnter(radar);
+  const proof = screen.getByRole("tooltip");
+  expect(proof.textContent).toContain("2026-08 – 2026-10 monthly avg → 2026-11");
+  expect(proof.textContent).toContain("Combined: 30 → 101 (+71)");
+  expect(proof.textContent).toContain("Zürich18 → 53+35+194%");
+  expect(proof.textContent).toContain("Aargau0 → 9+9New");
+  expect(proof.textContent).not.toContain("Vaud");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.mouseEnter(radar);
+  expect(screen.getByRole("tooltip")).toBeTruthy();
+  fireEvent.mouseLeave(radar);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.focus(radar);
+  expect(radar.getAttribute("aria-describedby")).toBe(screen.getByRole("tooltip").id);
+  fireEvent.keyDown(radar, { key: "Escape" });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  fireEvent.click(radar);
+  expect(radar.closest("details")?.open).toBe(true);
+  fireEvent.change(screen.getByLabelText("Registration start"), { target: { value: "1" } });
+  expect(radar.textContent).toContain("4 cantons");
   expect(request).toHaveBeenCalledTimes(2);
+  request.mockResolvedValueOnce({ spikes: [] }).mockResolvedValueOnce({ spikes: null }).mockRejectedValueOnce(new Error());
+  fireEvent.change(screen.getByLabelText("Registration end"), { target: { value: "2" } });
+  expect(radar.textContent).not.toContain("Car A0");
+  await screen.findByText("No qualifying spikes.");
+  expect(request.mock.calls[2][0]).toContain("spike_period=2026-10");
+  fireEvent.click(screen.getByLabelText("Compare by version"));
+  await screen.findByText("Incomplete history for this breakdown.");
+  fireEvent.click(screen.getByLabelText("Compare by segment"));
+  await screen.findByText("Comparison unavailable.");
 });
 
 it("aligns upward and downward pulses with both timeline handles, using prior history only as a baseline", async () => {
@@ -481,7 +526,8 @@ it("aligns upward and downward pulses with both timeline handles, using prior hi
   }));
   request.mockResolvedValueOnce({ months, options: { powertrain: ["BEV"] } })
     .mockResolvedValueOnce({ mix: { powertrain } })
-    .mockResolvedValueOnce({ mix: { model } });
+    .mockImplementation(async (url: string) => url.includes("mix_models") ? { mix: { model } } : { spikes: [] });
+  const calls = () => request.mock.calls.filter(([url]) => !url.includes("spike_period") || url.includes("spike_period=2026-04"));
   render(<SwissRegionsPage />);
   await screen.findByLabelText("Registration start");
   fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "TI" } });
@@ -504,8 +550,8 @@ it("aligns upward and downward pulses with both timeline handles, using prior hi
   expect(await screen.findByText("B · Growth")).toBeTruthy();
   expect(screen.getByRole("tooltip").textContent).toContain("1 → 7+6");
   expect(screen.queryByText("A · Main")).toBeNull();
-  expect(request.mock.calls[2][0]).toContain("mix_canton=TI&mix_models=true");
-  expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ powertrain: ["BEV"] });
+  expect(calls()[2][0]).toContain("mix_canton=TI&mix_models=true");
+  expect(JSON.parse(calls()[2][1].body)).toEqual({ powertrain: ["BEV"] });
   request.mockResolvedValueOnce({ spikes: [{ label: "SUV B", cantons: [
     { code: "BE", now: 15, avg: 10 }, { code: "ZH", now: 6, avg: 0 },
   ] }] }).mockResolvedValueOnce({ spikes: [{ label: "B · Growth · Plus", cantons: [{ code: "ZH", now: 6, avg: 0 }] }] });
@@ -514,15 +560,16 @@ it("aligns upward and downward pulses with both timeline handles, using prior hi
   const pinned = screen.getByRole("region", { name: "Model changes" });
   expect(pinned.textContent).toContain("B · Growth");
   expect(pinned.textContent).toContain("A · Main");
-  expect(await screen.findByText("SUV B")).toBeTruthy();
-  expect(request.mock.calls[3][0]).toContain("spike_period=2026-04&spike_group=segment&spike_vehicle=cars");
-  expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ powertrain: ["BEV"] });
+  expect(await screen.findByText("SUV B", { selector: ".swiss-spikes section strong" })).toBeTruthy();
+  expect(screen.getByText("Market Radar").closest("summary")?.textContent).toContain("2026-04");
+  expect(calls()[3][0]).toContain("spike_period=2026-04&spike_group=segment&spike_vehicle=cars");
+  expect(JSON.parse(calls()[3][1].body)).toEqual({ powertrain: ["BEV"] });
   fireEvent.click(screen.getByLabelText("Compare by version"));
-  expect(await screen.findByText("B · Growth · Plus")).toBeTruthy();
-  expect(request.mock.calls[4][0]).toContain("spike_group=version");
+  expect(await screen.findByText("B · Growth · Plus", { selector: ".swiss-spikes section strong" })).toBeTruthy();
+  expect(screen.getByText("Market Radar").closest("summary")?.textContent).toContain("Verify early registrations in Zürich");
+  expect(calls()[4][0]).toContain("spike_group=version");
   fireEvent.click(screen.getByLabelText("Close breakdown"));
   expect(screen.queryByLabelText("Model changes")).toBeNull();
-  request.mockResolvedValueOnce({ mix: { model } });
   fireEvent.mouseEnter(trend.querySelectorAll("rect")[1]);
   await screen.findByText(/Top declines/);
   expect(screen.getByRole("tooltip").querySelector("div")?.textContent).toContain("A · Main");
@@ -531,7 +578,7 @@ it("aligns upward and downward pulses with both timeline handles, using prior hi
   fireEvent.change(last, { target: { value: "3" } });
   expect(trend.querySelectorAll("circle")).toHaveLength(2);
   expect(screen.queryByText(/2026-05 · BEV -100%/)).toBeNull();
-  expect(request).toHaveBeenCalledTimes(6);
+  expect(calls()).toHaveLength(6);
 });
 
 it("distinguishes true zero from missing mix data and discards stale canton requests", async () => {
