@@ -357,10 +357,9 @@ async function main() {
           { time: '2024', value: 1200 },
           { time: '2025', value: 1450 },
         ],
-        monthSeries: [
-          { time: '2025-01', value: 110 },
-          { time: '2025-02', value: 140 },
-        ],
+        monthSeries: [2025, 2026].flatMap(year => Array.from({ length: 10 }, (_, i) => ({
+          time: year + '-' + String(i + 1).padStart(2, '0'), value: (year - 2024) * (i + 1),
+        }))),
       });
     }
 
@@ -608,6 +607,38 @@ async function main() {
     const afterDirectSpecBack = snapshot();
     assertSharedBootStable(directSpecificationSnapshot, afterDirectSpecBack, 'Direct specification share link -> Dashboard');
 
+    const series = page.locator('.dashboard-time-series-card');
+    await series.getByRole('button', { name: 'YTD', exact: true }).click();
+    await series.getByText(/Sales: 110 vs 55 · YoY \+100.0%/).waitFor();
+    await series.getByRole('button', { name: 'YoY', exact: true }).click();
+    await series.getByRole('combobox', { name: 'Comparison start month' }).selectOption('2026-07');
+    await series.getByText(/Sales: 68 vs 34 · YoY \+100.0%/).waitFor();
+    await page.waitForFunction(() => {
+      const traces = document.querySelector('.dashboard-time-series-card .js-plotly-plot')?.data;
+      return traces?.length === 2 && traces[0].y.length === 4;
+    });
+    assert.deepEqual(await series.locator('.js-plotly-plot').evaluate(el => el.data.map(t => t.y)),
+      [[14, 16, 18, 20], [7, 8, 9, 10]]);
+    const expectPeriodBars = async (labels, totals) => {
+      await page.waitForFunction(expected => {
+        const traces = document.querySelector('.dashboard-time-series-card .js-plotly-plot')?.data;
+        return traces?.length === 1 && traces[0].type === 'bar' &&
+          JSON.stringify(traces[0].x) === JSON.stringify(expected);
+      }, labels, { timeout: 5000 });
+      assert.deepEqual(await series.locator('.js-plotly-plot').evaluate(el => el.data[0].y), totals);
+    };
+    await series.getByRole('radio', { name: 'Period total' }).check();
+    await expectPeriodBars(['2025-07 – 2025-10', '2026-07 – 2026-10'], [34, 68]);
+    await series.getByRole('button', { name: 'Monthly detail' }).click();
+    await expectPeriodBars(['2026-07 – 2026-10'], [68]);
+    await page.locator('.dual-slider-start').press('ArrowRight');
+    await expectPeriodBars(['2026-08 – 2026-10'], [54]);
+    await series.getByRole('button', { name: 'YTD', exact: true }).click();
+    await expectPeriodBars(['2025-01 – 2025-10', '2026-01 – 2026-10'], [55, 110]);
+    await series.getByRole('combobox', { name: 'Comparison end month' }).selectOption('2025-10');
+    await expectPeriodBars(['2024-01 – 2024-10', '2025-01 – 2025-10'], [null, 55]);
+    await series.getByText(/monthly data is incomplete/).waitFor();
+
     await page.goto(`${baseUrl}/route-that-does-not-exist`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Page Not Found' }).waitFor();
     await page.getByRole('link', { name: 'Back to Dashboard' }).click();
@@ -665,6 +696,8 @@ async function main() {
       counters,
       checks: [
         'dashboard_chart_download_overlaps_filter_boot',
+        'dashboard_ytd_and_same_months_yoy',
+        'dashboard_period_bars_follow_month_slider_yoy_and_ytd',
         'slow_route_replaces_previous_page_without_fetching_detail_early',
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',
