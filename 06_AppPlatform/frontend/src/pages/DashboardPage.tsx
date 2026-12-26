@@ -51,6 +51,7 @@ import {
   asMetaRecordArray,
   formatDashboardSummaryMetric,
   getDashboardLensSummary,
+  applyGroupedTimeSeriesLabels,
   isTimeSeriesShareGroupDimension,
   isDashboardBootstrapping,
   summarizeScopeValues,
@@ -1832,7 +1833,7 @@ export function DashboardPage() {
                           <div className="freshness-month-header">{month}</div>
                           <div className="freshness-country-list">
                             {(byMonth.get(month) ?? []).map((c) => (
-                              <span key={c} className="freshness-country-tag">{c}</span>
+                              <span key={c} className="freshness-country-tag">{englishLabel(c)}</span>
                             ))}
                           </div>
                         </div>
@@ -2034,7 +2035,7 @@ export function DashboardPage() {
               }
               return { ...base, type: "bar", marker: { color: c } } as Data;
             });
-            traces = applyDataLabelsToTraces(traces, tsExport);
+            traces = applyGroupedTimeSeriesLabels(traces, tsExport, isShareGrouped);
             return (
               <div ref={el => { tsChartRef.current = el; }}>
                 <PlotlyChart

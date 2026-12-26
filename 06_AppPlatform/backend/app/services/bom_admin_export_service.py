@@ -22,6 +22,7 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.comments import Comment
 from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from app.infra.order_genius_repository import COUNTRY_NAMES_BY_CODE
 
@@ -472,12 +473,101 @@ def _normalise_font_xml_order(workbook_bytes: io.BytesIO) -> io.BytesIO:
     return output
 
 
+def _order_sheet(ws, headers, widths, inputs, freeze):
+    ws.append(headers)
+    ws.freeze_panes = freeze
+    ws.sheet_view.showGridLines = False
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.print_title_rows = "1:1"
+    ws.row_dimensions[1].height = 36
+    for cell, width in zip(ws[1], widths):
+        ws.column_dimensions[cell.column_letter].width = width
+        cell.font = Font(name="Calibri", bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="156B63" if cell.column_letter in inputs else "263E59")
+        cell.alignment = Alignment(vertical="center", horizontal="center", wrap_text=True)
+
+
+def _order_inputs(ws, area: str, kind: str) -> None:
+    rule = DataValidation(type=kind, operator="greaterThanOrEqual", formula1="0",
+                          allow_blank=True, showErrorMessage=True)
+    rule.error = "Enter a non-negative " + ("whole number" if kind == "whole" else "amount")
+    ws.add_data_validation(rule)
+    rule.add(area)
+    for row in ws[area]:
+        for cell in row:
+            cell.fill = PatternFill("solid", fgColor="E4F6F2")
+            cell.font = Font(name="Calibri", color="1155AA")
+            cell.number_format = "#,##0" if kind == "whole" else "#,##0.00"
+
+
+def _write_order_list(wb, model_groups, country: str, month: str) -> None:
+    notes = wb.create_sheet("Update Note")
+    _order_sheet(notes, [f"{country} · {month}", "Update on Product", "RR / Unit (€)",
+                         "Container / Unit (€)", "Insurance / Unit (€)", "RR Order", "Container Order", "Payment (€)"],
+                 [26, 66, 15, 17, 15, 14, 15, 18], "CDE", "B2")
+    names = {notes.title.casefold()}
+    for n, model in enumerate(sorted(model_groups, key=str.casefold), 2):
+        items = sorted(model_groups[model], key=_group_sort_key)
+        ws = wb.create_sheet(_safe_sheet_name(model, names))
+        _order_sheet(ws, ["No.", "Model", "Version", "Colour", "Interior Color", "Material Code", "FOB (EUR)",
+                          "RR / Unit (EUR)", "Container / Unit (EUR)", "Insurance (EUR)", "RR CIF (EUR)",
+                          "Container CIF (EUR)", "RR Order", "Container Order", "Payment (EUR)",
+                          f"Available · {country} · {month}", "Colour SKU"],
+                     [7, 23, 26, 32, 20, 23, 15, 13, 16, 13, 16, 17, 12, 13, 18, 30, 23], "MN", "D2")
+        updates = list(dict.fromkeys(_clean(item.get("remark")) for item in items if _clean(item.get("remark"))))
+        last = len(items) + 1
+        sheet = "'" + ws.title.replace("'", "''") + "'!"
+        notes.append([model, "\n".join(updates), None, None, None,
+                      *(f"={sheet}{col}{last+1}" for col in "MNO")])
+        for cell in notes[n][:2]:
+            cell.data_type = "s"
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+        notes.row_dimensions[n].height = min(400, 32 + 16 * sum(len(line) // 50 + 1 for line in updates))
+        notes[f"H{n}"].number_format = "#,##0.00"
+        for i, item in enumerate(items, 2):
+            price = item["exportPricesByCountry"][country]
+            dates = "\n".join(f"{r['from']} → {r['to']}" for r in price["availableRanges"])
+            colour = f"{_clean(item.get('colour'))} ({_clean(item.get('colourCode'))})"
+            # Unspecified shipping costs are not free. Only the selected mode needs a quote.
+            ws.append([i - 1, model, item["version"], colour, item.get("interiorColorName"),
+                       item.get("bomTemplate") or item["materialCode"], price["monthFobEur"],
+                       *(f'=IF(ISNUMBER(\'Update Note\'!{col}{n}),\'Update Note\'!{col}{n},"")' for col in "CDE"),
+                       *(f'=IF(COUNT({col}{i},J{i})=2,SUM(G{i},{col}{i},J{i}),"")' for col in "HI"),
+                       None, None,
+                       f'=IF(OR(AND(M{i}>0,K{i}=""),AND(N{i}>0,L{i}="")),"Missing rate",'
+                       f'IF(M{i}>0,K{i}*M{i},0)+IF(N{i}>0,L{i}*N{i},0))',
+                       dates, item["materialCode"]])
+            ws.row_dimensions[i].height = max(32, 16 * len(price["availableRanges"]))
+            for cell in ws[i]:
+                if cell.column_letter in "BCDEFPQ" and cell.value is not None:
+                    cell.data_type = "s"
+                if cell.column_letter in "GHIJKLO":
+                    cell.number_format = "#,##0.00"
+                cell.alignment = Alignment(vertical="center", wrap_text=True)
+        _order_inputs(ws, f"M2:N{last}", "whole")
+        ws.auto_filter.ref = f"A1:Q{last}"
+        ws[f"B{last+1}"] = "Total"
+        for col in "MN":
+            ws[f"{col}{last+1}"] = f"=SUM({col}2:{col}{last})"
+        ws[f"O{last+1}"] = f'=IF(COUNTIF(O2:O{last},"Missing rate"),"Missing rate",SUM(O2:O{last}))'
+        ws[f"O{last+1}"].number_format = "#,##0.00"
+        for cell in ws[last+1]:
+            cell.font = Font(name="Calibri", bold=True)
+            cell.fill = _SURCHARGE_FILL
+    _order_inputs(notes, f"C2:E{notes.max_row}", "decimal")
+    notes.append(["Enter freight and insurance in the green cells above. Enter quantities on each model tab."])
+    notes.merge_cells(start_row=notes.max_row, end_row=notes.max_row, start_column=1, end_column=8)
+
+
 def build_bom_admin_workbook(
     items: list[dict],
     countries: Iterable[str],
     *,
     country_code: str | None = None,
     reference_date: date,
+    order_list: bool = False,
 ) -> io.BytesIO:
     """Build the BOM Admin material workbook for all countries or one country."""
     selected_countries = _normalise_countries(countries, country_code)
@@ -490,17 +580,22 @@ def build_bom_admin_workbook(
     for item in items:
         model_name = _clean(item.get("modelName")) or "UNNAMED MODEL"
         model_groups[model_name].append(item)
+    if order_list and (not country_code or not model_groups):
+        raise ValueError("No orderable materials for this country and month")
     if not model_groups:
         raise ValueError("No priced, released materials or saved Historical reference prices / 当前范围无可导出的有效报价或历史参考价")
 
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
-    used_names: set[str] = set()
-    for model_name in sorted(model_groups, key=str.casefold):
-        ws = wb.create_sheet(_safe_sheet_name(model_name, used_names))
-        _write_model_sheet(ws, model_groups[model_name], selected_countries, reference_date)
-    _write_data_sheet(wb, items, selected_countries)
-    _write_schema_sheet(wb, selected_countries, len(items), reference_date, bool(items[0].get("exportWholeMonth")))
+    if order_list:
+        _write_order_list(wb, model_groups, selected_countries[0], reference_date.strftime("%Y-%m"))
+    else:
+        used_names: set[str] = set()
+        for model_name in sorted(model_groups, key=str.casefold):
+            ws = wb.create_sheet(_safe_sheet_name(model_name, used_names))
+            _write_model_sheet(ws, model_groups[model_name], selected_countries, reference_date)
+        _write_data_sheet(wb, items, selected_countries)
+        _write_schema_sheet(wb, selected_countries, len(items), reference_date, bool(items[0].get("exportWholeMonth")))
 
     output = io.BytesIO()
     wb.save(output)

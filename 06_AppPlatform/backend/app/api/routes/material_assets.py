@@ -128,6 +128,9 @@ def save_completed_upload(upload_id: str, body: SaveUpload, session: Session, us
             group = svc.group_access(session, UUID(target["groupId"]), materials, editor=True, lock=True)
             if (group.brand, group.model_name, group.kind, group.colour_key) != (material["brand"], material["modelName"], target["kind"], target["colourKey"]):
                 raise HTTPException(422, "Photo group no longer matches the target / 图片组与目标不匹配")
+            binding = svc.lock_material_binding(session, material, group.kind, group.colour_key)
+            if not binding or binding.asset_group_id != group.asset_group_id:
+                raise HTTPException(409, "Photo link changed; reload before uploading / 图片关联已变化，请刷新后重新上传")
             file = svc.add_photos(session, group, [(state["filename"], content)], user.name, expected_row_version=target["rowVersion"])[0]
         else:
             group, files = svc.create_photo_group(session, materials, target, [(state["filename"], content)], user.name)

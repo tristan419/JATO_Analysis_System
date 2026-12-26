@@ -5,7 +5,7 @@ import type { AssetUploadTarget, ConfigPreview } from "../../types/materialAsset
 import { configurationValue, errorMessage } from "./materialAssetUi";
 
 type Phase = "choose" | "uploading" | "pausing" | "paused" | "ready" | "saving" | "cancelling";
-interface Props { target: AssetUploadTarget; label: string; files?: File[]; onDone: (saved: number, cancelled: boolean) => void }
+interface Props { target: AssetUploadTarget; label: string; files?: File[]; onDone: (saved: number, cancelled: boolean, target?: AssetUploadTarget) => void }
 const columnKey = (item: { sheet: string; column: number }): string => JSON.stringify([item.sheet, item.column]);
 async function digest(blob: Blob): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
@@ -53,7 +53,7 @@ export function MaterialAssetUpload({ target, label, files = [], onDone }: Props
         saved.current++; position.current++; uploadId.current = null;
         if (alive.current) setPhase("uploading");
       }
-      if (alive.current) onDone(saved.current, false);
+      if (alive.current) onDone(saved.current, false, currentTarget.current);
     } catch (cause) {
       if (alive.current && controller.current === abort && !abort.signal.aborted) { setError(errorMessage(cause)); setPhase("paused"); }
     }
@@ -73,7 +73,7 @@ export function MaterialAssetUpload({ target, label, files = [], onDone }: Props
     setPhase("cancelling"); controller.current?.abort(); await working.current;
     try {
       const result = uploadId.current ? await materialAssets.cancelUpload(uploadId.current) : { cancelled: true, saved: false };
-      if (alive.current) onDone(saved.current + (result.saved ? 1 : 0), result.cancelled);
+      if (alive.current) onDone(saved.current + (result.saved ? 1 : 0), result.cancelled, currentTarget.current);
     } catch (cause) { if (alive.current) { setError(errorMessage(cause)); setPhase("paused"); } }
   };
   const selected = preview?.columns.find(item => columnKey(item) === column);

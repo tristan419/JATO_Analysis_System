@@ -23,8 +23,11 @@ const { user, request, session } = vi.hoisted(() => ({
 }));
 vi.mock("../../contexts/AuthContext", () => ({ useAuth: () => ({ user, token: session.signedIn ? "test" : null }) }));
 vi.mock("../../api/core", () => ({ request }));
+let testMap: object | undefined;
 vi.mock("maplibre-gl", () => ({
-  Map: class { constructor() { throw new Error("WebGL unavailable"); } },
+  Map: class { constructor() { if (!testMap) throw new Error("WebGL unavailable"); return testMap; } },
+  NavigationControl: class {},
+  Popup: class { remove() {} },
 }));
 beforeEach(() => {
   request.mockResolvedValue({ months: {} });
@@ -32,6 +35,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  testMap = undefined;
   vi.unstubAllGlobals();
   request.mockReset();
   session.signedIn = true;
@@ -129,6 +133,60 @@ it("opens the verified national network, deduplicates addresses and links canton
   fireEvent.click(screen.getByText("Grid"));
   expect(screen.getByLabelText<HTMLInputElement>("Show counts").checked).toBe(true);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps plans above a single analysis layer and restores a named sketch with its filters", async () => {
+  const canvas = document.createElement("div");
+  const layers: string[] = [];
+  const addSource = vi.fn();
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  testMap = {
+    style: {}, getStyle: () => ({ layers: [] }), getCanvasContainer: () => canvas,
+    unproject: ([x]: number[]) => ({ lng: 7 + x / 100, lat: 47 }),
+    getPadding: () => ({ left: 0, right: 0 }), getCenter: () => ({ toArray: () => [8, 47] }), getZoom: () => 8,
+    on(event: string, handler: () => void) { if (event === "load") handler(); },
+    off: vi.fn(), addControl: vi.fn(), fitBounds: vi.fn(), resize: vi.fn(), remove: vi.fn(), setPaintProperty: vi.fn(),
+    addSource, getSource: () => true, removeSource: vi.fn(), getLayer: (id: string) => layers.includes(id),
+    addLayer({ id }: { id: string }, before?: string) { layers.splice(before ? layers.indexOf(before) : layers.length, 0, id); },
+    removeLayer(id: string) { layers.splice(layers.indexOf(id), 1); },
+  };
+  request.mockResolvedValueOnce({ months: { "2026-11": { cars: { ZH: 15 } } }, mapNotes: [],
+    plannedDealers: [{ name: "Plan ZH", address: "Zürich", lat: 47.37, lon: 8.54, plannedMonth: "2027-01" }] })
+    .mockImplementationOnce((_url, { body }) => Promise.resolve([{ ...JSON.parse(body), id: "a".repeat(32) }]));
+  render(<SwissRegionsPage />);
+  fireEvent.click(await screen.findByLabelText("O&J planned sites"));
+  for (const label of ["Competitor sites", "Public charging", "Registrations"]) fireEvent.click(screen.getByLabelText(label));
+  fireEvent.change(screen.getByLabelText("Search planned sites"), { target: { value: "Plan" } });
+  fireEvent.click(screen.getByText("Heatmap"));
+  await waitFor(() => expect(layers).toContain("charging-density"));
+  expect(layers.filter(id => id.endsWith("-density"))).toEqual(["charging-density"]);
+  expect(layers.at(-1)).toBe("plan-points");
+  fireEvent.click(screen.getByText("Layer views · 0"));
+  fireEvent.click(screen.getByText("+ Layer view"));
+  fireEvent.change(screen.getByLabelText("Layer view name"), { target: { value: "Launch route" } });
+  fireEvent.click(screen.getByText("Draw line"));
+  fireEvent.click(canvas, { clientX: 10 });
+  expect(screen.getByText<HTMLButtonElement>("Save view").disabled).toBe(true);
+  fireEvent.click(canvas, { clientX: 15 });
+  fireEvent.click(screen.getByText("Undo point"));
+  fireEvent.click(canvas, { clientX: 20 });
+  fireEvent.click(screen.getByText("Finish line"));
+  fireEvent.click(screen.getByText("Save view"));
+  await screen.findByText("Launch route");
+  expect(JSON.parse(request.mock.calls.at(-1)?.[1].body).lines).toEqual([[{ lon: 7.1, lat: 47 }, { lon: 7.2, lat: 47 }]]);
+  fireEvent.click(screen.getByText("Close view"));
+  expect(layers).not.toContain("swiss-sketch");
+  fireEvent.click(screen.getByText("Grid"));
+  fireEvent.change(screen.getByLabelText("Analysis layer"), { target: { value: "planned" } });
+  expect(layers).toContain("plan-cells");
+  fireEvent.click(screen.getByLabelText("Public charging"));
+  fireEvent.change(screen.getByLabelText("Search planned sites"), { target: { value: "other" } });
+  fireEvent.click(screen.getByText("Launch route"));
+  await waitFor(() => expect(layers).toContain("charging-density"));
+  expect(layers.at(-1)).toBe("plan-points");
+  expect(screen.getByLabelText<HTMLInputElement>("Search planned sites").value).toBe("Plan");
+  expect(addSource.mock.calls.filter(([id]) => id === "swiss-sketch").at(-1)?.[1].data.features[0].geometry.coordinates)
+    .toEqual([[[7.1, 47], [7.2, 47]]]);
 });
 
 it("saves a personal note on a selected dealership, retains failed edits and deletes after confirmation", async () => {

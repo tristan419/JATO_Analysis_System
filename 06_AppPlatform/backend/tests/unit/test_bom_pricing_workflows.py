@@ -916,6 +916,46 @@ def test_month_export_includes_midmonth_release_even_if_month_end_is_stopped(db)
     assert not any(row[5] == "D" for row in ws.iter_rows(min_row=3, values_only=True))
 
 
+def test_order_list_only_prices_released_sale_days_and_keeps_template_and_sku(db):
+    from io import BytesIO
+    import asyncio
+
+    first = sku(db, "S", "single", name="Silver")
+    first.effective_from_date = date(2026, 10, 5)
+    first.effective_to_date = date(2026, 10, 20)
+    first.remark = "=literal"
+    dual = sku(db, "D", "dual")
+    dual.effective_from_date, dual.effective_to_date = first.effective_from_date, first.effective_to_date
+    sku(db, "OLD", "single", template="OLD**").effective_to_date = date(2026, 9, 30)
+    sku(db, "NEW", "single", template="NEW**").effective_from_date = date(2026, 11, 1)
+    for code in ("S", "D", "OLD", "NEW"):
+        fob(db, code, 1200, base=1200)
+    release_period(db, ["S"], start=date(2026, 10, 5), end=date(2026, 10, 12))
+    user = SimpleNamespace(name="admin", role="admin")
+
+    async def export(month):
+        response = routes.export_bom_admin({"countryCode": "CH", "referenceMonth": month, "format": "orderList"}, db, user)
+        assert f"Order_List_CH_{month}.xlsx" in response.headers["content-disposition"]
+        return openpyxl.load_workbook(BytesIO(b"".join([part async for part in response.body_iterator])))
+
+    wb = asyncio.run(export("2026-10"))
+    assert wb.sheetnames == ["Update Note", "JAECOO7 SHS"]
+    assert wb.worksheets[0]["B2"].data_type == "s"
+    ws = wb.worksheets[1]
+    assert ws.max_row == 3 and ws["Q2"].value == "S" and ws["F2"].value == "T**001"
+    assert ws["P2"].value == "2026-10-05 → 2026-10-12" and ws["G2"].value == 1000
+    assert "'Update Note'!C2" in ws["H2"].value and "SUM(G2,H2,J2)" in ws["K2"].value
+    assert ws["M2"].value is ws["N2"].value is None
+    assert all(term in ws["O2"].value for term in ("Missing rate", "K2*M2", "L2*N2"))
+    assert str(ws.data_validations.dataValidation[0].sqref) == "M2:N2"
+    assert asyncio.run(export("2026-11")).worksheets[1]["Q2"].value == "NEW"
+    for missing in ("countryCode", "referenceMonth"):
+        body = {"countryCode": "CH", "referenceMonth": "2026-10", "format": "orderList"}
+        del body[missing]
+        with pytest.raises(HTTPException, match="one country and one month"):
+            routes.export_bom_admin(body, db, user)
+
+
 def test_month_export_zero_saved_historical_price_is_not_a_reference(db):
     value = sku(db, "S", "single")
     value.effective_to_date = date(2026, 9, 1)
@@ -978,6 +1018,42 @@ def test_material_colour_tier_has_no_implicit_default() -> None:
     assert column.nullable is False
     assert column.default is None
     assert column.server_default is None
+
+
+@pytest.mark.parametrize("status", ["historical", "not_yet_active"])
+def test_bom_inactive_product_can_be_maintained_without_becoming_orderable(db, status):
+    user = SimpleNamespace(name="test", role="admin")
+    code = "T7150FCKYLX1001"
+    template = "T7150FC**LX1001"
+    routes.create_material_sku({
+        "materialCode": code, "bomTemplate": template, "brand": "JAECOO", "modelName": "JAECOO8 SHS",
+        "version": "Premium", "powertrain": "PHEV", "colour": "White", "colourCode": "KY",
+        "colourTier": "single", "colourHex": "#FAFAFA", "interiorColorName": "Brown",
+        "lifecycleStatus": "historical" if status == "historical" else "active",
+        "effectiveFrom": "2099-01-01" if status == "not_yet_active" else None,
+    }, db, user)
+    body = {"version": "7 seats", "remark": "new note", "rowVersions": {code: 1}}
+    routes.patch_sku_metadata(code, body, db, user)
+    routes.patch_sku_remark(code, {"remark": "updated note", "rowVersion": 2}, db, user)
+    with pytest.raises(HTTPException) as stale:
+        routes.patch_sku_remark(code, {"remark": "stale", "rowVersion": 2}, db, user)
+    assert stale.value.status_code == 409
+    routes.patch_bom_template_fob({
+        "countryCode": "CH", "bomTemplate": template, "materialCodes": [code], "baseFobEur": 15000,
+    }, db, user)
+    routes.patch_sku_colour_tier(code, {"colourTier": "dual"}, db, user)
+    routes.confirm_colour_code(code, db, user)
+    routes.patch_colour_code(code, {"colourCode": "KY", "colourName": "Snow", "colourHex": "#ABABAB"}, db, user)
+    db.expire_all()
+    assert repo.list_persistent_colour_standard_map(db) == {}
+    rows, _ = repo.list_bom_with_fob(db)
+    assert len(rows) == 1
+    item = rows[0]
+    assert item["version"] == "7 seats" and item["remark"] == "updated note" and item["rowVersion"] == 3
+    assert item["colour"] == "Snow" and item["colourHex"] == "#ABABAB"
+    assert item["colourTier"] == "dual" and item["fobByCountry"]["CH"]["finalFobEur"] == 15300
+    assert item["lifecycleStatus"] == status and not item["isActive"]
+    assert repo.get_active_sku_by_code(db, code) is None
 
 
 def test_product_save_is_atomic_and_returns_saved_powertrain(db):

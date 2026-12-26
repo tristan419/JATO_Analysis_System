@@ -5,7 +5,9 @@
 .swiss-more summary { cursor: pointer; color: #526983; font-size: 12px; }
 .swiss-notes[open] { background: #fffaf0; padding: 10px; border-radius: 8px; }
 .swiss-notes small { display: block; margin: 7px 0; }
-.swiss-notes textarea { box-sizing: border-box; padding: 8px; width: 100%; resize: vertical; border: 1px solid #cfb788; border-radius: 6px; font: inherit; }
+.swiss-notes textarea, .swiss-notes input { box-sizing: border-box; padding: 8px; width: 100%; resize: vertical; border: 1px solid #cfb788; border-radius: 6px; font: inherit; }
+.swiss-notes .swiss-brands { margin-top: 6px; }
+.swiss-note-list button[aria-pressed=true] { color: #155cb6; font-weight: 650; }
 .swiss-note-list { display: grid; max-height: 160px; overflow: auto; }
 .swiss-note-list button { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; background: transparent; padding: 7px 0; border: 0; border-bottom: 1px solid #ebdfc6; cursor: pointer; }
 .swiss-canvas .swiss-note-pin { background: #ffdc83; color: #593508; font-size: 17px; border: 2px solid white; border-radius: 50% 50% 50% 2px; width: 26px; height: 26px; padding: 0; box-shadow: 0 2px 5px #17293748; cursor: pointer; }
@@ -109,10 +111,6 @@
 .swiss-mode-key select { border: 1px solid #d1deeb; border-radius: 6px; padding: 3px; background: white; max-width: 120px; font: inherit; }
 .swiss-modes small { color: #425975; }
 .swiss-streets:not([data-mode="dots"]) .swiss-origin { display: none; }
-.swiss-grid-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; background: #8bc6ee; }
-.swiss-grid-key span:nth-child(2)::before { background: #3c98dc; }
-.swiss-grid-key span:nth-child(3)::before { background: #1664b5; }
-.swiss-grid-key span:nth-child(4)::before { background: #123e88; }
 .swiss-grid-key label { margin-left: auto; display: flex; align-items: center; gap: 3px; cursor: pointer; color: #164d8e; }
 .swiss-grid-key input { margin: 0; accent-color: #155cb6; }
 .swiss-modes i { width: 100px; height: 7px; border-radius: 6px; background: linear-gradient(90deg,#2477d4,#00b598,#ffe275,#ff913a,#cc2840); }

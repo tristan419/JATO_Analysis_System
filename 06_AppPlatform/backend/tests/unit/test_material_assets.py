@@ -756,6 +756,26 @@ def test_chunk_upload_resumes_checks_identity_and_saves_only_once(client, db):
     assert client.delete(path).json() == {"cancelled": False, "saved": True}
 
 
+def test_new_colour_upload_survives_reload_without_replacing_other_album(client, db, monkeypatch):
+    m = material(code="FF")
+    m["colours"].update(material(code="HL")["colours"])
+    monkeypatch.setattr(svc, "catalog_materials", lambda *_: {m["key"]: m})
+    root = "/v1/order-genius/material-assets"
+    expected = {}
+    for code in ("FF", "HL"):
+        body, chunks, hashes = upload_body(photo())
+        key = f"code:{code}"
+        state = client.post(root + "/uploads", json=dict(body, colourKey=key)).json()
+        path = root + f"/uploads/{state['uploadId']}"
+        assert client.put(path + "/parts/1", content=chunks[0], headers={"X-Chunk-SHA256": hashes[0]}).status_code == 200
+        expected[key] = client.post(path + "/save", json={}).json()["groupId"]
+    db.expire_all()
+    data = client.get(root).json()
+    assert {b["colourKey"]: b["groupId"] for b in data["bindings"]} == expected
+    assert {g["id"] for g in data["groups"] if g["files"]} == set(expected.values())
+    assert len(set(expected.values())) == 2
+
+
 def test_chunk_cancellation_cleans_partial_and_never_creates_assets(client, db):
     body, chunks, hashes = upload_body(photo())
     state = client.post("/v1/order-genius/material-assets/uploads", json=body).json()
@@ -855,7 +875,8 @@ def test_same_model_bases_can_explicitly_share_one_configuration_not_interior_li
     assert error.value.status_code == 422
 
 
-def test_chunk_upload_adds_to_existing_group_with_uuid_and_version_checks(client, db):
+@pytest.mark.parametrize("change", ["unchanged", "unlink", "replace"])
+def test_chunk_upload_adds_to_existing_group_with_uuid_and_version_checks(client, db, change):
     m = material(); album = group(db)
     svc.replace_bindings(db, {m["key"]: m}, [link(m, album)], "e"); db.commit()
     body, chunks, hashes = upload_body(photo())
@@ -864,6 +885,15 @@ def test_chunk_upload_adds_to_existing_group_with_uuid_and_version_checks(client
     assert state.status_code == 200
     path = f"/v1/order-genius/material-assets/uploads/{state.json()['uploadId']}"
     assert client.put(path + "/parts/1", content=chunks[0], headers={"X-Chunk-SHA256": hashes[0]}).status_code == 200
+    if change != "unchanged":
+        replacement = str(group(db).asset_group_id) if change == "replace" else None
+        svc.replace_bindings(db, {m["key"]: m}, [dict(link(m, album, 1), groupId=replacement)], "other")
+        db.commit()
+        assert client.post(path + "/save", json={}).status_code == 409
+        assert db.scalar(select(MaterialAssetFile)) is None
+        bindings = client.get("/v1/order-genius/material-assets").json()["bindings"]
+        assert [b["groupId"] for b in bindings] == ([replacement] if replacement else [])
+        return
     assert client.post(path + "/save", json={}).status_code == 200
     assert db.scalars(select(MaterialAssetFile)).one().asset_group_id == album.asset_group_id
 

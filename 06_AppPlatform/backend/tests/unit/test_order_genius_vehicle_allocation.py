@@ -71,6 +71,7 @@ def vehicle_db():
         models.RoleUpgradeRequest,
         models.MaterialBaselineVersion,
         models.MaterialSkuMaster,
+        models.MaterialSkuRemarkHistory,
         models.CountrySkuFobResolved,
         models.BrandColourSurchargeRule,
         models.BrandColourSwatchRule,
@@ -1670,6 +1671,91 @@ def test_referenced_material_identity_cannot_move_or_change_bom(vehicle_db, oper
             order_repo.update_bom_template_material_codes(vehicle_db, [sku.material_code], "NEW**001")
     assert sku.material_code == "TESTBX001" and sku.exterior_color_code == "BX"
     assert vehicle_service.get_pi_detail(vehicle_db, pi) == before
+
+
+@pytest.mark.parametrize("referenced", [False, True])
+def test_correct_one_colour_keeps_prices_and_quantity_address(vehicle_db, referenced):
+    db = vehicle_db
+    code, target = "T6481QNKYLX0004", "T6481QNKVLX0004"
+    template = "T6481QN**LX0004"
+    user = UserContext(role="admin", name="tester")
+    sku = _colour_sku(db, code, bom_template=template, exterior_color_code="KY", is_active=referenced,
+                      effective_from_date=None if referenced else date(2099, 1, 1))
+    original_id = sku.material_sku_id
+    other = _colour_sku(db, "OTHERKY001", bom_template="OTHER**001", exterior_color_code="KY")
+    release = models.CountryTemplateFobPeriod(country_code="CH", bom_template=template,
+        status="default", allowed_colour_codes=["KY"], row_version=1)
+    quantity = models.OrderQuantityCell(country_code="CH", order_year=2026, order_month=9,
+        material_code=code, quantity=5, fob_eur=12345)
+    db.add_all([quantity, release, models.CountrySkuFobResolved(
+        baseline_version_id=db.info["baseline"], material_code=code, country_code="CH",
+        payment_term_code="TT", base_fob_eur=12000, final_fob_eur=12345, remark="Keep me")])
+    db.commit()
+    if referenced:
+        pi, cars = _vin_fill_pi(db, materials=(code,), quantity=2)
+        header = vehicle_repo.get_header_by_code(db, pi)
+        line = vehicle_repo.list_lines_by_pi(db, header.pi_id)[0]
+        line.bom, line.exterior_color_code = template, "KY"
+        vehicle_service._add_line_allocations(db, header, line, [{"countryCode": "CH", "quantity": 2}], "tester")
+        cars[0].vin = "TESTVIN0000000001"
+        db.commit()
+        before = vehicle_service.get_pi_detail(db, pi)
+    db.autoflush = False
+    result = colour_route.patch_colour_code(code, {
+        "colourCode": "KV", "colourName": "White", "copyIfReferenced": referenced,
+    }, db, user)
+    db.expire_all()
+    assert result["materialCode"] == target and other.exterior_color_code == "KY"
+    corrected = order_repo.get_sku_by_material_code_any_status(db, target)
+    assert corrected.exterior_color_code == "KV" and corrected.bom_template == template
+    assert corrected.colour_tier == "single" and corrected.powertrain == "BEV"
+    assert release.allowed_colour_codes == ["KV"] and release.row_version == 2
+    price = order_repo.get_fob_for_country_sku(db, "CH", target)
+    assert price.base_fob_eur == 12000 and price.final_fob_eur == 12345 and price.remark == "Keep me"
+    assert quantity.quantity == 5 and quantity.fob_eur == 12345
+    if referenced:
+        assert corrected.material_sku_id != original_id and corrected.is_active
+        assert sku.material_code == quantity.material_code == code and sku.exterior_color_code == "KY"
+        assert not sku.is_active and sku.lifecycle_status == "historical"
+        assert order_repo.get_fob_for_country_sku(db, "CH", code).final_fob_eur == 12345
+        assert vehicle_service.get_pi_detail(db, pi) == before
+        plan = vehicle_service.get_order_matrix_allocation_plan(db, "CH", 2026, 9)
+        assert [(item["materialCode"], item["selectedQuantity"], item["generatedQuantity"], item["remainingQuantity"])
+                for item in plan["lineItems"]] == [(code, 5, 2, 3)]
+    else:
+        assert corrected.material_sku_id == original_id and quantity.material_code == target
+        assert corrected.effective_from_date == date(2099, 1, 1) and not corrected.is_active
+        assert order_repo.get_active_sku_by_code(db, target) is None
+
+
+def test_copy_referenced_colour_requires_admin_and_preserves_expiry(vehicle_db):
+    db = vehicle_db
+    expired = date.today() - timedelta(days=1)
+    sku = _colour_sku(db, "TESTBX001", effective_to_date=expired)
+    pi, _ = _vin_fill_pi(db, materials=(sku.material_code,), quantity=2)
+    db.add(models.User(username="editor", password_hash="test", role="editor", brands=["OMODA"]))
+    release = models.CountryTemplateFobPeriod(country_code="CH", bom_template=sku.bom_template,
+        status="default", allowed_colour_codes=["ZZ"], row_version=1)
+    db.add(release)
+    db.commit()
+    before = vehicle_service.get_pi_detail(db, pi)
+    body = {"colourCode": "ZZ", "colourName": "White", "copyIfReferenced": True}
+    with pytest.raises(HTTPException) as forbidden:
+        colour_route.patch_colour_code("TESTBX001", body, db, UserContext(role="editor", name="editor"))
+    assert forbidden.value.status_code == 403
+    user = UserContext(role="admin", name="tester")
+    with pytest.raises(HTTPException) as conflict:
+        colour_route.patch_colour_code("TESTBX001", body, db, user)
+    assert conflict.value.status_code == 409
+    assert sku.bom_template == "TEST**001" and release.allowed_colour_codes == ["ZZ"]
+    assert order_repo.get_sku_by_material_code_any_status(db, "TESTZZ001") is None
+    release.allowed_colour_codes = []
+    db.commit()
+    colour_route.patch_colour_code("TESTBX001", body, db, user)
+    corrected = order_repo.get_sku_by_material_code_any_status(db, "TESTZZ001")
+    assert corrected.effective_to_date == expired and release.allowed_colour_codes == []
+    assert order_repo.get_active_sku_by_code(db, "TESTZZ001") is None
+    assert vehicle_service.get_pi_detail(db, pi) == before
 
 
 def test_pi_colour_lookup_never_matches_names_materials_or_other_brands(vehicle_db):

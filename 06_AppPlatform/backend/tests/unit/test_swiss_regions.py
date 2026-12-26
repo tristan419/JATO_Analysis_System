@@ -356,17 +356,30 @@ def test_map_notes_are_private_to_authenticated_ch_editors(tmp_path, monkeypatch
         assert client.post(path, json={**draft, **invalid}).status_code == 422
     [note] = client.post(path, json=draft).json()
     assert note["text"] == "考察展厅"
+    assert set(note) == {"id", "text", "lat", "lon"}
+    view = dict(text="Launch route", lines=[[dict(lat=47, lon=7.1), dict(lat=47, lon=7.2)]],
+                layers={"planned": True, "charging": True}, analysis="charging", mode="heat",
+                gridMetres=20000, gridNumbers=False, selected="ZH", filters={"make": ["BYD"]},
+                matchedOnly=False, sharedOnly=False, term="", planSearch="", vehicle="cars",
+                start="2026-01", period="2026-11")
+    for invalid in [{"lines": [[dict(lat=47, lon=7)]]}, {"lines": [[dict(lat=47, lon=7)] * 201]},
+                    {"selected": "XX"}, {"mode": "unsupported"}, {"layers": {"custom": True}}]:
+        assert client.post(path, json={**view, **invalid}).status_code == 422
+    saved, original = client.post(path, json=view).json()
+    assert saved == {**view, "id": saved["id"]} and original == note
     delete = path + "/" + note["id"]
-    assert client.get(read).json()["mapNotes"] == [note]
+    assert client.get(read).json()["mapNotes"] == [saved, note]
     user = UserContext("admin", "bob")
     assert client.get(read).json()["mapNotes"] == []
     assert client.post(path, json=note).status_code == 404
+    assert client.post(path, json=saved).status_code == 404
     assert client.delete(delete).status_code == 404
     user = UserContext("viewer", "alice")
     assert "mapNotes" not in client.get(read).json()
     assert client.post(path, json=note).status_code == 403
     assert client.delete(delete).status_code == 403
     user = UserContext("editor", "alice")
+    assert client.delete(path + "/" + saved["id"]).json() == [note]
     note["text"] = "下周复访"
     assert client.post(path, json=note).json() == [note]
     assert client.get(read).json()["mapNotes"] == [note]

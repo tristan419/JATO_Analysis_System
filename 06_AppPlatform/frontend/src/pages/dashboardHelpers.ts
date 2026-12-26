@@ -4,8 +4,9 @@
  * Keeps the main DashboardPage component focused on rendering logic.
  */
 
+import type { Data } from "plotly.js";
 import type { TimeRange } from "../components/TimeAxis";
-import type { ExportSettings } from "../components/ExportPanel";
+import { applyDataLabelsToTraces, withExportLabels, type ExportSettings } from "../components/ExportPanelHelpers";
 import type { FilterKey } from "../dashboardFilters";
 import type {
   OverviewResponse,
@@ -185,6 +186,19 @@ export function ensureArray<T>(value: T[] | null | undefined): T[] {
 
 export function isTimeSeriesShareGroupDimension(value: string): boolean {
   return TIME_SERIES_SHARE_GROUP_DIMENSIONS.has(value);
+}
+
+export function applyGroupedTimeSeriesLabels(traces: Data[], settings: ExportSettings, isShare: boolean): Data[] {
+  if (!isShare) return applyDataLabelsToTraces(traces, settings);
+  // Each split has its own denominator. The API already returns percentage points.
+  const shares = traces.map(trace => {
+    const values = "y" in trace && Array.isArray(trace.y) ? trace.y : [];
+    const labels = values.map(value => `${Number(value).toFixed(settings.decimalPlaces)}%`);
+    return withExportLabels({
+      ...trace, hovertemplate: `%{x}: %{y:.${settings.decimalPlaces}f}%<extra>%{fullData.name}</extra>`,
+    }, { value: labels });
+  });
+  return applyDataLabelsToTraces(shares, settings.dataLabelMode === "percent" ? { ...settings, dataLabelMode: "value" } : settings);
 }
 
 export function isPlainRecord(value: unknown): value is Record<string, unknown> {

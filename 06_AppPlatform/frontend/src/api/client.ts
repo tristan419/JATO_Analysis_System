@@ -5604,10 +5604,10 @@ export const api = {
     }>("/order-genius/bom-admin" + (qs ? "?" + qs : ""));
   },
 
-  exportBomAdmin: (countryCode: string | undefined, referenceMonth: string) =>
+  exportBomAdmin: (countryCode: string | undefined, referenceMonth: string, format?: "orderList") =>
     requestBlob("/order-genius/bom-admin/export", {
       method: "POST",
-      body: JSON.stringify({ countryCode: countryCode || null, referenceMonth }),
+      body: JSON.stringify({ countryCode: countryCode || null, referenceMonth, format }),
       headers: { "Content-Type": "application/json" },
     }),
 
@@ -5745,7 +5745,7 @@ export const api = {
   confirmColourCode: (materialCode: string) =>
     request<any>(`/order-genius/material-skus/${encodeURIComponent(materialCode)}/confirm-colour-code`, { method: "PATCH" }),
 
-  updateColourCode: (materialCode: string, body: { colourCode: string; colourName?: string; colourHex?: string | null } | string) =>
+  updateColourCode: (materialCode: string, body: { colourCode: string; colourName?: string; colourHex?: string | null; copyIfReferenced?: boolean } | string) =>
     request<any>(
       `/order-genius/material-skus/${encodeURIComponent(materialCode)}/colour-code`,
       {

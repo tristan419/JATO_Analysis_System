@@ -278,7 +278,7 @@ describe("Shared colour standard confirmation interactions", () => {
   const material = { materialCode: "T6480J1BXLX0017", bomTemplate: "T6480J1**LX0017", brand: "OMODA", modelName: "OMODA9 SHS", version: "Exclusive-AWD", powertrain: "PHEV", colour: "Khaki white", colourCode: "BX", colourHex: null, colourTier: "single", interiorColorName: "Black-Red", lifecycleStatus: "active", fobByCountry: { NL: { finalFobEur: 25400 } }, rowVersion: 1 };
   const bxRule: ColourHexRule = { ...conflict, colourCode: "BX", colourName: "Khaki white", standardColourName: "Khaki white", normalizedColourName: "khaki white", skuCount: 2, missingSwatchSkuCount: 2, status: "missing", hasNameConflict: false, nameOptions: [{ colourName: "Khaki white", normalizedColourName: "khaki white", skuCount: 2 }] };
 
-  async function openMaterial(onFobChanged = vi.fn().mockResolvedValue(undefined), colourHex: string | null = null, rulePatch: Partial<ColourHexRule> = {}, storedColourHex: string | null = colourHex, materialPatch: { colour?: string; colourCodeConfirmed?: boolean } = {}) {
+  async function openMaterial(onFobChanged = vi.fn().mockResolvedValue(undefined), colourHex: string | null = null, rulePatch: Partial<ColourHexRule> = {}, storedColourHex: string | null = colourHex, materialPatch: { colour?: string; colourCodeConfirmed?: boolean; isActive?: boolean } = {}) {
     vi.spyOn(api, "getBomAdmin").mockResolvedValue({ items: [{ ...material, colourHex, storedColourHex, ...materialPatch }], countries: ["NL"] });
     vi.spyOn(api, "getOrderGeniusColourHexRules").mockResolvedValue({ items: [{ ...bxRule, ...rulePatch }], summary: { totalRules: 1, fillable: 0, missing: 1, nameConflict: 0, swatchConflict: 0, complete: 0, fillableSkus: 0, invalidIdentitySkuCount: 0, invalidIdentitySampleMaterialCodes: [] } });
     render(createElement(BomAdminPanel, { onFobChanged, isAdmin: true }));
@@ -468,6 +468,18 @@ describe("Shared colour standard confirmation interactions", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ brand: "OMODA", colourCode: "BX", colourName: "Khaki white", colourHex: "#F2F4F8" }));
   });
 
+  it("saves inactive material colours without editing the shared standard", async () => {
+    const shared = mockSaved();
+    const save = vi.spyOn(api, "updateColourCode").mockResolvedValue({ materialCode: material.materialCode });
+    await openMaterial(undefined, null, {}, null, { isActive: false });
+    fireEvent.change(screen.getByLabelText("Shared colour name"), { target: { value: "Snow" } });
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
+    expect(screen.getByText(/Only this material changes/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(material.materialCode, { colourCode: "BX", colourName: "Snow", colourHex: undefined }));
+    expect(shared).not.toHaveBeenCalled();
+  });
+
   it("code correction without adopted suggestion confirms and submits Keep", async () => {
     nameSuggestion();
     const move = vi.spyOn(api, "updateColourCode").mockResolvedValue({ materialCode: "T6480J1ZZLX0017", colourCode: "ZZ", colourName: "Reviewed white", colourHex: "#123456", colourCodeConfirmed: true });
@@ -478,8 +490,11 @@ describe("Shared colour standard confirmation interactions", () => {
     await screen.findByText("Suggested from OMODA · BW", {}, { timeout: 3000 });
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Save" }));
     expect(screen.getByText(/Keep each material's existing swatch/)).toBeTruthy();
+    const copy = screen.getByRole("checkbox", { name: /If referenced by a PI/ });
+    expect(copy.matches(":checked")).toBe(false);
+    fireEvent.click(copy);
     fireEvent.click(screen.getByRole("button", { name: "Confirm save" }));
-    await waitFor(() => expect(move).toHaveBeenCalledWith(material.materialCode, { colourCode: "ZZ", colourName: "Reviewed white", colourHex: undefined }));
+    await waitFor(() => expect(move).toHaveBeenCalledWith(material.materialCode, { colourCode: "ZZ", colourName: "Reviewed white", colourHex: undefined, copyIfReferenced: true }));
   });
 
   it("keeps unchanged saves read-only and exposes code/material preview only after Correct code", async () => {

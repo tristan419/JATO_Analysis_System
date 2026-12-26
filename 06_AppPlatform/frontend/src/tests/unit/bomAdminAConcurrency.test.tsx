@@ -235,13 +235,15 @@ describe("BOM Admin A load continuity", () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("copies a Historical HEV to a new Active suffix without changing its powertrain", async () => {
+  it.each([
+    ["historical", null], ["not_yet_active", "2099-01-01"],
+  ] as const)("copies a %s HEV without changing the source or losing its dates", async (status, effectiveFrom) => {
     const response = bomResponse("OMODA5 BEV");
     Object.assign(response.items[0], {
       powertrain: "HEV", materialCode: "T71506JBWMH0008", bomTemplate: "T71506J**MH0008",
-      colourCode: "BW", colourHex: "", interiorColorName: "", remark: "New interior",
+      colourCode: "BW", colourHex: "#555555", interiorColorName: "Brown", remark: "New interior",
       fobByCountry: { SE: { baseFobEur: 15000, remark: "SE only" } },
-      lifecycleStatus: "historical",
+      lifecycleStatus: status, effectiveFrom, isActive: false,
     });
     vi.spyOn(api, "getBomAdmin").mockResolvedValue(response);
     const create = vi.spyOn(api, "createMaterialSku").mockResolvedValue({ materialCode: "T71506JBWMH0011" });
@@ -256,14 +258,15 @@ describe("BOM Admin A load continuity", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Edit" })); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Copy material/i })); });
     fireEvent.change(screen.getByPlaceholderText("New material code"), { target: { value: "T71506J**MH0011" } });
-    fireEvent.click(within(screen.getByLabelText("Draft lifecycle status")).getByRole("button", { name: "Active" }));
+    if (status === "historical") fireEvent.click(within(screen.getByLabelText("Draft lifecycle status")).getByRole("button", { name: "Active" }));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Add" })); });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({
       materialCode: "T71506JBWMH0011", powertrain: "HEV", modelName: "OMODA5 BEV", lifecycleStatus: "active", remark: "New interior",
+      effectiveFrom, interiorColorName: "Brown", colourHex: "#555555",
     }));
     expect(price).toHaveBeenCalledWith(expect.objectContaining({ countryCode: "SE", remark: "SE only" }));
     expect(response.items[0].powertrain).toBe("HEV");
-    expect(response.items[0].lifecycleStatus).toBe("historical");
+    expect(response.items[0].lifecycleStatus).toBe(status);
     expect(update).not.toHaveBeenCalled();
   });
 

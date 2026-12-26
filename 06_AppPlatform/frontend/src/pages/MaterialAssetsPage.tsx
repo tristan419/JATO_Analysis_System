@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../contexts/AuthContext";
 import { materialAssets } from "../api/materialAssets";
-import type { AssetCatalog, AssetMaterial, ConfigComparison, MaterialAssetRequest } from "../types/materialAssets";
+import type { AssetCatalog, AssetMaterial, AssetUploadTarget, ConfigComparison, MaterialAssetRequest } from "../types/materialAssets";
 import { MaterialAssetInspector } from "../components/orderGenius/MaterialAssetInspector";
 import { MaterialConfigurationComparison } from "../components/orderGenius/MaterialConfigurationComparison";
 import { MaterialAssetTrash } from "../components/orderGenius/MaterialAssetTrash";
@@ -38,12 +38,30 @@ function MaterialAssetsWorkspace({ scope, editor, request, onClose }: Props & { 
   const [comparison, setComparison] = useState<ConfigComparison | null>(null), [comparing, setComparing] = useState(false);
   const [trash, setTrash] = useState(false);
   const [downloading, setDownloading] = useState(false);
-  const reload = async (): Promise<void> => { const result = await materialAssets.catalog(); setCatalog(result); setComparison(null); };
+  const pendingRead = useRef<AbortController | null>(null);
+  const readCatalog = async (abort: AbortController): Promise<AssetCatalog> => {
+    pendingRead.current?.abort();
+    pendingRead.current = abort;
+    const result = await materialAssets.catalog(abort.signal);
+    abort.signal.throwIfAborted();
+    setCatalog(result);
+    return result;
+  };
+  const reload = async (target?: AssetUploadTarget): Promise<void> => {
+    const result = await readCatalog(new AbortController());
+    setComparison(null);
+    if (target && target.kind !== "config") {
+      const link = result.bindings.find(b => b.materialKey === target.materialKey && b.kind === target.kind && b.colourKey === target.colourKey);
+      const group = result.groups.find(g => g.id === link?.groupId);
+      if (!group?.files.length || group.id !== target.groupId || group.rowVersion < target.rowVersion) {
+        throw new Error("Could not verify the uploaded photos on this material and colour.");
+      }
+    }
+  };
   useEffect(() => {
     const abort = new AbortController(); setError("");
-    void materialAssets.catalog(abort.signal).then(data => {
+    void readCatalog(abort).then(data => {
       if (abort.signal.aborted) return;
-      setCatalog(data);
       const identities = requestedMaterials(requested);
       const keys = [...new Set(identities.flatMap(parts => data.materials.filter(m => parts[0] === m.brand && parts[1] === m.modelName && parts[2] === m.bomTemplate).map(m => m.key)))];
       setSelected(previous => identities.length ? keys.slice(0, 8) : previous.filter(key => data.materials.some(m => m.key === key)));
@@ -55,7 +73,7 @@ function MaterialAssetsWorkspace({ scope, editor, request, onClose }: Props & { 
           .catch(e => { if (!abort.signal.aborted) setError(errorMessage(e)); }).finally(() => { if (!abort.signal.aborted) setComparing(false); });
       }
     }).catch(e => { if (!abort.signal.aborted) setError(errorMessage(e)); });
-    return () => abort.abort();
+    return () => pendingRead.current?.abort();
   }, [requested, compareRequested, revision]);
   const material = catalog?.materials.find(m => m.key === focus);
   const visible = catalog?.materials.filter(m => `${m.brand} ${m.modelName} ${m.bomTemplate} ${m.version} ${m.powertrain ?? ""}`.toLowerCase().includes(query.toLowerCase().trim())) ?? [];

@@ -87,16 +87,21 @@ export function RankingTrendPopover({
   const summary = data?.summary;
   const comparison = data?.comparison;
   const base = model || brand;
-  const lines = comparison?.series.filter(({ name }) => name === base || selected.includes(name)) ?? [];
-  const chartData = comparison && lines.length ? lines.map(({ name, sales }, index) => ({
+  const options = comparison?.series.map((series, index) => ({
+    ...series,
+    color: SERIES_COLORS[index % SERIES_COLORS.length],
+    active: series.name === base || selected.includes(series.name),
+  })) ?? [];
+  const lines = options.filter(({ active }) => active);
+  const chartData = comparison && lines.length ? lines.map(({ name, sales, color }) => ({
     type: "scatter" as const,
     mode: "lines+markers" as const,
     x: comparison.months.map((month) => `${month}-01`),
     y: sales,
     name,
     connectgaps: false,
-    line: { color: SERIES_COLORS[index % SERIES_COLORS.length], width: 2 },
-    marker: { size: 4 },
+    line: { color, width: 2 },
+    marker: { size: 4, color },
     hovertemplate: "%{y:,.0f} units",
   })) : trend.length > 0 ? [{
     type: "scatter" as const,
@@ -177,7 +182,7 @@ export function RankingTrendPopover({
                     <thead><tr>
                       <th>Models</th><th>First sales</th><th>Active / reported months</th><th>Avg. units per active month</th>
                     </tr></thead>
-                    <tbody>{lines.map(({ name, sales }, index) => {
+                    <tbody>{lines.map(({ name, sales, color }) => {
                       const first = sales.findIndex(value => value !== null && value > 0);
                       const reported = sales.slice(-12).filter((value): value is number => value !== null);
                       const positive = reported.filter(value => value > 0);
@@ -185,7 +190,7 @@ export function RankingTrendPopover({
                         ? Math.round(positive.reduce((sum, value) => sum + value, 0) / positive.length)
                         : null;
                       return <tr key={name}>
-                        <th scope="row"><span aria-hidden="true" style={{ color: SERIES_COLORS[index % SERIES_COLORS.length] }}>● </span>{name}</th>
+                        <th scope="row"><span aria-hidden="true" style={{ color }}>● </span>{name}</th>
                         <td>{comparison.months[first] ?? "—"}</td>
                         <td>{reported.length ? `${positive.length} / ${reported.length}` : "—"}</td>
                         <td>{average?.toLocaleString() ?? "—"}</td>
@@ -203,15 +208,14 @@ export function RankingTrendPopover({
                     {selected.length > 0 && <button type="button" onClick={() => setSelected([])}>Clear comparison</button>}
                   </div>
                   <div className="ranking-compare-options">
-                    {comparison.series.map(({ name, sales }) => {
-                      const index = lines.findIndex((line) => line.name === name);
+                    {options.map(({ name, sales, color, active }) => {
                       const latest = sales.at(-1);
                       return (
-                        <button key={name} type="button" aria-pressed={index >= 0} disabled={name === base}
-                          style={index >= 0 ? { color: SERIES_COLORS[index % SERIES_COLORS.length] } : undefined}
+                        <button key={name} type="button" aria-pressed={active} disabled={name === base}
+                          style={active ? { color } : undefined}
                           onClick={() => setSelected((current) => current.includes(name)
                             ? current.filter((item) => item !== name) : [...current, name])}>
-                          <span aria-hidden="true">{index >= 0 ? "●" : "+"}</span>
+                          <span aria-hidden="true">{active ? "●" : "+"}</span>
                           <span>{name}</span> <strong>{latest == null ? "—" : latest.toLocaleString()}</strong>
                         </button>
                       );

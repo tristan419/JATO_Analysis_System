@@ -940,7 +940,7 @@ def update_bom_template_base_fob(
     """Persist one country base and derive every colour in a BOM template.
 
     A template edit is intentionally different from a per-SKU final-price edit:
-    it updates the shared base on every active colour row and recalculates the
+    it updates the shared base on every selected colour row and recalculates the
     tier surcharge.  The base remains present even when the last Single colour
     is moved away because derived rows retain ``base_fob_eur``.
     """
@@ -956,17 +956,12 @@ def update_bom_template_base_fob(
     if base_fob_eur is not None and base_fob_eur < 0:
         raise ValueError("baseFobEur must be greater than or equal to 0")
 
-    skus = list(
-        session.execute(
-            select(MaterialSkuMaster).where(
-                MaterialSkuMaster.material_code.in_(normalized_codes),
-                MaterialSkuMaster.bom_template == normalized_template,
-                MaterialSkuMaster.is_active == True,
-            )
-        ).scalars().all()
-    )
+    skus = [
+        sku for sku in get_skus_by_material_codes_any_status(session, normalized_codes).values()
+        if sku.bom_template == normalized_template
+    ]
     if not skus:
-        raise LookupError("No active SKUs found for BOM template")
+        raise LookupError("No SKUs found for BOM template")
 
     rows = list(
         session.execute(
@@ -2639,6 +2634,10 @@ def list_all_material_skus_for_admin(
     return deduped
 
 
+def uses_shared_colour_standard(sku: object) -> bool:
+    return getattr(sku, "is_active", True) and resolve_effective_lifecycle_status(sku, date.today()) != "historical"
+
+
 def build_colour_hex_rules_from_skus(
     skus: list[object],
     standards: dict[tuple[str, str], BrandColourSwatchRule] | None = None,
@@ -2646,7 +2645,7 @@ def build_colour_hex_rules_from_skus(
     """Derive reusable colour rules from active SKUs by normalized brand + code."""
     groups: dict[tuple[str, str], dict] = {}
     for sku in skus:
-        if not getattr(sku, "is_active", True) or resolve_effective_lifecycle_status(sku, date.today()) == "historical":
+        if not uses_shared_colour_standard(sku):
             continue
         colour_name = str(getattr(sku, "exterior_color_name", "") or "").strip()
         key = _colour_rule_key(
@@ -2848,7 +2847,7 @@ def resolve_colour_display_values(
         getattr(sku, "exterior_color_code", None),
     )
     standard = standards.get(key) if standards and key else None
-    if standard is not None and getattr(sku, "is_active", True) and resolve_effective_lifecycle_status(sku, date.today()) != "historical":
+    if standard is not None and uses_shared_colour_standard(sku):
         return standard.colour_name, standard.colour_hex or getattr(sku, "colour_hex", None)
     return (
         str(getattr(sku, "exterior_color_name", "") or "") or None,
@@ -2950,8 +2949,7 @@ def _list_colour_rule_candidate_skus(
             getattr(row, "model_name", None),
             getattr(row, "bom_template", None),
         ) == normalized_brand
-        and getattr(row, "is_active", True)
-        and resolve_effective_lifecycle_status(row, date.today()) != "historical"
+        and uses_shared_colour_standard(row)
     ]
 
 
@@ -3397,14 +3395,14 @@ def set_standard_colour_hex_for_rule(
 
 def update_sku_remark(
     session: Session,
-    material_code: str,
+    material_sku_id: UUID,
     remark: str,
     expected_version: int,
 ) -> bool:
     stmt = (
         update(MaterialSkuMaster)
         .where(
-            MaterialSkuMaster.material_code == material_code,
+            MaterialSkuMaster.material_sku_id == material_sku_id,
             MaterialSkuMaster.row_version == expected_version,
         )
         .values(remark=remark, row_version=expected_version + 1)
@@ -3413,17 +3411,74 @@ def update_sku_remark(
     return result.rowcount > 0
 
 
-def require_unreferenced_material_codes(session: Session, material_codes: list[str]) -> None:
-    """Only unreferenced entry mistakes may be renumbered in place."""
+def material_codes_referenced_by_pi(session: Session, material_codes: list[str]) -> bool:
     if not material_codes:
-        return
+        return False
     referenced = session.execute(select(or_(
         select(PiOrderLine.pi_line_id).where(PiOrderLine.material_code.in_(material_codes)).exists(),
         select(PiOrderLineAllocation.pi_line_allocation_id).where(PiOrderLineAllocation.material_code.in_(material_codes)).exists(),
         select(PiVehicleUnit.vehicle_unit_id).where(PiVehicleUnit.material_code.in_(material_codes)).exists(),
     ))).scalar_one_or_none()
-    if referenced:
+    return bool(referenced)
+
+
+def require_unreferenced_material_codes(session: Session, material_codes: list[str]) -> None:
+    """Only unreferenced entry mistakes may be renumbered in place."""
+    if material_codes_referenced_by_pi(session, material_codes):
         raise ValueError("Referenced by a PI: add/copy a new material version and archive the original. / 已有 PI 引用，请新增或复制新版物料并归档旧版，保留原订单及数量记录。")
+
+
+def copy_referenced_colour_sku(
+    session: Session, source: MaterialSkuMaster, colour_code: str, changed_by: str,
+) -> MaterialSkuMaster:
+    """Keep every quantity and PI on the original code; only copy the product and its prices."""
+    template = source.bom_template
+    if not template or "**" not in template or (
+        _resolve_material_code_from_bom_template(template, source.exterior_color_code) != source.material_code
+    ):
+        raise ValueError("Referenced by a PI: correction requires a matching ** BOM template.")
+    target = _resolve_material_code_from_bom_template(template, colour_code)
+    if get_sku_by_material_code_any_status(session, target):
+        raise ValueError(f"Material code already exists: {target}")
+    require_unreferenced_material_codes(session, [target])
+    if session.scalar(select(OrderQuantityCell.order_quantity_cell_id).where(OrderQuantityCell.material_code == target)):
+        raise ValueError(f"Order quantity already exists: {target}")
+
+    def copy_fields(row: MaterialSkuMaster | CountrySkuFobResolved) -> dict:
+        return {column.name: getattr(row, column.name) for column in row.__table__.columns
+                if not column.primary_key and column.name not in {"material_code", "created_at_utc", "updated_at_utc", "row_version"}}
+
+    new_sku = MaterialSkuMaster(material_code=target, **copy_fields(source))
+    session.add(new_sku)
+    for price in session.scalars(select(CountrySkuFobResolved).where(
+        CountrySkuFobResolved.material_code == source.material_code, CountrySkuFobResolved.is_active == True,
+    )):
+        session.add(CountrySkuFobResolved(material_code=target, **copy_fields(price)))
+    copy_country_material_finance_template(session, source.material_code, target, updated_by=changed_by)
+    # Detach the archived colour so later template-wide date edits cannot reactivate it.
+    source.bom_template = None
+    source.lifecycle_status, source.is_active = "historical", False
+    source.effective_from_date = source.effective_to_date = None
+    source.row_version += 1
+    return new_sku
+
+
+def correct_template_colour_scope(
+    session: Session, template: str, old_code: str, new_code: str, changed_by: str,
+) -> None:
+    """Preserve each explicit country release when one template colour is corrected."""
+    for row in session.execute(select(CountryTemplateFobPeriod).where(
+        CountryTemplateFobPeriod.bom_template == template,
+        CountryTemplateFobPeriod.status.in_(("default", "active")),
+        CountryTemplateFobPeriod.allowed_colour_codes.is_not(None),
+    )).scalars().all():
+        codes = row.allowed_colour_codes
+        if new_code in codes and old_code not in codes:
+            raise ValueError(f"Conflicting colour release already exists: {template} / {row.country_code}")
+        if old_code in codes:
+            row.allowed_colour_codes = sorted((set(codes) - {old_code}) | {new_code})
+            row.row_version += 1
+            row.updated_by = changed_by
 
 
 def update_sku_material_code(
@@ -3723,9 +3778,10 @@ def update_sku_metadata(
     if not vals:
         return 0
 
+    skus = get_skus_by_material_codes_any_status(session, codes)
     stmt = (
         update(MaterialSkuMaster)
-        .where(MaterialSkuMaster.material_code.in_(codes))
+        .where(MaterialSkuMaster.material_sku_id.in_([sku.material_sku_id for sku in skus.values()]))
         .values(**vals)
     )
     result = session.execute(stmt)
@@ -3737,16 +3793,11 @@ def update_sku_colour_tier(
     material_code: str,
     colour_tier: str,
 ) -> bool:
-    stmt = (
-        update(MaterialSkuMaster)
-        .where(
-            MaterialSkuMaster.material_code == material_code,
-            MaterialSkuMaster.is_active == True,
-        )
-        .values(colour_tier=colour_tier)
-    )
-    result = session.execute(stmt)
-    return result.rowcount > 0
+    sku = get_sku_by_material_code_any_status(session, material_code)
+    if not sku:
+        return False
+    sku.colour_tier = colour_tier
+    return True
 
 
 # ── Distinct filter values ─────────────────────────────────────────────
@@ -4250,7 +4301,8 @@ def _find_colour_surcharge_base_resolution(
             CountrySkuFobResolved.country_code == country_code,
             CountrySkuFobResolved.is_active == True,
             CountrySkuFobResolved.final_fob_eur > 0,
-            MaterialSkuMaster.is_active == True,
+            MaterialSkuMaster.is_active == True if getattr(sku, "is_active", True)
+            else MaterialSkuMaster.baseline_version_id == sku.baseline_version_id,
             single_tier,
         )
     )
@@ -4312,7 +4364,8 @@ def _resolve_colour_surcharge_reprice_base(
         .join(MaterialSkuMaster, MaterialSkuMaster.material_code == CountrySkuFobResolved.material_code)
         .where(
             MaterialSkuMaster.bom_template == template,
-            MaterialSkuMaster.is_active == True,
+            MaterialSkuMaster.is_active == True if getattr(sku, "is_active", True)
+            else MaterialSkuMaster.baseline_version_id == sku.baseline_version_id,
             CountrySkuFobResolved.country_code == row.country_code,
             CountrySkuFobResolved.is_active == True,
             CountrySkuFobResolved.base_fob_eur > 0,
@@ -4343,7 +4396,7 @@ def reprice_sku_colour_surcharge_fobs(
     mode is provenance, not a permanent colour-price lock: an imported final
     row is recalculated when the matching Single base is unambiguous.
     """
-    sku = get_sku_by_material_code(session, material_code)
+    sku = get_sku_by_material_code_any_status(session, material_code)
     if sku is None:
         return {
             "materialCode": material_code,

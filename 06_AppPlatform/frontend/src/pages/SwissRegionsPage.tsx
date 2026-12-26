@@ -28,6 +28,10 @@ type Counts = Record<string, number>;
 export type Month = Partial<Record<Exclude<Vehicle, "all">, Counts>>;
 type Dimension = Exclude<FilterKey, "country"> | "registration";
 type Selections = Partial<Record<Dimension, string[]>>;
+export type MapFilters = {
+  filters: Selections; selected: string; planSearch: string; matchedOnly: boolean;
+  vehicle: Vehicle; start: string; period: string;
+};
 type PlannedDealer = {
   name: string; address: string; lat: number; lon: number; plannedMonth: string; approximate: boolean;
 };
@@ -605,6 +609,12 @@ function SwissMap(): ReactElement {
           model, setModel: value => setFilters({ ...filters, make: networkMakes, model: value ? [value] : [], version: [] }),
           plan: planning && !overlay ? { search: planSearch, setSearch: setPlanSearch } : undefined,
           layers, hasPlan: Boolean(report?.plannedDealers?.length),
+          snapshot: { filters, selected, planSearch, matchedOnly, vehicle, start, period },
+          restore: saved => {
+            setLayers(saved.layers); setFilters(saved.filters); setSelected(saved.selected);
+            setPlanSearch(saved.planSearch); setMatchedOnly(saved.matchedOnly);
+            setVehicle(saved.vehicle); changeRange(saved.start, saved.period);
+          },
           toggle: key => setLayers(previous => ({ ...previous, [key]: !previous[key] })),
         } : undefined,
       } : null}

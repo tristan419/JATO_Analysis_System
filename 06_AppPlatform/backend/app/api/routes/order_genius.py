@@ -643,7 +643,7 @@ def set_colour_hex_rule_standard(
         _validate_material_access(session, user, [str(body["confirmMaterialCode"])])
     try:
         confirm_code = clean_text(body.get("confirmMaterialCode")).upper()
-        confirm_sku = repo.get_sku_by_material_code(session, confirm_code) if confirm_code else None
+        confirm_sku = repo.get_sku_by_material_code_any_status(session, confirm_code) if confirm_code else None
         if confirm_code and (confirm_sku is None or (
             repo.resolve_material_brand(confirm_sku.brand, confirm_sku.model_name, confirm_sku.bom_template),
             clean_text(confirm_sku.exterior_color_code).upper(),
@@ -890,7 +890,7 @@ def patch_sku_colour_hex(
 ) -> dict:
     """Update the custom colour hex for a material SKU."""
     _validate_material_access(session, user, [material_code])
-    sku = repo.get_sku_by_material_code(session, material_code)
+    sku = repo.get_sku_by_material_code_any_status(session, material_code)
     if not sku:
         raise HTTPException(status_code=404, detail="Material code not found")
     try:
@@ -898,7 +898,7 @@ def patch_sku_colour_hex(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     sku.colour_hex = colour_hex
-    if colour_hex and not repo.is_placeholder_colour_name(
+    if colour_hex and repo.uses_shared_colour_standard(sku) and not repo.is_placeholder_colour_name(
         sku.exterior_color_name,
         sku.exterior_color_code,
     ):
@@ -926,7 +926,7 @@ def confirm_colour_code(
 ) -> dict:
     """Mark a material SKU's colour code as confirmed (not auto-generated)."""
     _validate_material_access(session, user, [material_code])
-    sku = repo.get_sku_by_material_code(session, material_code)
+    sku = repo.get_sku_by_material_code_any_status(session, material_code)
     if not sku:
         raise HTTPException(status_code=404)
     sku.colour_code_confirmed = True
@@ -943,13 +943,19 @@ def patch_colour_code(
 ) -> dict:
     """Update colour code and regenerate material code."""
     _validate_material_access(session, user, [material_code])
-    sku = repo.get_sku_by_material_code(session, material_code)
+    sku = repo.get_sku_by_material_code_any_status(session, material_code)
     if not sku:
         raise HTTPException(status_code=404)
     old_material_code = sku.material_code
     old_colour_code = clean_text(sku.exterior_color_code).upper()
     new_code = clean_text(body.get("colourCode")).upper()
-    if new_code != old_colour_code:
+    copy_if_referenced = body.get("copyIfReferenced") is True
+    if copy_if_referenced and not is_admin(user.role):
+        raise HTTPException(status_code=403, detail="Only an administrator can archive and copy a material.")
+    create_version = False
+    if new_code and new_code != old_colour_code and copy_if_referenced:
+        create_version = repo.material_codes_referenced_by_pi(session, [old_material_code])
+    elif new_code != old_colour_code:
         try:
             repo.require_unreferenced_material_codes(session, [old_material_code])
         except ValueError as exc:
@@ -994,19 +1000,26 @@ def patch_colour_code(
             detail="Unknown or conflicting colour code requires a non-placeholder colourName",
         )
     target_standard = repo.list_persistent_colour_standard_map(session).get((brand, new_code))
-    if code_changed and not colour_hex_supplied and target_standard is not None and (
+    if code_changed and repo.uses_shared_colour_standard(sku) and not colour_hex_supplied and target_standard is not None and (
         repo.normalize_colour_rule_name(resolved_name) != repo.normalize_colour_rule_name(target_standard.colour_name)
         or (target_standard.colour_hex and target_standard.colour_hex != resolved_hex)
     ):
         raise HTTPException(status_code=409, detail="Target colour standard differs; review its name and swatch before correcting / 目标共享标准不同，请确认名称及色卡后重新预览")
-    sku.exterior_color_code = new_code
-    sku.exterior_color_name = resolved_name or new_code
-    sku.colour_hex = resolved_hex
-    sku.colour_code_confirmed = True
     target_material_code = old_material_code
     try:
         bom_template = clean_text(sku.bom_template).upper()
         if code_changed and bom_template and "**" in bom_template:
+            repo.correct_template_colour_scope(session, bom_template, old_colour_code, new_code, user.name)
+        if create_version:
+            sku = repo.copy_referenced_colour_sku(session, sku, new_code, user.name)
+            target_material_code = sku.material_code
+        sku.exterior_color_code = new_code
+        sku.exterior_color_name = resolved_name or new_code
+        sku.colour_hex = resolved_hex
+        sku.colour_code_confirmed = True
+        if create_version:
+            session.flush()
+        elif code_changed and bom_template and "**" in bom_template:
             mapping = repo.update_bom_template_material_codes(
                 session,
                 [old_material_code],
@@ -1016,7 +1029,11 @@ def patch_colour_code(
         elif code_changed and old_colour_code and old_colour_code in old_material_code:
             target_material_code = old_material_code.replace(old_colour_code, new_code, 1)
             repo.update_sku_material_code(session, old_material_code, target_material_code)
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail="Material or price already exists; refresh before correcting.") from exc
     except LookupError as exc:
+        session.rollback()
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         detail = str(exc)
@@ -1026,6 +1043,7 @@ def patch_colour_code(
     if (
         colour_hex_supplied
         and sku.colour_hex
+        and repo.uses_shared_colour_standard(sku)
         and not repo.is_placeholder_colour_name(
             sku.exterior_color_name,
             sku.exterior_color_code,
@@ -1045,6 +1063,7 @@ def patch_colour_code(
     session.commit()
     return {
         "materialCode": target_material_code,
+        "archivedMaterialCode": old_material_code if create_version else None,
         "colourCode": new_code,
         "colourName": sku.exterior_color_name,
         "colourHex": sku.colour_hex,
@@ -2222,6 +2241,7 @@ def create_material_sku(
     if (
         "colourHex" in body
         and colour_hex
+        and repo.uses_shared_colour_standard(sku)
         and not repo.is_placeholder_colour_name(colour, colour_code)
     ):
         session.flush()
@@ -2357,7 +2377,7 @@ def patch_sku_metadata(
                 raise HTTPException(status_code=400, detail="rowVersions are required when saving remarks")
             remark = clean_text(body.get("remark"))
             for code in material_codes:
-                sku = repo.get_sku_by_material_code(session, code)
+                sku = repo.get_sku_by_material_code_any_status(session, code)
                 if sku is None:
                     raise HTTPException(status_code=404, detail="SKU not found")
                 if clean_text(sku.remark) == remark:
@@ -2369,7 +2389,9 @@ def patch_sku_metadata(
         updated = repo.update_sku_metadata(session, material_codes, **values)
         if updated == 0:
             raise HTTPException(status_code=404, detail="SKU not found")
-        sku = repo.get_sku_by_material_code(session, base_code)
+        sku = repo.get_sku_by_material_code_any_status(session, base_code)
+        if sku is None:
+            raise HTTPException(status_code=404, detail="SKU not found")
         product_fields = {
             "brand": sku.brand, "modelName": sku.model_name,
             "version": sku.version, "powertrain": repo._extract_canonical_powertrain(sku),
@@ -2426,6 +2448,9 @@ def export_bom_admin(
     country_code = clean_text(body.get("countryCode")).upper() or None
     reference_date = _parse_iso_date(body.get("referenceDate"), "referenceDate") or date.today()
     reference_month = clean_text(body.get("referenceMonth"))
+    order_list = body.get("format") == "orderList"
+    if order_list and (not reference_month or not country_code):
+        raise HTTPException(400, "Select one country and one month for the Order List")
     if reference_month:
         try:
             first = date.fromisoformat(reference_month + "-01")
@@ -2442,19 +2467,21 @@ def export_bom_admin(
     items, countries = repo.list_bom_with_fob(session, limit=5000, allowed_brands=ordering_brands(session, user),
                                              allowed_countries=ordering_countries(session, user))
     items = prepare_bom_export_rows(session, items, [country_code] if country_code else countries, reference_date,
-                                    whole_month=bool(reference_month))
+                                    whole_month=bool(reference_month), order_list=order_list)
     try:
         workbook = build_bom_admin_workbook(
             items,
             countries,
             country_code=country_code,
             reference_date=reference_date,
+            order_list=order_list,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     scope = country_code or "ALL"
-    file_name = f"BOM_Admin_Material_Master_{scope}{'_' + reference_month if reference_month else ''}.xlsx"
+    prefix = "Order_List" if order_list else "BOM_Admin_Material_Master"
+    file_name = f"{prefix}_{scope}{'_' + reference_month if reference_month else ''}.xlsx"
     return StreamingResponse(
         workbook,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -34,6 +34,7 @@ import { useAuth } from "../contexts/AuthContext";
 import { useOrderingBrands } from "../hooks/useOrderingBrands";
 import { OrderingBrandNotice } from "../components/RoleUpgradeModal";
 import { isAdminRole } from "../utils/pageNavigation";
+import { downloadBlob } from "../utils/download";
 import { useAccountCountryOptions } from "../hooks/useAccountCountryOptions";
 import { useResolvedCountry } from "../hooks/useResolvedCountry";
 import { formatCountryCodeTooltip } from "../utils/jatoCountries";
@@ -1085,7 +1086,9 @@ export function OrderGeniusPage() {
 
   // ── Grid data + cell editing ──────────────────────────────────────
 
+  const [noticeMatches, setNoticeMatches] = useState<ReadonlySet<string>>();
   const visibleMatrixRows = useMemo(() => combinedMatrix.rows.filter((row) => {
+    if (noticeMatches && !noticeMatches.has(row.materialCode)) return false;
     if (selectedMonth == null || row.months?.[String(selectedMonth)]?.isEditable !== false) return true;
     if (row.fobConflict || /^(Missing|Conflicting)/.test(row.months[String(selectedMonth)]?.reason || "")) return true;
     const key = quantityCellKey(row._countryCode, row.materialCode, selectedMonth, selectedYear);
@@ -1093,7 +1096,7 @@ export function OrderGeniusPage() {
     const plan = piAllocationPlans[row._countryCode || primaryCountry];
     return plan?.year === selectedYear && plan.month === selectedMonth
       && plan.existingLines.some((line) => line.materialCode === row.materialCode);
-  }), [combinedMatrix.rows, piAllocationPlans, primaryCountry, quantityDrafts, selectedMonth, selectedYear]);
+  }), [combinedMatrix.rows, noticeMatches, piAllocationPlans, primaryCountry, quantityDrafts, selectedMonth, selectedYear]);
 
   const flatRows = useMemo<OrderGeniusGridRow[]>(() => {
     const remarkByTemplate = buildMaterialTemplateRemarkMap(visibleMatrixRows);
@@ -1793,7 +1796,8 @@ export function OrderGeniusPage() {
     if (selectedMonth == null) return [];
     const monthField = `month_${selectedMonth}` as `month_${number}`;
     return piCandidateRows.filter((row) =>
-      row.__type !== "groupHeader"
+      (!noticeMatches || noticeMatches.has(row.materialCode))
+      && row.__type !== "groupHeader"
       && row.__type !== "consolidated_parent"
       && (row.lifecycleStatus !== "historical" || (includeHistorical && row.historicalBackfill === true))
       && (row[monthField] || 0) > 0
@@ -1801,7 +1805,7 @@ export function OrderGeniusPage() {
       && row._months?.[String(selectedMonth)]?.isEditable !== false
       && remainingPiQuantity(row) > 0,
     );
-  }, [includeHistorical, piCandidateRows, remainingPiQuantity, selectedMonth]);
+  }, [includeHistorical, noticeMatches, piCandidateRows, remainingPiQuantity, selectedMonth]);
 
   const selectablePiRowsById = useMemo(() => {
     const result = new Map<string, OrderGeniusGridRow>();
@@ -2393,6 +2397,23 @@ export function OrderGeniusPage() {
   // ── Export ─────────────────────────────────────────────────────────
 
   const [showInvoiceExport, setShowInvoiceExport] = useState(false);
+  const [exportingList, setExportingList] = useState(false);
+  const [orderListError, setOrderListError] = useState("");
+  const orderListMonth = selectedMonth && selectedCountries.length === 1
+    ? `${selectedYear}-${String(selectedMonth).padStart(2, "0")}` : "";
+  async function exportOrderList(): Promise<void> {
+    if (!orderListMonth || exportingList) return;
+    setOrderListError("");
+    setExportingList(true);
+    try {
+      const blob = await api.exportBomAdmin(primaryCountry, orderListMonth, "orderList");
+      downloadBlob(blob, `Order_List_${primaryCountry}_${orderListMonth}.xlsx`);
+    } catch (err) {
+      setOrderListError(getErrorMessage(err));
+    } finally {
+      setExportingList(false);
+    }
+  }
   const [showPiTemplates, setShowPiTemplates] = useState(false);
   const templateBrands = useOrderingBrands(isAdmin && showPiTemplates);
 
@@ -2811,6 +2832,12 @@ export function OrderGeniusPage() {
                 disabled={selectedCountries.length === 0}>
           Export PI
         </button>
+        {canMaintainBom && <button type="button" className="btn btn-sm btn-ghost"
+          disabled={!orderListMonth || exportingList} onClick={() => void exportOrderList()}
+          title="All orderable models for the chosen country and month. Enter freight and insurance on Update Note.">
+          {exportingList ? "Exporting…" : "Export Order List"} · {orderListMonth ? `${primaryCountry} ${orderListMonth}` : "Choose one country and month"}
+        </button>}
+        {canMaintainBom && orderListError && <span role="alert">{orderListError}</span>}
         {canFillOrders ? <button type="button" className="btn btn-sm btn-ghost" onClick={() => setShowPiTemplates(true)}>
           PI Templates
         </button> : null}
@@ -3397,6 +3424,7 @@ export function OrderGeniusPage() {
       {canFillOrders && timelineCountries.length > 0 ? <MaterialTimelineBoard
         key={`notice-board:${authorizationKey}`}
         countries={timelineCountries}
+        onSearchMatches={setNoticeMatches}
         selectionRows={brandFilter || modelFilter || powertrainFilter || versionFilter || colourFilter || debouncedMaterialSearch || selectionDate || selectedMonth != null
           ? (loading || error ? [] : visibleMatrixRows)
           : undefined}
@@ -3636,6 +3664,7 @@ type BomColourCodeEditor = {
   brand: string;
   skuCount: number | null;
   correctingCode: boolean;
+  copyIfReferenced?: boolean;
   suggestionSource: string | null;
   swatchAccepted: boolean;
   needsSynchronization: boolean;
@@ -4157,12 +4186,7 @@ export function BomAdminPanel({
     setBomExportStatus("");
     try {
       const blob = await api.exportBomAdmin(bomExportCountry || undefined, bomExportDate);
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `BOM_Admin_Material_Master_${bomExportCountry || "ALL"}_${bomExportDate}.xlsx`;
-      anchor.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `BOM_Admin_Material_Master_${bomExportCountry || "ALL"}_${bomExportDate}.xlsx`);
       setBomExportStatus(`Exported ${bomExportCountry || "all countries"}.`);
     } catch (error) {
       setBomExportStatus(`Export failed: ${getErrorMessage(error)}`);
@@ -5628,27 +5652,18 @@ export function BomAdminPanel({
           version: draft.version,
           colour: sku.colour,
           colourCode: sku.colourCode,
+          colourHex: sku.colourHex || undefined,
           colourType: sku.colourType || effectiveColourTier || "single",
           colourTier: effectiveColourTier,
           powertrain: draft.powertrain,
+          interiorColorName: draft.interiorColorName || null,
+          editionTag: draft.editionTag,
           sourceBomTemplate: draft.sourceBomTemplate,
-          lifecycleStatus: draft.lifecycleStatus || "active",
+          lifecycleStatus: normalizeBomLifecycleStatus(draft.lifecycleStatus),
           effectiveFrom: draft.effectiveFrom,
           effectiveTo: draft.effectiveTo,
           remark: draft.remark || undefined,
         });
-        if (effectiveColourTier !== "single") {
-          await api.updateColourTier(materialCode, effectiveColourTier);
-        }
-        if (sku.colourHex) {
-          await api.updateColourHex(materialCode, sku.colourHex);
-        }
-        if (draft.interiorColorName || draft.editionTag) {
-          await api.updateSkuInterior(materialCode, {
-            interiorColorName: draft.interiorColorName || null,
-            editionTag: draft.editionTag || null,
-          });
-        }
         if (!isTemplateBaseCopy) {
           for (const countryCode of draft.bulkSelectedCountries) {
             const fob = draft.fobByCountry[countryCode];
@@ -5952,7 +5967,11 @@ export function BomAdminPanel({
   const needsCodeConfirmation = Boolean(colourCodeEditor?.materialCode && !colourCodeEditor.colourCodeConfirmed);
   const confirmCodeOnly = needsCodeConfirmation && !colourCodeChanged && !submittedColourHex
     && colourCodeEditor?.nextColourName.trim() === colourCodeEditor?.currentColourName;
-  const colourScopeCount = colourHexRules.find(rule => rule.brand === colourCodeEditor?.brand && rule.colourCode === colourCodeEditor?.currentColourCode)?.skuCount ?? colourCodeEditor?.skuCount;
+  const inactiveColour = Boolean(colourCodeEditor?.materialCode && skus.some(sku =>
+    sku.materialCode === colourCodeEditor.materialCode && (sku.isActive === false || sku.lifecycleStatus === "historical"),
+  ));
+  const colourScopeCount = inactiveColour ? 1
+    : colourHexRules.find(rule => rule.brand === colourCodeEditor?.brand && rule.colourCode === colourCodeEditor?.currentColourCode)?.skuCount ?? colourCodeEditor?.skuCount;
   const correctedMaterialCode = colourCodeEditor?.materialCode
     ? colourCodeEditor.bomTemplate?.includes("**")
       ? resolveMaterialCodeFromTemplate(colourCodeEditor.bomTemplate, colourCodeEditor.nextColourCode, colourCodeEditor.materialCode)
@@ -6005,7 +6024,7 @@ export function BomAdminPanel({
       if (confirmCodeOnly && colourCodeEditor.materialCode) {
         await api.confirmColourCode(colourCodeEditor.materialCode);
         notice = `Confirmed ${colourCodeEditor.materialCode}; no shared fields changed`;
-      } else if (!colourCodeChanged) {
+      } else if (!colourCodeChanged && !inactiveColour) {
         const result = await api.setOrderGeniusColourHexRuleStandard({
           brand: colourCodeEditor.brand,
           colourCode: colourCodeEditor.currentColourCode,
@@ -6020,8 +6039,11 @@ export function BomAdminPanel({
           colourCode: colourCodeEditor.nextColourCode,
           colourName: colourCodeEditor.nextColourName.trim(),
           colourHex: submittedColourHex,
+          ...(colourCodeEditor.copyIfReferenced ? { copyIfReferenced: true } : {}),
         });
-        notice = `Saved ${result.oldMaterialCode || colourCodeEditor.materialCode} → ${result.materialCode}`;
+        notice = result.archivedMaterialCode
+          ? `Created ${result.materialCode}; archived ${result.archivedMaterialCode} with its quantities and PIs`
+          : colourCodeChanged ? `Saved ${colourCodeEditor.materialCode} → ${result.materialCode}` : `Saved ${result.materialCode}`;
       }
       setBomAdminError("");
       setConfirmingColourEdit(false);
@@ -7392,10 +7414,10 @@ export function BomAdminPanel({
       {colourCodeEditor ? (
         <ConfirmDialog
           className="bom-colour-confirmation"
-          title={confirmingColourEdit ? (colourCodeChanged ? "Confirm code correction" : confirmCodeOnly ? "Confirm code" : "Confirm shared colour") : `Edit colour · ${colourCodeEditor.brand} · ${colourCodeEditor.currentColourCode}`}
+          title={confirmingColourEdit ? (colourCodeChanged ? "Confirm code correction" : confirmCodeOnly ? "Confirm code" : inactiveColour ? "Confirm material colour" : "Confirm shared colour") : `Edit colour · ${colourCodeEditor.brand} · ${colourCodeEditor.currentColourCode}`}
           description={confirmCodeOnly ? `Confirm this material only: ${colourCodeEditor.materialCode}` : colourCodeChanged
             ? `Correct one material: ${colourCodeEditor.materialCode}`
-            : `Affects ${colourScopeCount ?? "?"} materials`}
+            : inactiveColour ? `This material only: ${colourCodeEditor.materialCode}` : `Affects ${colourScopeCount ?? "?"} materials`}
           cancelLabel={confirmingColourEdit ? "Back to edit" : "Cancel"}
           confirmLabel={confirmCodeOnly ? "Confirm code" : needsCodeConfirmation ? "Save & confirm code" : confirmingColourEdit ? "Confirm save" : "Save"}
           loadingLabel="Saving…"
@@ -7410,9 +7432,16 @@ export function BomAdminPanel({
               {colourCodeChanged ? <>
                 <p><strong>{colourCodeEditor.currentColourCode} → {colourCodeEditor.nextColourCode}</strong></p>
                 <p>{colourCodeEditor.materialCode} → {correctedMaterialCode}</p>
-                <p>Only an unreferenced material can be corrected in place. With PI references, add/copy a new version and archive the original.</p>
-                {submittedColourHex ? <p>The target {colourCodeEditor.brand} · {colourCodeEditor.nextColourCode} standard also updates {(colourHexRules.find(rule => rule.brand === colourCodeEditor.brand && rule.colourCode === colourCodeEditor.nextColourCode)?.skuCount ?? 0) + Number(skus.some(sku => sku.materialCode === colourCodeEditor.materialCode && sku.isActive !== false))} effective materials.</p> : null}
+                {isAdmin && colourCodeEditor.bomTemplate?.includes("**") ? (
+                  <label className="bom-colour-edit-dual">
+                    <input type="checkbox" checked={Boolean(colourCodeEditor.copyIfReferenced)} disabled={savingColourCodeEditor}
+                      onChange={event => setColourCodeEditor(prev => prev ? { ...prev, copyIfReferenced: event.target.checked } : prev)} />
+                    If referenced by a PI, create the new material with its prices and archive the original. All quantities, PIs and vehicles stay on the original.
+                  </label>
+                ) : <p>Only unreferenced materials can be corrected in place.</p>}
+                {submittedColourHex && !inactiveColour ? <p>The target {colourCodeEditor.brand} · {colourCodeEditor.nextColourCode} standard also updates {(colourHexRules.find(rule => rule.brand === colourCodeEditor.brand && rule.colourCode === colourCodeEditor.nextColourCode)?.skuCount ?? 0) + 1} effective materials.</p> : null}
               </> : confirmCodeOnly ? <p>Confirm this material only; no name, HEX or order fields change.</p>
+                : inactiveColour ? <p>Only this material changes. Shared colour standards and existing orders stay unchanged.</p>
                 : <p>Shared name / HEX only. All PIs display the latest library HEX; saved material codes, BOM, descriptions and prices stay unchanged.</p>}
               <div className="bom-colour-edit-comparison">
                 {[{ label: "Before", name: colourCodeEditor.currentColourName, hex: colourCodeEditor.currentColourHex },
