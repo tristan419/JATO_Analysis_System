@@ -344,6 +344,11 @@ export async function loadInitialFilterMetadata(
   return { columns: items, resolvedColumns, topLevelOptions };
 }
 
+function dashboardCountry(profile: ReturnType<typeof getJatoCountryByCode>, countries: string[]): string | undefined {
+  return profile ? [profile.marketScanCountry, profile.countryName, profile.countryCode]
+    .find(name => countries.includes(name)) : undefined;
+}
+
 export function SharedFilterScopeProvider({ children }: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -357,8 +362,11 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
     const cached = getCachedPageValue<SharedFilterScopeCache>(
       SHARED_FILTER_SCOPE_CACHE_KEY,
     );
-    return cached?.overview && cached.primaryCountry === profile?.countryCode
-      && (cached.search === currentSearch || currentSearch === "") ? cached : null;
+    if (!cached?.overview || cached.primaryCountry !== profile?.countryCode) return null;
+    if (currentSearch) return cached.search === currentSearch ? cached : null;
+    const preferred = dashboard && dashboardCountry(profile, cached.optionsMap.country ?? []);
+    const selected = cached.selections.country;
+    return preferred && (selected.length !== 1 || selected[0] !== preferred) ? null : cached;
   });
 
   const [columns, setColumns] = useState<string[]>(() => cachedScope?.columns ?? []);
@@ -544,9 +552,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
           topLevelOptions,
         );
         const countries = topLevelOptions.country ?? [];
-        const preferred = dashboard && profile
-          ? [profile.marketScanCountry, profile.countryName, profile.countryCode].find(name => countries.includes(name))
-          : undefined;
+        const preferred = dashboard && dashboardCountry(profile, countries);
         const initialSelections = hasSelections(initialFromSearch)
           ? initialFromSearch
           : createSharedSelections({
@@ -758,12 +764,14 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
 
   const resetFilters = useCallback(() => {
     const defaults = getDefaultPowertrainValues(optionsMap.powertrain ?? []);
+    const countries = optionsMap.country ?? [];
+    const preferred = dashboard && dashboardCountry(profile, countries);
     const nextSelections = createSharedSelections({
-      country: optionsMap.country ?? [],
+      country: preferred ? [preferred] : countries,
       powertrain: defaults,
     });
     void applySelections(nextSelections, "powertrain");
-  }, [applySelections, optionsMap.country, optionsMap.powertrain, user?.primaryCountry]);
+  }, [applySelections, optionsMap.country, optionsMap.powertrain, dashboard, profile]);
 
   const value = useMemo<SharedFilterScopeValue>(
     () => ({

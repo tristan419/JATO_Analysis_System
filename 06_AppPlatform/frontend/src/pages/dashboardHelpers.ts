@@ -37,7 +37,7 @@ export interface DashboardPageCache {
   monthSeries: TimeSeriesPoint[];
   tsExport: ExportSettings;
   activeTab: "year" | "month" | "ytd" | "yoy";
-  chartType: "line" | "bar" | "rank";
+  chartType: "line" | "bar" | "period" | "rank";
   rankLimit: number;
   tsMode: "总和" | "分组";
   tsGroupDim: string;

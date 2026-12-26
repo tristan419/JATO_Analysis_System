@@ -436,12 +436,6 @@ function DeferredDashboardChartPlaceholder({ height, onActivate }: { height: num
 /* ── Main Dashboard ────────────────────────────────── */
 export function DashboardPage() {
   const currentSearch = typeof window !== "undefined" ? window.location.search : "";
-  const cachedPageRef = useRef<DashboardPageCache | null>(null);
-  if (cachedPageRef.current === null) {
-    const cached = getCachedPageValue<DashboardPageCache>(DASHBOARD_CACHE_KEY);
-    cachedPageRef.current = cached && (cached.search === currentSearch || currentSearch === "") ? cached : null;
-  }
-  const cachedPage = cachedPageRef.current;
   const {
     columns,
     selections,
@@ -467,13 +461,18 @@ export function DashboardPage() {
     onFilterChange,
     resetFilters,
   } = useSharedFilterScope();
+  const [cachedPage] = useState(() => {
+    const cached = getCachedPageValue<DashboardPageCache>(DASHBOARD_CACHE_KEY);
+    return cached?.search === (currentSearch || dashboardSearch) ? cached : null;
+  });
   const activeFilters = rawActiveFilters ?? [];
 
   /* time-series controls */
   const [activeTab, setActiveTab] = useState<DashboardPageCache["activeTab"]>(() => cachedPage?.activeTab ?? "month");
   const comparing = activeTab === "ytd" || activeTab === "yoy";
   const axisGrain = activeTab === "year" ? "year" : "month";
-  const [chartType, setChartType] = useState<"line"|"bar"|"rank">(() => cachedPage?.chartType ?? "line");
+  const [chartType, setChartType] = useState<DashboardPageCache["chartType"]>(() => cachedPage?.chartType ?? "line");
+  const periodTotal = chartType === "period";
   const [rankLimit, setRankLimit] = useState(() => cachedPage?.rankLimit ?? 20);
   const [tsMode, setTsMode] = useState<"\u603b\u548c"|"\u5206\u7ec4">(() => cachedPage?.tsMode ?? "\u603b\u548c");
   const [tsGroupDim, setTsGroupDim] = useState(() => cachedPage?.tsGroupDim ?? "\u56fd\u5bb6");
@@ -505,7 +504,7 @@ export function DashboardPage() {
     releaseDashboardChartWork();
     setTsMode(nextMode);
   }, [releaseDashboardChartWork]);
-  const selectChartType = useCallback((nextType: "line" | "bar" | "rank") => {
+  const selectChartType = useCallback((nextType: DashboardPageCache["chartType"]) => {
     releaseDashboardChartWork();
     setChartType(nextType);
     if (nextType === "rank" && tsMode === "总和") {
@@ -588,6 +587,7 @@ export function DashboardPage() {
     if ((view === "year" && axisGrain !== "year") || (view === "month" && axisGrain === "year")) setTimeRange(null);
     else if (comparing) setTimeRange(timeRange);
     if ((view === "ytd" || view === "yoy") && chartType === "rank") setChartType("line");
+    if (view === "year" && periodTotal) setChartType("bar");
     setActiveTab(view);
   }
   const [monthGrain, setMonthGrain] = useState<"month"|"quarter"|"year">(() => cachedPage?.monthGrain ?? "month");
@@ -801,7 +801,8 @@ export function DashboardPage() {
             : undefined;
           const r = await dashboardApi.groupedTimeSeries({
             filters,
-            grain: comparing ? "yoy" : axisGrain,
+            // Only the comparison response carries monthly share numerators and denominators.
+            grain: comparing || (periodTotal && isTimeSeriesShareGroupDimension(tsGroupDim)) ? "yoy" : axisGrain,
             group_by: tsGroupDim,
             share_split_by: shareSplitBy,
             top_n: chartType === "rank" ? rankLimit : (tsTopNEnabled ? tsTopN : 9999),
@@ -822,7 +823,7 @@ export function DashboardPage() {
         clearTimeout(timer);
         setGroupedLoading(false);
       };
-  }, [tsMode, tsGroupDim, tsShareSplit, comparing, axisGrain, tsTopN, tsTopNEnabled, tsIncludeOthers, chartType, rankLimit, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
+  }, [tsMode, tsGroupDim, tsShareSplit, comparing, periodTotal, axisGrain, tsTopN, tsTopNEnabled, tsIncludeOthers, chartType, rankLimit, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
 
   /* advanced chart */
   async function loadAdvChart() {
@@ -1716,10 +1717,12 @@ export function DashboardPage() {
     </button>);
   const comparisonMonths = comparing ? timeLabels.filter(label =>
     !latestMonth || compareTimeLabels(label, latestMonth) <= 0) : [];
-  const paired = comparing && timeRange && !(isGrouped && groupedLoading)
+  const periodRange = timeRange ?? (periodTotal && !comparing && timeLabels.length
+    ? { start: timeLabels[0], end: timeLabels[timeLabels.length - 1] } : null);
+  const paired = (comparing || periodTotal) && periodRange && !(isGrouped && groupedLoading)
     ? timeSeriesExportSeriesNames.map(name => ({
         name, ...compareMonthlySales(isGrouped ? groupedItems.filter(p => p.series === name) : monthSeries,
-          timeRange, activeTab === "ytd", isShareGrouped),
+          periodRange, activeTab === "ytd", isShareGrouped),
       })) : [];
   const formatPeriodValue = (value: number | null): string => value == null ? "—"
     : isShareGrouped ? value.toFixed(tsExport.decimalPlaces) + "%" : value.toLocaleString("en-US");
@@ -1931,7 +1934,7 @@ export function DashboardPage() {
           <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
           <div className="chart-header">
             <div className="tab-bar" style={{ flexWrap: "wrap" }}>{timeTabs}</div>
-            <div className="chart-controls">
+            <div className="chart-controls" style={{ flexWrap: "wrap" }}>
               <div className="tab-bar">
                 <button className={"tab-btn"+(tsMode==="总和"?" active":"")} onClick={()=>selectTsMode("总和")}>Total</button>
                 <button className={"tab-btn"+(tsMode==="分组"?" active":"")} onClick={()=>selectTsMode("分组")}>Grouped</button>
@@ -1939,6 +1942,7 @@ export function DashboardPage() {
               <span className="chart-controls-sep" />
               <label className="chart-mode-label"><input type="radio" name="chartType" value="line" checked={chartType==="line"} onChange={()=>selectChartType("line")} />{" Line"}</label>
               <label className="chart-mode-label"><input type="radio" name="chartType" value="bar" checked={chartType==="bar"} onChange={()=>selectChartType("bar")} />{comparing ? " Paired bars" : " Stacked bars"}</label>
+              {axisGrain === "month" && <label className="chart-mode-label"><input type="radio" name="chartType" value="period" checked={periodTotal} onChange={()=>selectChartType("period")} /> Period total</label>}
               {!comparing && <label className="chart-mode-label"><input type="radio" name="chartType" value="rank" checked={chartType==="rank"} onChange={()=>selectChartType("rank")} />{" Ranking"}</label>}
             </div>
           </div>
@@ -1960,6 +1964,9 @@ export function DashboardPage() {
                 </span>
               ))}
             </div>
+          )}
+          {periodTotal && paired.some(({ current, previous }) => current.value == null || (comparing && previous.value == null)) && (
+            <span className="ts-mode-hint">No bar where monthly data is incomplete or a share is undefined.</span>
           )}
           {groupedLoading && (
             <LoadingSurface mode="inline" label="Updating grouped series" detail={groupLabel} />
@@ -2001,12 +2008,24 @@ export function DashboardPage() {
             </div>
           )}
 
-          {chartRuntimeReady && chartType !== "rank" && (isGrouped ? filteredGrouped.length : aggregatedSingle.length) > 0 && (!comparing || paired.length > 0) && (() => {
+          {chartRuntimeReady && chartType !== "rank" && (isGrouped ? filteredGrouped.length : aggregatedSingle.length) > 0 && ((!comparing && !periodTotal) || paired.length > 0) && (() => {
+            const periodLabel = (months: string[]): string => months.length === 1 ? months[0] : months[0] + " – " + months.at(-1);
+            const labels = periodTotal
+              ? [...(comparing ? [periodLabel(paired[0].priorLabels)] : []), periodLabel(paired[0].labels)]
+              : paired[0]?.labels ?? (isGrouped ? groupedTimeLabels : singleTimeLabels);
             const traces = timeSeriesExportSeriesNames.flatMap((name, i): Data[] => {
               const c = resolveTimeSeriesSeriesColor(name, isGrouped ? allSeriesNames.indexOf(name) : 0,
                 tsPalette, isGrouped && tsGroupDim === "动总规整", tsExport.seriesColors,
                 filterFocusedPowertrain, isGrouped ? allSeriesNames.length : 1);
               const pair = paired[i];
+              if (periodTotal) {
+                const totals = comparing ? [pair.previous.value, pair.current.value] : [pair.current.value];
+                return [{
+                  type: "bar", name: englishLabel(name), x: labels, y: totals,
+                  marker: { color: c, opacity: comparing ? [0.5, 1] : 1 },
+                  ...(!isGrouped && { text: totals.map(formatPeriodValue), textposition: "auto" }),
+                }];
+              }
               const data = isGrouped ? filteredGrouped.filter(item => item.series === name) : aggregatedSingle;
               return (pair ? [false, true] : [false]).map(prior => {
                 const period = prior ? pair?.priorLabels : pair?.labels;
@@ -2025,14 +2044,14 @@ export function DashboardPage() {
                   : { ...base, type: "bar", marker: { color: c, opacity: prior ? 0.45 : 1 } } as Data;
               });
             });
-            const labels = paired[0]?.labels ?? (isGrouped ? groupedTimeLabels : singleTimeLabels);
             return (
               <div ref={el => { tsChartRef.current = el; }}>
                 <PlotlyChart
                   data={applyGroupedTimeSeriesLabels(traces, seriesExport, isShareGrouped)}
                   layout={applyExportToLayout({
-                    barmode: chartType === "bar" ? (isShareGrouped || comparing ? "group" : "relative") : undefined,
-                    xaxis: buildCategoryAxis(labels, { tickangle: -45 }),
+                    barmode: chartType === "line" ? undefined : isShareGrouped || (comparing && !periodTotal) ? "group" : "relative",
+                    xaxis: buildCategoryAxis(labels, { tickangle: periodTotal ? 0 : -45 }),
+                    ...(periodTotal && { bargap: 0.55 }),
                     yaxis: isShareGrouped
                       ? { title: { text: "Share (%)" }, range: [0, 100], ticksuffix: "%" }
                       : { title: { text: activeTab === "ytd" ? "Cumulative sales" : "Sales" } },
@@ -3486,9 +3505,10 @@ export function DashboardPage() {
                     </label>
                     <label className="market-scan-field positioning-pricing-control-field--wide">
                       <span>Chart</span>
-                      <div className="tab-bar">
+                      <div className="tab-bar" style={{ flexWrap: "wrap" }}>
                         <button className={`tab-btn${chartType==="line"?" active":""}`} onClick={()=>selectChartType("line")}>Line</button>
                         <button className={`tab-btn${chartType==="bar"?" active":""}`} onClick={()=>selectChartType("bar")}>Bar</button>
+                        {axisGrain === "month" && <button className={`tab-btn${periodTotal?" active":""}`} onClick={()=>selectChartType("period")}>Period total</button>}
                         {!comparing && <button className={`tab-btn${chartType==="rank"?" active":""}`} onClick={()=>selectChartType("rank")}>Ranking</button>}
                       </div>
                     </label>
