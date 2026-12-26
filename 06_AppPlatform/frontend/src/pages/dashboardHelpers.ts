@@ -8,6 +8,7 @@ import type { Data } from "plotly.js";
 import type { TimeRange } from "../components/TimeAxis";
 import { applyDataLabelsToTraces, withExportLabels, type ExportSettings } from "../components/ExportPanelHelpers";
 import type { FilterKey } from "../dashboardFilters";
+import { parseMonthLabel, toTimeOrdinal } from "../utils/timeFormatting";
 import type {
   OverviewResponse,
   TimeSeriesPoint,
@@ -35,7 +36,7 @@ export interface DashboardPageCache {
   yearSeries: TimeSeriesPoint[];
   monthSeries: TimeSeriesPoint[];
   tsExport: ExportSettings;
-  activeTab: "year" | "month";
+  activeTab: "year" | "month" | "ytd" | "yoy";
   chartType: "line" | "bar" | "rank";
   rankLimit: number;
   tsMode: "总和" | "分组";
@@ -188,14 +189,68 @@ export function isTimeSeriesShareGroupDimension(value: string): boolean {
   return TIME_SERIES_SHARE_GROUP_DIMENSIONS.has(value);
 }
 
+export function comparisonRange(
+  months: TimeSeriesPoint[], range: TimeRange | null, ytd: boolean, latest?: string,
+): TimeRange | null {
+  const limit = Math.min(toTimeOrdinal(range?.end ?? "") ?? Infinity, toTimeOrdinal(latest ?? "") ?? Infinity);
+  const available = months.filter(p => (toTimeOrdinal(p.time) ?? Infinity) <= limit && parseMonthLabel(p.time));
+  const end = available.at(-1)?.time;
+  if (!end) return null;
+  const year = parseMonthLabel(end)!.year;
+  const start = !ytd && range && parseMonthLabel(range.start) && (toTimeOrdinal(range.start) ?? Infinity) <= limit
+    ? range.start : available.find(p => parseMonthLabel(p.time)?.year === year)!.time;
+  return { start, end };
+}
+
+type ComparisonPeriod = { values: Array<number | null>; value: number | null };
+
+export function compareMonthlySales(
+  points: Array<TimeSeriesPoint & Pick<GroupedTimeSeriesItem, "numerator" | "denominator">>,
+  range: TimeRange, ytd: boolean, share: boolean,
+): { labels: string[]; priorLabels: string[]; current: ComparisonPeriod; previous: ComparisonPeriod; delta: number | null } {
+  const index = new Map(points.map(p => [toTimeOrdinal(p.time), p]));
+  const start = parseMonthLabel(range.start)!;
+  const end = parseMonthLabel(range.end)!;
+  const count = (end.year - start.year) * 12 + end.month - start.month + 1;
+  const ordinals = Array.from({ length: count }, (_, i) => {
+    const m = start.month - 1 + i;
+    return (start.year + Math.floor(m / 12)) * 100 + m % 12 + 1;
+  });
+  const period = (offset: number): ComparisonPeriod => {
+    let total = 0, base = 0;
+    let complete = !ytd || start.month === 1;
+    const accumulated = (): number | null => !complete || (share && !base) ? null : share ? 100 * total / base : total;
+    const values = ordinals.map(key => {
+      const point = index.get(key - offset);
+      if (!point || (share && (point.numerator == null || point.denominator == null))) {
+        complete = false;
+        return null;
+      }
+      total += point.numerator ?? point.value;
+      base += point.denominator ?? 0;
+      return ytd ? accumulated() : share && !point.denominator ? null : point.value;
+    });
+    return { values, value: accumulated() };
+  };
+  const current = period(0);
+  const previous = period(100);
+  const delta = current.value == null || previous.value == null ? null
+    : share ? current.value - previous.value
+    : previous.value === 0 ? null : (current.value / previous.value - 1) * 100;
+  const formatMonth = (n: number): string => String(Math.floor(n / 100)) + "-" + String(n % 100).padStart(2, "0");
+  const labels = ordinals.map(formatMonth);
+  const priorLabels = ordinals.map(n => formatMonth(n - 100));
+  return { labels, priorLabels, current, previous, delta };
+}
+
 export function applyGroupedTimeSeriesLabels(traces: Data[], settings: ExportSettings, isShare: boolean): Data[] {
   if (!isShare) return applyDataLabelsToTraces(traces, settings);
   // Each split has its own denominator. The API already returns percentage points.
   const shares = traces.map(trace => {
     const values = "y" in trace && Array.isArray(trace.y) ? trace.y : [];
-    const labels = values.map(value => `${Number(value).toFixed(settings.decimalPlaces)}%`);
+    const labels = values.map(value => value == null ? "" : `${Number(value).toFixed(settings.decimalPlaces)}%`);
     return withExportLabels({
-      ...trace, hovertemplate: `%{x}: %{y:.${settings.decimalPlaces}f}%<extra>%{fullData.name}</extra>`,
+      ...trace, hovertemplate: "hovertemplate" in trace && trace.hovertemplate || `%{x}: %{y:.${settings.decimalPlaces}f}%<extra>%{fullData.name}</extra>`,
     }, { value: labels });
   });
   return applyDataLabelsToTraces(shares, settings.dataLabelMode === "percent" ? { ...settings, dataLabelMode: "value" } : settings);

@@ -1372,6 +1372,8 @@ export interface GroupedTimeSeriesItem {
   time: string;
   value: number;
   series: string;
+  numerator?: number;
+  denominator?: number;
 }
 
 export interface GroupedTimeSeriesResponse {

@@ -20,8 +20,9 @@ vi.mock("../../api/dashboard", () => ({
   dashboardApi: apiMock,
 }));
 
+const profile = vi.hoisted(() => ({ primaryCountry: null as string | null }));
 vi.mock("../../contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { primaryCountry: null } }),
+  useAuth: () => ({ user: profile }),
 }));
 
 let FILTER_SNAPSHOT_FALLBACK_TIMEOUT_MS: typeof SharedFilterScopeContextModule.FILTER_SNAPSHOT_FALLBACK_TIMEOUT_MS;
@@ -239,6 +240,7 @@ describe("filterSnapshotFallbackTimeoutMs", () => {
 
 describe("SharedFilterScopeProvider boot", () => {
   beforeEach(() => {
+    profile.primaryCountry = null;
     localStorage.clear();
     sessionStorage.clear();
     clearCachedPageValue("shared-filter-scope");
@@ -280,6 +282,25 @@ describe("SharedFilterScopeProvider boot", () => {
     sessionStorage.clear();
     vi.useRealTimers();
     vi.clearAllMocks();
+  });
+
+  it.each([
+    ["/", "CH", ["瑞士"]],
+    ["/dashboard", "CH", ["瑞士"]],
+    ["/dashboard?country=德国", "CH", ["德国"]],
+    ["/dashboard", "SE", ["瑞士", "德国"]],
+    ["/dashboard", null, ["瑞士", "德国"]],
+    ["/specification", "CH", ["瑞士", "德国"]],
+  ] as const)("resolves the first overview at %s for %s", async (entry, country, expected) => {
+    profile.primaryCountry = country;
+    apiMock.filterMetadataSnapshot.mockResolvedValueOnce({
+      columns: ["国家", "动总规整", "Make"],
+      options: { 国家: ["瑞士", "德国"], 动总规整: ["ICE", "BEV"] },
+    });
+    render(createElement(MemoryRouter, { initialEntries: [entry] },
+      createElement(SharedFilterScopeProvider, { children: createElement(SharedScopeProbe) })));
+    await waitFor(() => expect(apiMock.overview).toHaveBeenCalledTimes(1));
+    expect(apiMock.overview.mock.calls[0][0].filters.国家).toEqual(expected);
   });
 
   it("keeps the overview request after boot syncs filters into the URL", async () => {

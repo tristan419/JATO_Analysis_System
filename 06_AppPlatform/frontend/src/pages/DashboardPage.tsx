@@ -15,7 +15,6 @@ import { DeckControlTabs, type DeckControlTabItem } from "../components/deckCont
 import { DeckExportDrawer } from "../components/deckControls/DeckExportDrawer";
 import { DeckFloatingDrawer } from "../components/deckControls/DeckFloatingDrawer";
 import { useSharedFilterScope } from "../contexts/SharedFilterScopeContext";
-import { useResolvedCountry } from "../hooks/useResolvedCountry";
 import {
   FILTER_ORDER,
 } from "../dashboardFilters";
@@ -52,6 +51,8 @@ import {
   formatDashboardSummaryMetric,
   getDashboardLensSummary,
   applyGroupedTimeSeriesLabels,
+  comparisonRange,
+  compareMonthlySales,
   isTimeSeriesShareGroupDimension,
   isDashboardBootstrapping,
   summarizeScopeValues,
@@ -467,29 +468,11 @@ export function DashboardPage() {
     resetFilters,
   } = useSharedFilterScope();
   const activeFilters = rawActiveFilters ?? [];
-  const hasFilterSearchParams = useMemo(() => {
-    const params = new URLSearchParams(currentSearch);
-    return FILTER_ORDER.some(({ key }) => params.has(key));
-  }, [currentSearch]);
-
-  /* auto-select the user's primary country on first load (fallback: all countries) */
-  const { country: defaultCountryZh } = useResolvedCountry("zh");
-  const countryAutoApplied = useRef(false);
-  useEffect(() => {
-    if (!filtersReady || countryAutoApplied.current || hasFilterSearchParams) return;
-    const countryOptions = optionsMap.country ?? [];
-    if (countryOptions.length > 0 && selections.country.length === 0) {
-      countryAutoApplied.current = true;
-      const preferred =
-        defaultCountryZh && countryOptions.includes(defaultCountryZh)
-          ? [defaultCountryZh]
-          : countryOptions;
-      void onFilterChange("country", preferred);
-    }
-  }, [filtersReady, hasFilterSearchParams, optionsMap.country, selections.country, onFilterChange, defaultCountryZh]);
 
   /* time-series controls */
-  const [activeTab, setActiveTab] = useState<"year"|"month">(() => cachedPage?.activeTab ?? "month");
+  const [activeTab, setActiveTab] = useState<DashboardPageCache["activeTab"]>(() => cachedPage?.activeTab ?? "month");
+  const comparing = activeTab === "ytd" || activeTab === "yoy";
+  const axisGrain = activeTab === "year" ? "year" : "month";
   const [chartType, setChartType] = useState<"line"|"bar"|"rank">(() => cachedPage?.chartType ?? "line");
   const [rankLimit, setRankLimit] = useState(() => cachedPage?.rankLimit ?? 20);
   const [tsMode, setTsMode] = useState<"\u603b\u548c"|"\u5206\u7ec4">(() => cachedPage?.tsMode ?? "\u603b\u548c");
@@ -593,7 +576,20 @@ export function DashboardPage() {
   const [pmLoading, setPmLoading] = useState(false);
 
   /* global time axis */
-  const [timeRange, setTimeRange] = useState<TimeRange | null>(() => cachedPage?.timeRange ?? null);
+  const [freshnessItems, setFreshnessItems] = useState<DataFreshnessItem[]>([]);
+  const [selectedRange, setTimeRange] = useState<TimeRange | null>(() => cachedPage?.timeRange ?? null);
+  const latestMonth = freshnessItems.filter(item => selections.country.includes(item.country))
+    .map(item => item.latestMonth).sort(compareTimeLabels)[0];
+  const timeRange = useMemo(() => comparing
+    ? comparisonRange(monthSeries, selectedRange, activeTab === "ytd", latestMonth)
+    : selectedRange, [comparing, monthSeries, selectedRange, activeTab, latestMonth]);
+  function selectTimeView(view: DashboardPageCache["activeTab"]): void {
+    releaseChartRuntime();
+    if ((view === "year" && axisGrain !== "year") || (view === "month" && axisGrain === "year")) setTimeRange(null);
+    else if (comparing) setTimeRange(timeRange);
+    if ((view === "ytd" || view === "yoy") && chartType === "rank") setChartType("line");
+    setActiveTab(view);
+  }
   const [monthGrain, setMonthGrain] = useState<"month"|"quarter"|"year">(() => cachedPage?.monthGrain ?? "month");
   const timeRangePayload = useMemo(
     () => (timeRange ? { start: timeRange.start, end: timeRange.end } : undefined),
@@ -683,7 +679,6 @@ export function DashboardPage() {
   );
 
   /* data freshness per country */
-  const [freshnessItems, setFreshnessItems] = useState<DataFreshnessItem[]>([]);
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
@@ -806,7 +801,7 @@ export function DashboardPage() {
             : undefined;
           const r = await dashboardApi.groupedTimeSeries({
             filters,
-            grain: activeTab,
+            grain: comparing ? "yoy" : axisGrain,
             group_by: tsGroupDim,
             share_split_by: shareSplitBy,
             top_n: chartType === "rank" ? rankLimit : (tsTopNEnabled ? tsTopN : 9999),
@@ -827,7 +822,7 @@ export function DashboardPage() {
         clearTimeout(timer);
         setGroupedLoading(false);
       };
-  }, [tsMode, tsGroupDim, tsShareSplit, activeTab, tsTopN, tsTopNEnabled, tsIncludeOthers, chartType, rankLimit, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
+  }, [tsMode, tsGroupDim, tsShareSplit, comparing, axisGrain, tsTopN, tsTopNEnabled, tsIncludeOthers, chartType, rankLimit, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
 
   /* advanced chart */
   async function loadAdvChart() {
@@ -1346,9 +1341,12 @@ export function DashboardPage() {
     [advChart, advPowertrains, filterFocusedPowertrain],
   );
   const tsLabelModeOptions = useMemo(
-    () => buildExportLabelModeOptions({ showValue: true, showSeries: isGrouped }),
-    [isGrouped],
+    () => buildExportLabelModeOptions({ showValue: true, showSeries: isGrouped })
+      .filter(mode => !comparing || mode !== "percent"),
+    [isGrouped, comparing],
   );
+  const seriesExport: ExportSettings = comparing && tsExport.dataLabelMode === "percent"
+    ? { ...tsExport, dataLabelMode: "value" } : tsExport;
   const advLabelModeOptions = useMemo(() => {
     if (advChart === "seasonality_heatmap") {
       return buildExportLabelModeOptions({ showValue: false, showSeries: false });
@@ -1663,8 +1661,8 @@ export function DashboardPage() {
   const chartOpts = ADV_CHARTS[advGroup] ?? [];
   const selectedAdvGroupLabel = ADV_GROUPS.find((group) => group.v === advGroup)?.l ?? "";
   const selectedAdvChartLabel = chartOpts.find((chart) => chart.v === advChart)?.l ?? "";
-  const timeAxisModeValue = activeTab === "year" ? "YEAR" : "MONTH";
-  const timeAxisModeDetail = activeTab === "month"
+  const timeAxisModeValue = activeTab.toUpperCase();
+  const timeAxisModeDetail = activeTab === "ytd" ? "Year to date" : activeTab === "yoy" ? "Same months last year" : activeTab === "month"
     ? `Grouped by ${monthGrain === "month" ? "month" : monthGrain === "quarter" ? "quarter" : "year"}`
     : "Annual comparison";
   const timeWindowStateValue = timeRange ? "CUSTOM" : "FULL";
@@ -1710,6 +1708,21 @@ export function DashboardPage() {
   const advancedDeckVolume = advChart === "rv_finance_dashboard"
     ? "Inline dashboard"
     : `${advItems.length} rows`;
+
+  const timeTabs = (["year", "month", "ytd", "yoy"] as const).map(view =>
+    <button key={view} className={"tab-btn" + (activeTab === view ? " active" : "")}
+      aria-pressed={activeTab === view} onClick={() => selectTimeView(view)}>
+      {{ year: "Annual comparison", month: "Monthly detail", ytd: "YTD", yoy: "YoY" }[view]}
+    </button>);
+  const comparisonMonths = comparing ? timeLabels.filter(label =>
+    !latestMonth || compareTimeLabels(label, latestMonth) <= 0) : [];
+  const paired = comparing && timeRange && !(isGrouped && groupedLoading)
+    ? timeSeriesExportSeriesNames.map(name => ({
+        name, ...compareMonthlySales(isGrouped ? groupedItems.filter(p => p.series === name) : monthSeries,
+          timeRange, activeTab === "ytd", isShareGrouped),
+      })) : [];
+  const formatPeriodValue = (value: number | null): string => value == null ? "—"
+    : isShareGrouped ? value.toFixed(tsExport.decimalPlaces) + "%" : value.toLocaleString("en-US");
 
   return (
     <div className="dashboard-layout" data-overview-ready={overview && !combinedError ? "" : undefined}
@@ -1872,11 +1885,11 @@ export function DashboardPage() {
               labels={timeLabels}
               value={timeRange}
               onChange={setTimeRange}
-              grain={activeTab}
-              onGrainChange={setActiveTab}
+              grain={axisGrain}
+              onGrainChange={selectTimeView}
               showTitle={false}
               monthGrain={monthGrain}
-              onMonthGrainChange={setMonthGrain}
+              onMonthGrainChange={comparing ? undefined : setMonthGrain}
             />
           </div>
         </div>
@@ -1895,8 +1908,8 @@ export function DashboardPage() {
             <div className="dashboard-hero-actions dashboard-deck-hero-actions dashboard-deck-hero-actions--quad">
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">View Mode</span>
-                <strong className="hero-meta-value">{activeTab === "year" ? "YEAR" : "MONTH"}</strong>
-                <span className="hero-meta-subvalue">{activeTab === "month" ? `Grouped by: ${monthGrain}` : "Annual comparison"}</span>
+                <strong className="hero-meta-value">{timeAxisModeValue}</strong>
+                <span className="hero-meta-subvalue">{timeAxisModeDetail}</span>
               </div>
               <div className="hero-meta-block dashboard-deck-hero-stat">
                 <span className="hero-meta-label">Series Mode</span>
@@ -1917,10 +1930,7 @@ export function DashboardPage() {
           </div>
           <div className="analysis-chart-block analysis-chart-block--compact dashboard-deck-hero-surface">
           <div className="chart-header">
-            <div className="tab-bar">
-              <button className={"tab-btn"+(activeTab==="year"?" active":"")} onClick={()=>{releaseChartRuntime(); setActiveTab("year");}}>{"Annual comparison"}</button>
-              <button className={"tab-btn"+(activeTab==="month"?" active":"")} onClick={()=>{releaseChartRuntime(); setActiveTab("month");}}>{"Monthly detail"}</button>
-            </div>
+            <div className="tab-bar" style={{ flexWrap: "wrap" }}>{timeTabs}</div>
             <div className="chart-controls">
               <div className="tab-bar">
                 <button className={"tab-btn"+(tsMode==="总和"?" active":"")} onClick={()=>selectTsMode("总和")}>Total</button>
@@ -1928,11 +1938,29 @@ export function DashboardPage() {
               </div>
               <span className="chart-controls-sep" />
               <label className="chart-mode-label"><input type="radio" name="chartType" value="line" checked={chartType==="line"} onChange={()=>selectChartType("line")} />{" Line"}</label>
-              <label className="chart-mode-label"><input type="radio" name="chartType" value="bar" checked={chartType==="bar"} onChange={()=>selectChartType("bar")} />{" Stacked bars"}</label>
-              <label className="chart-mode-label"><input type="radio" name="chartType" value="rank" checked={chartType==="rank"} onChange={()=>selectChartType("rank")} />{" Ranking"}</label>
+              <label className="chart-mode-label"><input type="radio" name="chartType" value="bar" checked={chartType==="bar"} onChange={()=>selectChartType("bar")} />{comparing ? " Paired bars" : " Stacked bars"}</label>
+              {!comparing && <label className="chart-mode-label"><input type="radio" name="chartType" value="rank" checked={chartType==="rank"} onChange={()=>selectChartType("rank")} />{" Ranking"}</label>}
             </div>
           </div>
 
+          {comparing && timeRange && (
+            <div className="chart-controls" style={{ flexWrap: "wrap", marginBlock: 10 }}>
+              {activeTab === "yoy" && <label>From <select aria-label="Comparison start month" value={timeRange.start} onChange={e =>
+                setTimeRange({ start: e.target.value, end: compareTimeLabels(e.target.value, timeRange.end) > 0 ? e.target.value : timeRange.end })}>
+                {comparisonMonths.map(m => <option key={m}>{m}</option>)}
+              </select></label>}
+              <label>{activeTab === "ytd" ? "Year to date through " : "Through "}<select aria-label="Comparison end month" value={timeRange.end} onChange={e =>
+                setTimeRange({ start: compareTimeLabels(timeRange.start, e.target.value) > 0 ? e.target.value : timeRange.start, end: e.target.value })}>
+                {comparisonMonths.map(m => <option key={m}>{m}</option>)}
+              </select></label>
+              {paired[0] && <strong>{paired[0].labels[0]} – {paired[0].labels.at(-1)} vs {paired[0].priorLabels[0]} – {paired[0].priorLabels.at(-1)}</strong>}
+              {paired.map(({ name, current, previous, delta }) => (
+                <span key={name}>{englishLabel(name)}: {formatPeriodValue(current.value)} vs {formatPeriodValue(previous.value)}
+                  {" · YoY "}{delta == null ? "—" : (delta > 0 ? "+" : "") + delta.toFixed(1) + (isShareGrouped ? " pp" : "%")}
+                </span>
+              ))}
+            </div>
+          )}
           {groupedLoading && (
             <LoadingSurface mode="inline" label="Updating grouped series" detail={groupLabel} />
           )}
@@ -1973,79 +2001,41 @@ export function DashboardPage() {
             </div>
           )}
 
-          {/* single-series */}
-          {chartRuntimeReady && !isGrouped && chartType !== "rank" && aggregatedSingle.length > 0 && (
-            <div ref={el => { tsChartRef.current = el; }}>
-              <PlotlyChart
-                data={(() => {
-                  const salesColor = resolveTimeSeriesSeriesColor(
-                    "Sales",
-                    0,
-                    tsPalette,
-                    false,
-                    tsExport.seriesColors,
-                    filterFocusedPowertrain,
-                    1,
-                  );
-                  const trace = chartType === "line" ? {
-                    x: aggregatedSingle.map(s => s.time),
-                    y: aggregatedSingle.map(s => s.value),
-                    type: "scatter", mode: "lines+markers", name: "Sales",
-                    line: { color: salesColor, width: 2 },
-                    marker: { size: 5, color: salesColor },
-                  } as Data : {
-                    x: aggregatedSingle.map(s => s.time),
-                    y: aggregatedSingle.map(s => s.value),
-                    type: "bar", name: "Sales",
-                    marker: { color: salesColor },
-                  } as Data;
-                  return applyDataLabelsToTraces([trace], tsExport);
-                })()}
-                layout={applyExportToLayout({
-                  xaxis: buildCategoryAxis(singleTimeLabels, { tickangle: -45 }),
-                  yaxis: { title: { text: "Sales" } },
-                }, tsExport)}
-                height={timeSeriesDeckLayout.height}
-              />
-            </div>
-          )}
-
-          {/* multi-series grouped */}
-          {chartRuntimeReady && isGrouped && chartType !== "rank" && filteredGrouped.length > 0 && (() => {
-            const isPt = tsGroupDim === "\u52a8\u603b\u89c4\u6574";
-            let traces: Data[] = visibleSeries.map((name) => {
-              const seriesData = filteredGrouped.filter(g => g.series === name);
-              const seriesIndex = allSeriesNames.indexOf(name);
-              const c = resolveTimeSeriesSeriesColor(
-                name,
-                seriesIndex,
-                tsPalette,
-                isPt,
-                tsExport.seriesColors,
-                filterFocusedPowertrain,
-                allSeriesNames.length,
-              );
-              const base: Partial<Data> = {
-                x: seriesData.map(d => d.time),
-                y: seriesData.map(d => d.value),
-                name: englishLabel(name),
-              };
-              if (chartType === "line") {
-                return { ...base, type: "scatter", mode: "lines+markers", line: { color: c, width: 2 }, marker: { size: 4 } } as Data;
-              }
-              return { ...base, type: "bar", marker: { color: c } } as Data;
+          {chartRuntimeReady && chartType !== "rank" && (isGrouped ? filteredGrouped.length : aggregatedSingle.length) > 0 && (!comparing || paired.length > 0) && (() => {
+            const traces = timeSeriesExportSeriesNames.flatMap((name, i): Data[] => {
+              const c = resolveTimeSeriesSeriesColor(name, isGrouped ? allSeriesNames.indexOf(name) : 0,
+                tsPalette, isGrouped && tsGroupDim === "动总规整", tsExport.seriesColors,
+                filterFocusedPowertrain, isGrouped ? allSeriesNames.length : 1);
+              const pair = paired[i];
+              const data = isGrouped ? filteredGrouped.filter(item => item.series === name) : aggregatedSingle;
+              return (pair ? [false, true] : [false]).map(prior => {
+                const period = prior ? pair?.priorLabels : pair?.labels;
+                const base = {
+                  x: pair ? pair.labels : data.map(d => d.time),
+                  y: pair ? (prior ? pair.previous : pair.current).values : data.map(d => d.value),
+                  name: englishLabel(name) + (period ? " · " + period[0].slice(0, 4) : ""),
+                  ...(period && {
+                    customdata: period.map(label => [label]),
+                    hovertemplate: "%{customdata[0]}: " + (isShareGrouped ? `%{y:.${tsExport.decimalPlaces}f}%` : "%{y:,.0f}") + "<extra>%{fullData.name}</extra>",
+                  }),
+                };
+                return chartType === "line"
+                  ? { ...base, type: "scatter", mode: "lines+markers", line: { color: c, width: 2, dash: prior ? "dash" : "solid" },
+                      marker: { size: isGrouped ? 4 : 5, color: c, symbol: prior ? "circle-open" : "circle" } } as Data
+                  : { ...base, type: "bar", marker: { color: c, opacity: prior ? 0.45 : 1 } } as Data;
+              });
             });
-            traces = applyGroupedTimeSeriesLabels(traces, tsExport, isShareGrouped);
+            const labels = paired[0]?.labels ?? (isGrouped ? groupedTimeLabels : singleTimeLabels);
             return (
               <div ref={el => { tsChartRef.current = el; }}>
                 <PlotlyChart
-                  data={traces}
+                  data={applyGroupedTimeSeriesLabels(traces, seriesExport, isShareGrouped)}
                   layout={applyExportToLayout({
-                      barmode: chartType === "bar" ? (isShareGrouped ? "group" : "relative") : undefined,
-                    xaxis: buildCategoryAxis(groupedTimeLabels, { tickangle: -45 }),
+                    barmode: chartType === "bar" ? (isShareGrouped || comparing ? "group" : "relative") : undefined,
+                    xaxis: buildCategoryAxis(labels, { tickangle: -45 }),
                     yaxis: isShareGrouped
                       ? { title: { text: "Share (%)" }, range: [0, 100], ticksuffix: "%" }
-                      : { title: { text: "Sales" } },
+                      : { title: { text: activeTab === "ytd" ? "Cumulative sales" : "Sales" } },
                   }, tsExport)}
                   height={timeSeriesDeckLayout.height}
                 />
@@ -3471,11 +3461,11 @@ export function DashboardPage() {
                 labels={timeLabels}
                 value={timeRange}
                 onChange={setTimeRange}
-                grain={activeTab}
-                onGrainChange={setActiveTab}
+                grain={axisGrain}
+                onGrainChange={selectTimeView}
                 showTitle={false}
                 monthGrain={monthGrain}
-                onMonthGrainChange={setMonthGrain}
+                onMonthGrainChange={comparing ? undefined : setMonthGrain}
               />
             </div>
           ) : deckControlTab === "chart" ? (
@@ -3484,11 +3474,8 @@ export function DashboardPage() {
                 {activeDeckSection === "timeSeries" && (
                   <>
                     <label className="market-scan-field">
-                      <span>Year / Month</span>
-                      <div className="tab-bar">
-                        <button className={`tab-btn${activeTab==="year"?" active":""}`} onClick={()=>setActiveTab("year")}>Yearly</button>
-                        <button className={`tab-btn${activeTab==="month"?" active":""}`} onClick={()=>setActiveTab("month")}>Monthly</button>
-                      </div>
+                      <span>Time view</span>
+                      <div className="tab-bar" style={{ flexWrap: "wrap" }}>{timeTabs}</div>
                     </label>
                     <label className="market-scan-field">
                       <span>Series</span>
@@ -3502,7 +3489,7 @@ export function DashboardPage() {
                       <div className="tab-bar">
                         <button className={`tab-btn${chartType==="line"?" active":""}`} onClick={()=>selectChartType("line")}>Line</button>
                         <button className={`tab-btn${chartType==="bar"?" active":""}`} onClick={()=>selectChartType("bar")}>Bar</button>
-                        <button className={`tab-btn${chartType==="rank"?" active":""}`} onClick={()=>selectChartType("rank")}>Ranking</button>
+                        {!comparing && <button className={`tab-btn${chartType==="rank"?" active":""}`} onClick={()=>selectChartType("rank")}>Ranking</button>}
                       </div>
                     </label>
                     {isGrouped && (
@@ -3629,7 +3616,7 @@ export function DashboardPage() {
           </div>
           <Suspense fallback={<LoadingSurface mode="inline" label="Loading export settings" detail="Export panel" />}>
             {activeDeckSection === "timeSeries" && (
-              <DashboardExportPanel value={tsExport} onChange={setTsExport} graphDiv={tsChartRef.current} seriesNames={timeSeriesExportSeriesNames} labelModeOptions={tsLabelModeOptions} showExportButton={false} showDimensionControls={false} collapsible={false} />
+              <DashboardExportPanel value={seriesExport} onChange={setTsExport} graphDiv={tsChartRef.current} seriesNames={timeSeriesExportSeriesNames} labelModeOptions={tsLabelModeOptions} showExportButton={false} showDimensionControls={false} collapsible={false} />
             )}
             {activeDeckSection === "advanced" && (
               <>
