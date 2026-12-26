@@ -74,6 +74,11 @@ it("overlays and clears same-ranking lines without querying again", async () => 
     ]);
     fireEvent.click(view.getByRole("button", { name: /Enyaq/ }));
     expect(chart()).not.toContain("Enyaq");
+    expect(JSON.parse(chart() ?? "[]")).toContainEqual(expect.objectContaining({
+      name: "iX3", line: expect.objectContaining({ color: "#f59e0b" }), marker: expect.objectContaining({ color: "#f59e0b" }),
+    }));
+    expect(view.getByRole("button", { name: /iX3/ }).style.color).toBe("rgb(245, 158, 11)");
+    expect(view.container.querySelector<HTMLElement>(".ranking-pace tbody tr:last-child th span")?.style.color).toBe("rgb(245, 158, 11)");
     fireEvent.click(view.getByText("Clear comparison"));
     expect(rows()).toHaveLength(1);
     expect(chart()).toContain("Elroq");

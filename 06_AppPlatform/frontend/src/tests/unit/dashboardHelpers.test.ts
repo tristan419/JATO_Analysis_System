@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_EXPORT } from "../../components/ExportPanelHelpers";
 
 import {
+  applyGroupedTimeSeriesLabels,
   formatDashboardSummaryMetric,
   getDashboardLensSummary,
   isTimeSeriesShareGroupDimension,
@@ -49,5 +51,15 @@ describe("dashboardHelpers bootstrapping helpers", () => {
     expect(isTimeSeriesShareGroupDimension("四驱占比")).toBe(true);
     expect(isTimeSeriesShareGroupDimension("Business/Private 占比")).toBe(true);
     expect(isTimeSeriesShareGroupDimension("Make")).toBe(false);
+  });
+
+  it("uses the reported percentage for labels and hover regardless of visible splits", () => {
+    const traces = [43.6636, 65, 99].map(value => ({ type: "bar" as const, x: ["2023"], y: [value] }));
+    const settings = { ...DEFAULT_EXPORT, decimalPlaces: 1, dataLabelMode: "percent" as const };
+    for (const visible of [traces, traces.slice(0, 1)]) {
+      const [first] = applyGroupedTimeSeriesLabels(visible, settings, true);
+      expect(first).toMatchObject({ y: [43.6636], text: ["43.7%"], hovertemplate: "%{x}: %{y:.1f}%<extra>%{fullData.name}</extra>" });
+    }
+    expect(applyGroupedTimeSeriesLabels(traces, settings, false)[0]).toMatchObject({ text: ["21.0%"] });
   });
 });

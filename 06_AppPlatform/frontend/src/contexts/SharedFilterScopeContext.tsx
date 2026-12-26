@@ -26,6 +26,7 @@ import {
   type FilterSelections,
 } from "../dashboardFilters";
 import type { OverviewResponse, TimeSeriesPoint } from "../types";
+import { englishLabel } from "../utils/englishLabel";
 import { getCachedPageValue, setCachedPageValue } from "../utils/pageCache";
 import {
   FILTER_OPTIONS_CACHE_TTL_MS,
@@ -420,7 +421,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
   const activeFilterSummary = useMemo(() => {
     if (activeFilters.length === 0) return "Default powertrain lens";
     return activeFilters
-      .map(({ key, label }) => `${label}: ${summarizeScopeValues(selections[key] ?? [])}`)
+      .map(({ key, label }) => `${label}: ${summarizeScopeValues((selections[key] ?? []).map(englishLabel))}`)
       .join(" · ");
   }, [activeFilters, selections]);
 

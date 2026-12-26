@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import reduce
 from hashlib import sha256
 from pathlib import Path
-from typing import BinaryIO
+from typing import Annotated, BinaryIO, Literal
 from uuid import uuid4
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
@@ -48,12 +48,45 @@ def require_swiss_update() -> None:
     monthly.require_jato_monthly_enabled()
 
 
-class MapNote(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
+class MapPoint(BaseModel, extra="forbid"):
     lat: float = Field(ge=45.8, le=47.9)
     lon: float = Field(ge=5.9, le=10.5)
+
+
+class MapEntry(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     text: str = Field(min_length=1, max_length=500)
+
+
+class MapPin(MapEntry, MapPoint):
+    pass
+
+
+LayerKey = Literal["rivals", "planned", "shade", "population", "charging", "retail"]
+MapMonth = Annotated[str, Field(pattern=r"^(20[0-9]{2}-(0[1-9]|1[0-2]))?$")]
+MapSelection = Annotated[list[Annotated[str, Field(max_length=256)]], Field(max_length=500)]
+
+
+class MapView(MapEntry):
+    lines: list[Annotated[list[MapPoint], Field(min_length=2, max_length=200)]] = Field(max_length=20)
+    layers: dict[LayerKey, bool]
+    analysis: LayerKey | None = None
+    mode: Literal["dots", "cluster", "heat", "grid"]
+    gridMetres: Literal[500, 1000, 5000, 20000]
+    gridNumbers: bool
+    selected: str = Field(pattern="^(" + "|".join(code for code in REGIONS.values() if code not in ("FL", "unknown")) + ")?$")
+    matchedOnly: bool
+    sharedOnly: bool
+    term: str = Field(max_length=500)
+    planSearch: str = Field(max_length=500)
+    filters: dict[Annotated[str, Field(max_length=32)], MapSelection] = Field(max_length=9)
+    vehicle: Literal["cars", "lcv", "bev", "deck", "all"]
+    start: MapMonth
+    period: MapMonth
+
+
+MapNote = MapPin | MapView
 
 
 def _notes_path(username: str) -> Path:

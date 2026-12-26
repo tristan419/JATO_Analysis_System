@@ -315,6 +315,13 @@ def read_catalog(session: Session, materials: dict, *, editor: bool) -> dict:
                       "files": [file_metadata(f) for f in files if f.config_version_id == v.version_id]} for v in versions]}
 
 
+def lock_material_binding(session: Session, material: dict, kind: str, key: str) -> MaterialAssetBinding | None:
+    return session.execute(select(MaterialAssetBinding).where(
+        MaterialAssetBinding.brand == material["brand"], MaterialAssetBinding.model_name == material["modelName"],
+        MaterialAssetBinding.bom_template == material["bomTemplate"], MaterialAssetBinding.kind == kind,
+        MaterialAssetBinding.colour_key == key).with_for_update()).scalar_one_or_none()
+
+
 def replace_bindings(session: Session, materials: dict, changes: list[dict], username: str) -> None:
     if not changes or len(changes) > 100:
         raise HTTPException(422, "Choose 1–100 links / 请选择1–100处关联")
@@ -341,8 +348,7 @@ def replace_bindings(session: Session, materials: dict, changes: list[dict], use
                 raise HTTPException(422, "Use an existing same-model colour / 仅可关联同Model的既有色码")
         else:
             raise HTTPException(422, "Invalid link kind / 关联类型无效")
-        current = session.execute(select(MaterialAssetBinding).where(MaterialAssetBinding.brand == material["brand"], MaterialAssetBinding.model_name == material["modelName"],
-            MaterialAssetBinding.bom_template == material["bomTemplate"], MaterialAssetBinding.kind == kind, MaterialAssetBinding.colour_key == key).with_for_update()).scalar_one_or_none()
+        current = lock_material_binding(session, material, kind, key)
         if (current.row_version if current else 0) != change["rowVersion"]:
             raise HTTPException(409, "Links changed; reload without discarding input / 关联已变化，请重读；输入保留")
         planned.append((material, change, current))

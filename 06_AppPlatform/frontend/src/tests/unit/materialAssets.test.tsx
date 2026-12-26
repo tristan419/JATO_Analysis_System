@@ -241,6 +241,26 @@ describe("Material Assets", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save version" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith("upload-test", expect.any(AbortSignal), 3, "J8 会签中"));
   });
+  it.each(["linked", "unlinked", "replaced", "stale", "offline"])("verifies the saved photo link after refresh: %s", async status => {
+    const empty = { ...catalog(), groups: [], bindings: [] };
+    const read = vi.mocked(materialAssets.catalog).mockResolvedValueOnce(empty)
+      .mockImplementationOnce(() => new Promise(() => {}));
+    if (status === "offline") read.mockRejectedValueOnce(new Error("offline"));
+    else read.mockResolvedValueOnce(status === "unlinked" ? empty : catalog());
+    vi.spyOn(materialAssets, "saveUpload").mockResolvedValue({ saved: true, groupId: status === "replaced" ? "other" : "album", rowVersion: status === "stale" ? 2 : 1 });
+    render(<MemoryRouter><MaterialAssetsPage /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "T7150D**A" });
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    fireEvent.change(screen.getAllByLabelText("Upload photos")[0], { target: { files: [new File(["photo"], "blue.png")] } });
+    if (status === "linked") {
+      await screen.findByText("Saved 1");
+      expect(screen.getByLabelText<HTMLSelectElement>("Photo group exterior CL").value).toBe("album");
+    } else {
+      await screen.findByRole("alert");
+      expect(screen.queryByText("Saved 1")).toBeNull();
+    }
+    expect(read.mock.calls[1][0]?.aborted).toBe(true);
+  });
   it("failed upload retains input for retry and never claims saved", async () => {
     vi.spyOn(materialAssets, "previewUpload").mockRejectedValue(new Error("422 matrix unavailable")); const data = catalog();
     render(<MaterialAssetInspector material={data.materials[0]} catalog={data} editor scope="s" onReload={async () => undefined} />);
@@ -276,14 +296,14 @@ describe("Material Assets", () => {
     vi.spyOn(materialAssets, "cancelUpload").mockResolvedValue({ cancelled: false, saved: true }); const done = vi.fn();
     render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} onDone={done} />);
     await screen.findByRole("button", { name: "Resume" }); fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
-    await waitFor(() => expect(done).toHaveBeenCalledWith(1, false));
+    await waitFor(() => expect(done).toHaveBeenCalledWith(1, false, expect.objectContaining({ groupId: "album" })));
   });
   it("cancels an active chunk request and never saves the upload", async () => {
     vi.mocked(materialAssets.uploadPart).mockImplementation((_id, _part, _body, _hash, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))));
     const cancel = vi.spyOn(materialAssets, "cancelUpload").mockResolvedValue({ cancelled: true }); const done = vi.fn(); const save = vi.spyOn(materialAssets, "saveUpload");
     render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} onDone={done} />);
     await waitFor(() => expect(materialAssets.uploadPart).toHaveBeenCalledOnce()); fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
-    await waitFor(() => expect(done).toHaveBeenCalledWith(0, true)); expect(cancel).toHaveBeenCalledWith("upload-test"); expect(save).not.toHaveBeenCalled();
+    await waitFor(() => expect(done).toHaveBeenCalledWith(0, true, expect.anything())); expect(cancel).toHaveBeenCalledWith("upload-test"); expect(save).not.toHaveBeenCalled();
   });
   it("does not re-enable Resume while cancellation is still deleting partial chunks", async () => {
     vi.mocked(materialAssets.uploadPart).mockRejectedValue(new Error("offline"));
@@ -293,7 +313,7 @@ describe("Material Assets", () => {
     await screen.findByRole("button", { name: "Resume" }); fireEvent.click(screen.getByRole("button", { name: "Cancel upload" }));
     await waitFor(() => expect(materialAssets.cancelUpload).toHaveBeenCalledOnce());
     expect(screen.queryByRole("button", { name: "Resume" })).toBeNull();
-    finish?.({ cancelled: true }); await waitFor(() => expect(done).toHaveBeenCalledWith(0, true));
+    finish?.({ cancelled: true }); await waitFor(() => expect(done).toHaveBeenCalledWith(0, true, expect.anything()));
   });
   it("pauses and resumes through the existing received-chunk manifest", async () => {
     vi.mocked(materialAssets.uploadPart).mockImplementationOnce((_id, _part, _body, _hash, signal) => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")))));
@@ -301,6 +321,6 @@ describe("Material Assets", () => {
     render(<MaterialAssetUpload label="T7150D**A" target={{ materialKey: "A", kind: "exterior", colourKey: "code:CL", groupId: "album", rowVersion: 1 }} files={[new File(["data"], "photo.png")]} onDone={done} />);
     await waitFor(() => expect(materialAssets.uploadPart).toHaveBeenCalledOnce()); fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     await screen.findByRole("button", { name: "Resume" }); fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-    await waitFor(() => expect(done).toHaveBeenCalledWith(1, false)); expect(materialAssets.startUpload).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(done).toHaveBeenCalledWith(1, false, expect.objectContaining({ groupId: "album", rowVersion: 2 }))); expect(materialAssets.startUpload).toHaveBeenCalledTimes(2);
   });
 });

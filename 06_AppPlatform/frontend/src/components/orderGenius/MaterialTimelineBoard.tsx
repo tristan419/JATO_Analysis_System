@@ -12,6 +12,7 @@ import "./MaterialWorkspace.css";
 interface Props {
   countries: string[]; authorizationKey: string;
   selectionRows?: Array<MaterialSkuMatrixRow & { _countryCode?: string }>;
+  onSearchMatches?: (codes: ReadonlySet<string> | undefined) => void;
   bomEditing?: boolean; canManageReference?: boolean; canMaintainRelations?: boolean;
   onViewModel: (brand: string, model: string, country?: string) => void;
   onOpenAssets: (request: MaterialAssetRequest) => void;
@@ -118,11 +119,11 @@ function NoticeSearch({ onSearch }: { onSearch: (value: string) => void }) {
     return () => window.clearTimeout(timer);
   }, [input, onSearch]);
   return <input type="search" aria-label="Search Notice Board" className="mw-notice-search" maxLength={160}
-    placeholder="Search material, brand, model, trim, powertrain or status"
+    placeholder="Search board & order grid · material, model, trim, powertrain or status"
     title="Example: OMODA4, JAECOO7, HEV, active" value={input} onChange={e => setInput(e.target.value)} />;
 }
 
-export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
+export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, onSearchMatches, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [showWvta, setShowWvta] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -147,15 +148,22 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
   const [result, setResult] = useState<{ key: string; matches: Set<string> | null }>();
   const searchKey = JSON.stringify([authorizationKey, countryKey, revision, query]);
   useEffect(() => {
-    if (!query || !countryKey || bomEditing) return;
+    if (!query || !countryKey) { onSearchMatches?.(undefined); return; }
+    if (bomEditing) return;
     const controller = new AbortController();
     void api.searchMaterialTimeline(countryKey, query, controller.signal).then(({ materialCodes }) => {
-      if (!controller.signal.aborted) setResult({ key: searchKey, matches: new Set(materialCodes) });
+      if (controller.signal.aborted) return;
+      const matches = new Set(materialCodes);
+      setResult({ key: searchKey, matches });
+      onSearchMatches?.(matches);
     }).catch(() => {
-      if (!controller.signal.aborted) setResult({ key: searchKey, matches: null });
+      if (controller.signal.aborted) return;
+      setResult({ key: searchKey, matches: null });
+      onSearchMatches?.(new Set());
     });
     return () => controller.abort();
-  }, [query, countryKey, searchKey, bomEditing]);
+  }, [query, countryKey, searchKey, bomEditing, onSearchMatches]);
+  useEffect(() => () => onSearchMatches?.(undefined), [onSearchMatches]);
   const searching = Boolean(query && countryKey);
   const ready = !bomEditing && load.scope === scope && (!searching || result?.key === searchKey);
   const failed = load.error || (searching && result?.matches === null);

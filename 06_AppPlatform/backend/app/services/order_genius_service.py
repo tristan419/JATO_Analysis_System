@@ -1490,13 +1490,13 @@ def update_remark(
     expected_version: int,
 ) -> dict:
     """Update SKU remark and create history entry."""
-    sku = repo.get_active_sku_by_code(session, material_code)
+    sku = repo.get_sku_by_material_code_any_status(session, material_code)
     if not sku:
-        raise ValueError("Material code not found or not active.")
+        raise ValueError("Material code not found.")
 
     old_remark = sku.remark
     success = repo.update_sku_remark(
-        session, material_code, remark, expected_version
+        session, sku.material_sku_id, remark, expected_version
     )
     if not success:
         raise ValueError("Concurrent update conflict — refresh and try again.")
@@ -1516,7 +1516,7 @@ def update_remark(
 
 
 def prepare_bom_export_rows(session: Session, items: list[dict], countries: list[str], reference_date: date,
-                            *, whole_month: bool = False) -> list[dict]:
+                            *, whole_month: bool = False, order_list: bool = False) -> list[dict]:
     """Project saved and month prices through the existing sale-day resolver."""
     skus = {sku.material_code: sku for sku in repo.list_all_material_skus_for_admin(session, limit=None)}
     periods = session.execute(select(CountryTemplateFobPeriod).where(
@@ -1533,7 +1533,15 @@ def prepare_bom_export_rows(session: Session, items: list[dict], countries: list
     result = []
     for item in items:
         sku = skus[item["materialCode"]]
-        lifecycle = repo.resolve_effective_lifecycle_status(sku, reference_date)
+        # Order forms must respect the actual sale window, not historical backfill.
+        as_of = reference_date
+        if order_list:
+            _, final_day = repo.get_lifecycle_dates(sku)
+            if final_day and reference_date.replace(day=1) <= final_day < reference_date:
+                as_of = final_day
+        lifecycle = repo.resolve_effective_lifecycle_status(sku, as_of)
+        if order_list and lifecycle not in {"active", "phase_out"}:
+            continue
         prices = {}
         for country in countries:
             schedule = schedules.get((country, sku.bom_template), [])
@@ -1545,7 +1553,7 @@ def prepare_bom_export_rows(session: Session, items: list[dict], countries: list
             quote = resolve_month_effective_fob(
                 session, country, sku, reference_date.year, reference_date.month,
                 default_fob=saved, periods=schedule, uses_periods=bool(schedule),
-                colour_pricing=item["colourPricing"], include_historical=lifecycle == "historical", as_of=reference_date,
+                colour_pricing=item["colourPricing"], include_historical=lifecycle == "historical", as_of=as_of,
                 default_colour_scopes=default_scopes[country],
             )
             historical = lifecycle == "historical"

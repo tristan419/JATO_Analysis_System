@@ -7,7 +7,7 @@ import { configurationValue, errorMessage } from "./materialAssetUi";
 import { MaterialPhotoThumbnail, MaterialPhotoViewer } from "./MaterialPhotoViewer";
 import { MaterialAssetUpload } from "./MaterialAssetUpload";
 import { InteriorSwatchEditor } from "./InteriorSwatchEditor";
-interface Props { material: AssetMaterial; catalog: AssetCatalog; editor: boolean; scope: string; onReload: () => Promise<void> }
+interface Props { material: AssetMaterial; catalog: AssetCatalog; editor: boolean; scope: string; onReload: (target?: AssetUploadTarget) => Promise<void> }
 export function MaterialAssetInspector({ material, catalog, editor, scope, onReload }: Props) {
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const [photo, setPhoto] = useState<AssetGroup | null>(null), [config, setConfig] = useState<AssetVersion | null>(null);
@@ -22,12 +22,12 @@ export function MaterialAssetInspector({ material, catalog, editor, scope, onRel
   const versions = catalog.versions.filter(v => (v.brand === material.brand && v.modelName === material.modelName && v.bomTemplate === material.bomTemplate) || v.id === boundConfig?.versionId).sort((a, b) => b.number - a.number);
   const reusableConfigs = catalog.versions.filter(v => v.brand === material.brand && v.modelName === material.modelName && v.id !== currentVersion?.id);
   const canWrite = editor && !material.issues.length;
-  const act = async (action: () => Promise<unknown>): Promise<void> => {
-    if (busy) return; setBusy(true); setError("");
+  const act = async (action?: () => Promise<unknown>, notice = "", target?: AssetUploadTarget): Promise<void> => {
+    if (busy) return; setBusy(true); setError(""); setNotice("");
     try {
-      await action(); setRemove(null); setReuse(null); setReuseConfig(null); setUpload(null);
-      try { await onReload(); }
-      catch (e) { setError(`Saved. Refresh failed; reload to verify before repeating. ${errorMessage(e)}`); }
+      await action?.(); setRemove(null); setReuse(null); setReuseConfig(null); setUpload(null);
+      try { await onReload(target); setNotice(notice); }
+      catch (e) { setError(`Refresh failed; reload to verify before repeating. ${errorMessage(e)}`); }
     }
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
@@ -87,9 +87,9 @@ export function MaterialAssetInspector({ material, catalog, editor, scope, onRel
     {reuseConfig !== null ? <ConfirmDialog title="Reuse configuration" description={material.bomTemplate} cancelLabel="Cancel" confirmLabel="Use configuration" loadingLabel="Saving…" submitting={busy} confirmDisabled={!reuseConfig} error={error ? { title: "Not saved", message: error } : null} onCancel={() => setReuseConfig(null)} onConfirm={() => void act(() => materialAssets.bind([change(material, "config", "", null, reuseConfig)]))}>
       <label className="mw-form-label">Source version<select aria-label="Source version" value={reuseConfig} onChange={event => setReuseConfig(event.target.value)}><option value="">Choose…</option>{reusableConfigs.map(version => <option value={version.id} key={version.id}>{version.bomTemplate} · {version.files[0]?.filename} · v{version.number}</option>)}</select></label>
     </ConfirmDialog> : null}
-    {upload ? <MaterialAssetUpload target={upload.target} label={material.bomTemplate} files={upload.files} onDone={(saved, cancelled) => {
-      setUpload(null); setNotice(saved ? `Saved ${saved}${cancelled ? " · remaining uploads cancelled" : ""}` : "");
-      if (saved) void onReload().catch(cause => setError(errorMessage(cause)));
+    {upload ? <MaterialAssetUpload target={upload.target} label={material.bomTemplate} files={upload.files} onDone={(saved, cancelled, target) => {
+      if (!saved) { setUpload(null); return; }
+      void act(undefined, `Saved ${saved}${cancelled ? " · remaining uploads cancelled" : ""}`, target);
     }} /> : null}
     {config ? <ConfirmDialog title={`${material.bomTemplate} · v${config.number}`} description={config.id} cancelLabel="Close" confirmLabel="Download original" loadingLabel="Downloading…" submitting={busy} confirmDisabled={!config.files.length} error={error ? { title: "Unable to load", message: error } : null} onCancel={() => setConfig(null)} onConfirm={() => { setBusy(true); void materialAssets.download(config.files.map(f => f.id)).then(blob => saveAssetBlob(blob, `${material.bomTemplate.replaceAll("*", "_")}-config.zip`)).catch(e => setError(errorMessage(e))).finally(() => setBusy(false)); }}>
       <div className="mw-source">{config.source} · {config.files[0]?.filename} · SHA256 {config.files[0]?.sha256}</div><div className="mw-table-scroll"><table className="mw-table"><thead><tr><th>Feature</th><th>Value</th><th>Source</th></tr></thead><tbody>{details?.values.map(cell => <tr key={JSON.stringify([cell.category, cell.feature_name])}><td>{cell.category} / {cell.feature_name_en || cell.feature_name}</td><td>{configurationValue(cell)}</td><td>{cell.source_sheet ?? "Source sheet"}!{cell.source_column}{cell.source_row}</td></tr>)}</tbody></table></div>

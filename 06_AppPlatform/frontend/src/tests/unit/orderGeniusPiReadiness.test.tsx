@@ -8,6 +8,7 @@ import type { OrderGeniusGridProps, OrderGeniusGridRow } from "../../components/
 import type { VehicleAllocationPlan } from "../../types/orderGeniusVehicle";
 import type { QuantityCellResponse } from "../../types/orderGenius";
 import { api } from "../../api/client";
+import * as download from "../../utils/download";
 import { materialAssets } from "../../api/materialAssets";
 import { OrderGeniusPage } from "../../pages/OrderGeniusPage";
 
@@ -102,6 +103,40 @@ async function openOctober() {
 }
 
 describe("quantity save → PI readiness", () => {
+  it("shares a collapsed board search with grouped rows and restores the quantity on clearing", async () => {
+    const search = vi.spyOn(api, "searchMaterialTimeline").mockResolvedValueOnce({ materialCodes: [] })
+      .mockResolvedValue({ materialCodes: ["T6481QNCLLX0003"] });
+    await openOctober();
+    const input = screen.getByRole("searchbox", { name: "Search Notice Board" });
+    const requests = vi.mocked(api.getOrderGeniusMatrixBatch).mock.calls.length;
+    expect(screen.getByTestId("period-price").textContent).toBe("29000");
+    fireEvent.change(input, { target: { value: "BEV" } });
+    await waitFor(() => expect(screen.getByTestId("group-price").textContent).toBe(""));
+    expect(screen.getByTestId("display-quantity").textContent).toBe("");
+    fireEvent.change(input, { target: { value: "JAECOO8,active" } });
+    await waitFor(() => expect(screen.getByTestId("period-price").textContent).toBe("29000"));
+    fireEvent.change(input, { target: { value: "" } });
+    expect(screen.getByTestId("display-quantity").textContent).toBe("0");
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(api.getOrderGeniusMatrixBatch).toHaveBeenCalledTimes(requests);
+  });
+
+  it("exports an Order List for exactly the selected country and month, never all months", async () => {
+    const file = new Blob();
+    const request = vi.spyOn(api, "exportBomAdmin").mockResolvedValue(file);
+    const save = vi.spyOn(download, "downloadBlob").mockImplementation(() => undefined);
+    await openOctober();
+    const period = `${new Date().getFullYear()}-10`;
+    fireEvent.click(screen.getByRole("tab", { name: /Import \/ Export/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Export Order List/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(file, `Order_List_CH_${period}.xlsx`));
+    expect(request).toHaveBeenCalledWith("CH", period, "orderList");
+    fireEvent.click(screen.getByRole("tab", { name: /Filters/ }));
+    fireEvent.change(screen.getByLabelText("Order month"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("tab", { name: /Import \/ Export/ }));
+    expect(screen.getByRole("button", { name: /Export Order List/ }).hasAttribute("disabled")).toBe(true);
+  });
+
   it("serializes same-cell saves, uses the latest version and never replaces the newer input with an older response", async () => {
     await openOctober();
     const first = deferred<QuantityCellResponse>(), second = deferred<QuantityCellResponse>();

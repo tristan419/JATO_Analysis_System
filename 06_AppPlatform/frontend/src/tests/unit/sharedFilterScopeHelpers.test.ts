@@ -60,6 +60,7 @@ function SharedScopeProbe() {
     "div",
     null,
     createElement("span", { "data-testid": "search" }, location.search),
+    createElement("span", { "data-testid": "summary" }, scope.activeFilterSummary),
     createElement("span", { "data-testid": "ready" }, String(scope.filtersReady)),
     createElement("span", { "data-testid": "makes" }, scope.optionsMap.make?.join(",")),
     createElement("span", { "data-testid": "rows" }, scope.overview?.kpis.totalRows),
@@ -310,6 +311,7 @@ describe("SharedFilterScopeProvider boot", () => {
     expect(apiMock.filterMetadataSnapshot).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("ready").textContent).toBe("true");
     expect(screen.getByTestId("search").textContent).toContain("country=");
+    expect(screen.getByTestId("summary").textContent).toContain("Country: Denmark");
 
     await waitFor(() => expect(apiMock.overview).toHaveBeenCalledTimes(1));
     expect(apiMock.filterOptionsBatch).toHaveBeenCalledTimes(1);

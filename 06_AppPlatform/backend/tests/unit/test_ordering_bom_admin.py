@@ -1927,7 +1927,7 @@ def test_patch_colour_code_rejects_unassigned_material_brand(monkeypatch) -> Non
     session.query = Mock()
     session.query.return_value.filter.return_value.first.return_value = SimpleNamespace(brands=["JAECOO"])
     lookup = Mock()
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lookup)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lookup)
     with pytest.raises(HTTPException) as error:
         order_genius_routes.patch_colour_code(
             "A", {"colourCode": "ZZ"}, session=session, user=UserContext(role="editor", name="editor"),
@@ -1948,7 +1948,7 @@ def test_patch_colour_code_saves_name_and_hex_without_rekey(monkeypatch) -> None
         colour_code_confirmed=True,
         bom_template="T7000NH**MY0002",
     )
-    monkeypatch.setattr(order_genius_routes.repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(order_genius_routes.repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(
         order_genius_routes.repo,
         "update_bom_template_material_codes",
@@ -1992,7 +1992,7 @@ def test_patch_colour_code_changed_code_rekeys_and_saves_name_hex(monkeypatch) -
         bom_template="T7000NH**MY0002",
     )
     calls: list[tuple[list[str], str]] = []
-    monkeypatch.setattr(order_genius_routes.repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(order_genius_routes.repo, "get_sku_by_material_code_any_status", lambda *_: sku)
 
     def rekey(_session, material_codes: list[str], template: str) -> dict[str, str]:
         calls.append((material_codes, template))
@@ -2028,7 +2028,7 @@ def test_patch_colour_code_rejects_unknown_code_without_name(monkeypatch) -> Non
         colour_code_confirmed=True,
         bom_template="T7000NH**MY0002",
     )
-    monkeypatch.setattr(order_genius_routes.repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(order_genius_routes.repo, "get_sku_by_material_code_any_status", lambda *_: sku)
 
     with pytest.raises(HTTPException) as exc_info:
         order_genius_routes.patch_colour_code(
@@ -2052,7 +2052,7 @@ def test_code_correction_omitted_hex_keeps_original_without_adopting_suggestion(
     sku = SimpleNamespace(material_code="T7000NHX4MY0002", brand="OMODA", exterior_color_code="X4",
                           exterior_color_name="Original", colour_hex=original_hex,
                           bom_template="T7000NH**MY0002")
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(repo, "update_bom_template_material_codes", lambda *_: {sku.material_code: "T7000NHZZMY0002"})
     monkeypatch.setattr(repo, "resolve_colour_attributes", lambda *_args, **_kwargs: pytest.fail("Save must not adopt lookup suggestions"))
     result = order_genius_routes.patch_colour_code(
@@ -2069,7 +2069,7 @@ def test_code_correction_rejects_unconfirmed_target_display_difference(monkeypat
     monkeypatch.setattr(repo, "list_persistent_colour_standard_map", lambda _: {("OMODA", "ZZ"): standard})
     sku = SimpleNamespace(material_code="SOURCE", brand="OMODA", exterior_color_code="BX",
                           exterior_color_name="Khaki white", colour_hex="#123456", bom_template="SOURCE")
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     with pytest.raises(HTTPException) as error:
         order_genius_routes.patch_colour_code(
             "SOURCE", {"colourCode": "ZZ", "colourName": "Khaki white"}, session=session, user=_BOM_ADMIN,
@@ -2112,7 +2112,7 @@ def test_colour_tier_reprice_reports_each_country_without_overwriting_manual(
     updated = fob("AT", 1000, "uploaded_base_plus_colour", 1000, None)
     unchanged = fob("CZ", 1200, "uploaded_base_plus_colour", 1000, 200)
     session = _FakeSession([manual, manual_with_base, no_base, updated, unchanged])
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(repo, "resolve_colour_surcharge_for_sku", lambda *_args: {"status": "matched_amount", "amount": 200.0, "source": "brand_tier"})
     monkeypatch.setattr(
         repo,
@@ -2173,7 +2173,7 @@ def test_colour_tier_reprice_uses_single_base_for_existing_dual_row(
         is_active=True,
     )
     session = _FakeSession([row])
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(repo, "resolve_colour_surcharge_for_sku", lambda *_args: {"status": "matched_amount", "amount": 300.0, "source": "brand_tier"})
     monkeypatch.setattr(
         repo,
@@ -2215,7 +2215,7 @@ def test_colour_tier_reprice_recalculates_template_base_without_freezing_it(
         is_active=True,
     )
     session = _QueuedExecuteSession([[row], [(15500, "template_base")]])
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(repo, "resolve_colour_surcharge_for_sku", lambda *_args: {"status": "matched_amount", "amount": 300.0, "source": "brand_tier"})
     monkeypatch.setattr(
         repo,
@@ -2256,7 +2256,7 @@ def test_colour_tier_reprice_blocks_legacy_exterior_type_when_tier_is_blank(
         is_active=True,
     )
     session = _FakeSession([row])
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(
         repo,
         "resolve_colour_surcharge_for_sku",
@@ -2306,7 +2306,7 @@ def test_colour_tier_reprice_recalculates_manual_base_with_special_override(
         is_active=True,
     )
     session = _FakeSession([row])
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(repo, "resolve_colour_surcharge_for_sku", lambda *_args: {"status": "matched_amount", "amount": 300.0, "source": "brand_tier"})
     monkeypatch.setattr(
         repo,
@@ -2519,7 +2519,7 @@ def test_colour_surcharge_reprice_writer_counts_ambiguous_without_writing(
         is_active=True,
     )
     session = _FakeSession([row])
-    monkeypatch.setattr(repo, "get_sku_by_material_code", lambda *_: sku)
+    monkeypatch.setattr(repo, "get_sku_by_material_code_any_status", lambda *_: sku)
     monkeypatch.setattr(repo, "resolve_colour_surcharge_for_sku", lambda *_args: {"status": "matched_amount", "amount": 300.0, "source": "brand_tier"})
     monkeypatch.setattr(
         repo,
