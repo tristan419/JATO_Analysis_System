@@ -101,16 +101,42 @@ describe("opening film", () => {
     },
   );
 
-  it("cycles through every login cut before repeating, without preloading other clips", () => {
+  it("gives OMODA 4 40% and the four original films 15% each, even on repeat visits", () => {
     history.replaceState(null, "", "/login");
-    vi.spyOn(Math, "random").mockReturnValue(0);
-    for (const clip of ["apex", "afterhours", "twin-run", "flyby", "omoda-4", "apex"]) {
+    const random = vi.spyOn(Math, "random");
+    const counts: Record<string, number> = {};
+    for (let i = 0; i < 100; i++) {
+      random.mockReturnValue(i / 100);
       startOpeningFilm();
       const video = document.querySelector("video")!;
-      expect(video.getAttribute("src")).toBe(`/intro/${clip}.login.mp4`);
+      const src = video.getAttribute("src")!;
+      counts[src] = (counts[src] ?? 0) + 1;
       video.dispatchEvent(new Event("playing"));
       window.dispatchEvent(new Event("pagehide"));
     }
+    expect(counts).toEqual({
+      "/intro/apex.login.mp4": 15, "/intro/afterhours.login.mp4": 15,
+      "/intro/twin-run.login.mp4": 15, "/intro/flyby.login.mp4": 15,
+      "/intro/omoda-4.login.mp4": 40,
+    });
+  });
+
+  it.each([
+    [1920, 1080, 1, "av01", ".1080.av1"],
+    [1440, 900, 2, "av01", ".2160.av1"],
+    [3840, 2160, 1, "hvc1", ".2160.hevc"],
+    [1920, 1200, 1, "av01.0.08", ".1080.av1"],
+    [3840, 2160, 1, "none", ""],
+  ] as const)("selects one O4 file at %ix%i @%ix (%s)", (width, height, dpr, codec, suffix) => {
+    history.replaceState(null, "", "/login");
+    vi.stubGlobal("innerWidth", width);
+    vi.stubGlobal("innerHeight", height);
+    vi.stubGlobal("devicePixelRatio", dpr);
+    vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation(type => type.includes(codec) ? "probably" : "");
+    vi.spyOn(Math, "random").mockReturnValue(0.6);
+    startOpeningFilm();
+    expect(document.querySelectorAll("video")).toHaveLength(1);
+    expect(document.querySelector("video")?.getAttribute("src")).toBe(`/intro/omoda-4.login${suffix}.mp4`);
   });
 
   it("keeps the same video on focus when the root route resolves to sign in", async () => {

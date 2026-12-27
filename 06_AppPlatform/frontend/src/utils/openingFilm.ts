@@ -1,11 +1,17 @@
 export const films = ["apex", "afterhours", "twin-run", "flyby"] as const;
 export type FilmClip = typeof films[number];
-const loginFilms = [...films, "omoda-4"] as const;
-type OpeningClip = typeof loginFilms[number];
+type OpeningClip = FilmClip | "omoda-4";
+const omodaLoginShare = 0.4;
 const soundKey = "ojeur:intro:sound";
 const seenKey = "ojeur:intro:seen";
 
 export function filmSource(video: HTMLVideoElement, film: OpeningClip, loginLoop = false): string {
+  // The login background covers both axes. Only OMODA 4 has a native UHD master.
+  if (loginLoop && film === "omoda-4"
+    && Math.max(window.innerWidth / 1920, window.innerHeight / 1080) * window.devicePixelRatio > 1) {
+    if (video.canPlayType('video/mp4; codecs="av01.0.12M.08, mp4a.40.2"') === "probably") return "/intro/omoda-4.login.2160.av1.mp4";
+    if (video.canPlayType('video/mp4; codecs="hvc1.1.6.L150.B0, mp4a.40.2"') === "probably") return "/intro/omoda-4.login.2160.hevc.mp4";
+  }
   const suffix = video.canPlayType('video/mp4; codecs="av01.0.08M.08, mp4a.40.2"') === "probably" ? ".1080.av1"
     : video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"') === "probably" ? ".1080.hevc" : "";
   return `/intro/${film}${loginLoop || film === "omoda-4" ? ".login" : ""}${suffix}.mp4`;
@@ -41,10 +47,15 @@ export function startOpeningFilm(): void {
   try {
     const seen = sessionStorage.getItem(seenKey);
     if (localStorage.getItem("jato_auth_token") || (seen && !(login && seen === "played"))) return;
-    const last = localStorage.getItem("ojeur:intro:last");
-    const choices = login ? loginFilms : films.filter(name => name !== last);
-    const previous = login ? choices.findIndex(name => name === last) : -1;
-    film = choices[previous < 0 ? Math.floor(Math.random() * choices.length) : (previous + 1) % choices.length];
+    const draw = Math.random();
+    if (login) {
+      const otherShare = 1 - omodaLoginShare;
+      film = draw >= otherShare ? "omoda-4" : films[Math.floor(draw * films.length / otherShare)];
+    } else {
+      const last = localStorage.getItem("ojeur:intro:last");
+      const choices = films.filter(name => name !== last);
+      film = choices[Math.floor(draw * choices.length)];
+    }
     audible = localStorage.getItem(soundKey) === "on";
   } catch {
     return;
