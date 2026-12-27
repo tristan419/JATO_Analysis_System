@@ -470,6 +470,7 @@ export function DashboardPage() {
   /* time-series controls */
   const [activeTab, setActiveTab] = useState<DashboardPageCache["activeTab"]>(() => cachedPage?.activeTab ?? "month");
   const comparing = activeTab === "ytd" || activeTab === "yoy";
+  const [comparisonYears, setComparisonYears] = useState<2 | 3>(cachedPage?.comparisonYears ?? 2);
   const axisGrain = activeTab === "year" ? "year" : "month";
   const [chartType, setChartType] = useState<DashboardPageCache["chartType"]>(() => cachedPage?.chartType ?? "line");
   const periodTotal = chartType === "period";
@@ -787,6 +788,9 @@ export function DashboardPage() {
   }, [filterTimeScopeKey, heavyQueriesReady, loadPositioningMap, optionsSyncPending, pmItems.length]);
 
   /* auto-fetch grouped time series */
+  const groupedGrain = comparing && comparisonYears === 3 ? "yoy3"
+    : comparing || (periodTotal && isTimeSeriesShareGroupDimension(tsGroupDim)) ? "yoy" : axisGrain;
+  const groupedLimit = chartType === "rank" ? rankLimit : (tsTopNEnabled ? tsTopN : 9999);
   useEffect(() => {
     if (!chartRuntimeReady || tsMode !== "\u5206\u7ec4" || columns.length === 0) return;
     const filters = JSON.parse(filterPayloadStr) as Record<string, string[]>;
@@ -802,10 +806,10 @@ export function DashboardPage() {
           const r = await dashboardApi.groupedTimeSeries({
             filters,
             // Only the comparison response carries monthly share numerators and denominators.
-            grain: comparing || (periodTotal && isTimeSeriesShareGroupDimension(tsGroupDim)) ? "yoy" : axisGrain,
+            grain: groupedGrain,
             group_by: tsGroupDim,
             share_split_by: shareSplitBy,
-            top_n: chartType === "rank" ? rankLimit : (tsTopNEnabled ? tsTopN : 9999),
+            top_n: groupedLimit,
             include_others: tsIncludeOthers,
             time_range: timeRangePayload,
           }, { signal: controller.signal });
@@ -823,7 +827,7 @@ export function DashboardPage() {
         clearTimeout(timer);
         setGroupedLoading(false);
       };
-  }, [tsMode, tsGroupDim, tsShareSplit, comparing, periodTotal, axisGrain, tsTopN, tsTopNEnabled, tsIncludeOthers, chartType, rankLimit, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
+  }, [tsMode, tsGroupDim, tsShareSplit, groupedGrain, groupedLimit, tsIncludeOthers, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
 
   /* advanced chart */
   async function loadAdvChart() {
@@ -1181,6 +1185,7 @@ export function DashboardPage() {
     monthSeries,
     tsExport,
     activeTab,
+    comparisonYears,
     chartType,
     rankLimit,
     tsMode,
@@ -1247,6 +1252,7 @@ export function DashboardPage() {
     pmExport,
   }), [
     activeTab,
+    comparisonYears,
     advBandSize,
     advBubbleFacet,
     advBubbleFacetMax,
@@ -1663,7 +1669,7 @@ export function DashboardPage() {
   const selectedAdvGroupLabel = ADV_GROUPS.find((group) => group.v === advGroup)?.l ?? "";
   const selectedAdvChartLabel = chartOpts.find((chart) => chart.v === advChart)?.l ?? "";
   const timeAxisModeValue = activeTab.toUpperCase();
-  const timeAxisModeDetail = activeTab === "ytd" ? "Year to date" : activeTab === "yoy" ? "Same months last year" : activeTab === "month"
+  const timeAxisModeDetail = comparing ? `${activeTab === "ytd" ? "Year to date" : "Same months"} · ${comparisonYears} years` : activeTab === "month"
     ? `Grouped by ${monthGrain === "month" ? "month" : monthGrain === "quarter" ? "quarter" : "year"}`
     : "Annual comparison";
   const timeWindowStateValue = timeRange ? "CUSTOM" : "FULL";
@@ -1719,13 +1725,30 @@ export function DashboardPage() {
     !latestMonth || compareTimeLabels(label, latestMonth) <= 0) : [];
   const periodRange = timeRange ?? (periodTotal && !comparing && timeLabels.length
     ? { start: timeLabels[0], end: timeLabels[timeLabels.length - 1] } : null);
-  const paired = (comparing || periodTotal) && periodRange && !(isGrouped && groupedLoading)
+  const comparisons = (comparing || periodTotal) && periodRange && !(isGrouped && groupedLoading)
     ? timeSeriesExportSeriesNames.map(name => ({
         name, ...compareMonthlySales(isGrouped ? groupedItems.filter(p => p.series === name) : monthSeries,
-          periodRange, activeTab === "ytd", isShareGrouped),
+          periodRange, activeTab === "ytd", isShareGrouped, comparing ? comparisonYears : 1),
       })) : [];
   const formatPeriodValue = (value: number | null): string => value == null ? "—"
     : isShareGrouped ? value.toFixed(tsExport.decimalPlaces) + "%" : value.toLocaleString("en-US");
+  const periodLabels = comparisons[0]?.periods.map(({ labels }) =>
+    labels.length === 1 ? labels[0] : labels[0] + " – " + labels.at(-1)) ?? [];
+  const yearSelector = comparing && (
+    <label>Compare <select aria-label="Comparison years" value={comparisonYears}
+      onChange={e => setComparisonYears(e.target.value === "3" ? 3 : 2)}>
+      <option value="2">2 years</option><option value="3">3 years</option>
+    </select></label>
+  );
+  const seriesGrouping = isGrouped && (
+    <label>Group by{" "}
+      <select value={tsGroupDim} onChange={e => setTsGroupDim(e.target.value)}>
+        {GROUP_BY_OPTIONS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+      </select>
+    </label>
+  );
+  const stacked = isGrouped && !isShareGrouped;
+  const monthlyStacks = stacked && comparing && chartType === "bar";
 
   return (
     <div className="dashboard-layout" data-overview-ready={overview && !combinedError ? "" : undefined}
@@ -1943,14 +1966,16 @@ export function DashboardPage() {
               </div>
               <span className="chart-controls-sep" />
               <label className="chart-mode-label"><input type="radio" name="chartType" value="line" checked={chartType==="line"} onChange={()=>selectChartType("line")} />{" Line"}</label>
-              <label className="chart-mode-label"><input type="radio" name="chartType" value="bar" checked={chartType==="bar"} onChange={()=>selectChartType("bar")} />{comparing ? " Paired bars" : " Stacked bars"}</label>
+              <label className="chart-mode-label"><input type="radio" name="chartType" value="bar" checked={chartType==="bar"} onChange={()=>selectChartType("bar")} />{stacked ? " Stacked bars" : comparing ? " Comparison bars" : " Bars"}</label>
               {axisGrain === "month" && <label className="chart-mode-label"><input type="radio" name="chartType" value="period" checked={periodTotal} onChange={()=>selectChartType("period")} /> Period total</label>}
               {!comparing && <label className="chart-mode-label"><input type="radio" name="chartType" value="rank" checked={chartType==="rank"} onChange={()=>selectChartType("rank")} />{" Ranking"}</label>}
             </div>
           </div>
 
-          {comparing && timeRange && (
-            <div className="chart-controls" style={{ flexWrap: "wrap", marginBlock: 10 }}>
+          {(isGrouped || comparing) && <div className="chart-controls" style={{ flexWrap: "wrap", marginBlock: 10 }}>
+            {seriesGrouping}
+            {comparing && timeRange && <>
+              {yearSelector}
               {activeTab === "yoy" && <label>From <select aria-label="Comparison start month" value={timeRange.start} onChange={e =>
                 setTimeRange({ start: e.target.value, end: compareTimeLabels(e.target.value, timeRange.end) > 0 ? e.target.value : timeRange.end })}>
                 {comparisonMonths.map(m => <option key={m}>{m}</option>)}
@@ -1959,15 +1984,19 @@ export function DashboardPage() {
                 setTimeRange({ start: compareTimeLabels(timeRange.start, e.target.value) > 0 ? e.target.value : timeRange.start, end: e.target.value })}>
                 {comparisonMonths.map(m => <option key={m}>{m}</option>)}
               </select></label>
-              {paired[0] && <strong>{paired[0].labels[0]} – {paired[0].labels.at(-1)} vs {paired[0].priorLabels[0]} – {paired[0].priorLabels.at(-1)}</strong>}
-              {paired.map(({ name, current, previous, delta }) => (
-                <span key={name}>{englishLabel(name)}: {formatPeriodValue(current.value)} vs {formatPeriodValue(previous.value)}
+              <strong>{periodLabels.join(" vs ")}</strong>
+              {stacked && periodTotal && comparisons.length > 0 && <strong>Visible total: {periodLabels.map((_, i) => {
+                const values = comparisons.map(c => c.periods[i].value);
+                return values.some(v => v == null) ? "—" : formatPeriodValue(values.reduce<number>((sum, v) => sum + (v ?? 0), 0));
+              }).join(" vs ")}</strong>}
+              {comparisons.map(({ name, periods, delta }) => (
+                <span key={name}>{englishLabel(name)}: {periods.map(p => formatPeriodValue(p.value)).join(" vs ")}
                   {" · YoY "}{delta == null ? "—" : (delta > 0 ? "+" : "") + delta.toFixed(1) + (isShareGrouped ? " pp" : "%")}
                 </span>
               ))}
-            </div>
-          )}
-          {periodTotal && paired.some(({ current, previous }) => current.value == null || (comparing && previous.value == null)) && (
+            </>}
+          </div>}
+          {periodTotal && comparisons.some(c => c.periods.some(p => p.value == null)) && (
             <span className="ts-mode-hint">No bar where monthly data is incomplete or a share is undefined.</span>
           )}
           {groupedLoading && (
@@ -2010,40 +2039,40 @@ export function DashboardPage() {
             </div>
           )}
 
-          {chartRuntimeReady && chartType !== "rank" && (isGrouped ? filteredGrouped.length : aggregatedSingle.length) > 0 && ((!comparing && !periodTotal) || paired.length > 0) && (() => {
-            const periodLabel = (months: string[]): string => months.length === 1 ? months[0] : months[0] + " – " + months.at(-1);
+          {chartRuntimeReady && chartType !== "rank" && (isGrouped ? filteredGrouped.length : aggregatedSingle.length) > 0 && ((!comparing && !periodTotal) || comparisons.length > 0) && (() => {
             const labels = periodTotal
-              ? [...(comparing ? [periodLabel(paired[0].priorLabels)] : []), periodLabel(paired[0].labels)]
-              : paired[0]?.labels ?? (isGrouped ? groupedTimeLabels : singleTimeLabels);
+              ? [...periodLabels].reverse()
+              : comparisons[0]?.periods[0].labels ?? (isGrouped ? groupedTimeLabels : singleTimeLabels);
             const traces = timeSeriesExportSeriesNames.flatMap((name, i): Data[] => {
               const c = resolveTimeSeriesSeriesColor(name, isGrouped ? allSeriesNames.indexOf(name) : 0,
                 tsPalette, isGrouped && tsGroupDim === "动总规整", tsExport.seriesColors,
                 filterFocusedPowertrain, isGrouped ? allSeriesNames.length : 1);
-              const pair = paired[i];
+              const comparison = comparisons[i];
               if (periodTotal) {
-                const totals = comparing ? [pair.previous.value, pair.current.value] : [pair.current.value];
+                const totals = comparison.periods.map(p => p.value).reverse();
                 return [{
                   type: "bar", name: englishLabel(name), x: labels, y: totals,
-                  marker: { color: c, opacity: comparing ? [0.5, 1] : 1 },
+                  marker: { color: c, opacity: comparing && !stacked ? totals.map((_, j) => (j + 1) / totals.length) : 1 },
                   ...(!isGrouped && { text: totals.map(formatPeriodValue), textposition: "auto" }),
                 }];
               }
               const data = isGrouped ? filteredGrouped.filter(item => item.series === name) : aggregatedSingle;
-              return (pair ? [false, true] : [false]).map(prior => {
-                const period = prior ? pair?.priorLabels : pair?.labels;
+              return (comparison?.periods ?? [null]).map((entry, offset) => {
+                const period = entry?.labels;
                 const base = {
-                  x: pair ? pair.labels : data.map(d => d.time),
-                  y: pair ? (prior ? pair.previous : pair.current).values : data.map(d => d.value),
-                  name: englishLabel(name) + (period ? " · " + period[0].slice(0, 4) : ""),
+                  x: entry ? labels : data.map(d => d.time),
+                  y: entry ? entry.values : data.map(d => d.value),
+                  name: englishLabel(name) + (period && !monthlyStacks ? " · " + period[0].slice(0, 4) : ""),
                   ...(period && {
                     customdata: period.map(label => [label]),
                     hovertemplate: "%{customdata[0]}: " + (isShareGrouped ? `%{y:.${tsExport.decimalPlaces}f}%` : "%{y:,.0f}") + "<extra>%{fullData.name}</extra>",
                   }),
                 };
                 return chartType === "line"
-                  ? { ...base, type: "scatter", mode: "lines+markers", line: { color: c, width: 2, dash: prior ? "dash" : "solid" },
-                      marker: { size: isGrouped ? 4 : 5, color: c, symbol: prior ? "circle-open" : "circle" } } as Data
-                  : { ...base, type: "bar", marker: { color: c, opacity: prior ? 0.45 : 1 } } as Data;
+                  ? { ...base, type: "scatter", mode: "lines+markers", line: { color: c, width: 2, dash: offset === 2 ? "dot" : offset ? "dash" : "solid" },
+                      marker: { size: isGrouped ? 4 : 5, color: c, symbol: offset ? "circle-open" : "circle" } } as Data
+                  : { ...base, type: "bar", ...(monthlyStacks && { offsetgroup: String(offset), legendgroup: name, showlegend: offset === 0 }),
+                      marker: { color: c, opacity: [1, 0.65, 0.4][offset] } } as Data;
               });
             });
             return (
@@ -2051,8 +2080,11 @@ export function DashboardPage() {
                 <PlotlyChart
                   data={applyGroupedTimeSeriesLabels(traces, seriesExport, isShareGrouped)}
                   layout={applyExportToLayout({
-                    barmode: chartType === "line" ? undefined : isShareGrouped || (comparing && !periodTotal) ? "group" : "relative",
-                    xaxis: buildCategoryAxis(labels, { tickangle: periodTotal ? 0 : -45 }),
+                    barmode: chartType === "line" ? undefined : stacked ? "relative" : "group",
+                    xaxis: buildCategoryAxis(labels, {
+                      tickangle: periodTotal || (monthlyStacks && labels.length <= 6) ? 0 : -45,
+                      ...(monthlyStacks && { title: { text: "Bars from left: " + periodLabels.map(label => label.slice(0, 4)).join(" · ") } }),
+                    }),
                     ...(periodTotal && { bargap: 0.55 }),
                     yaxis: isShareGrouped
                       ? { title: { text: "Share (%)" }, range: [0, 100], ticksuffix: "%" }
@@ -3520,14 +3552,8 @@ export function DashboardPage() {
                         {!comparing && <button className={`tab-btn${chartType==="rank"?" active":""}`} onClick={()=>selectChartType("rank")}>Ranking</button>}
                       </div>
                     </label>
-                    {isGrouped && (
-                      <label className="market-scan-field">
-                        <span>Group by</span>
-                        <select value={tsGroupDim} onChange={e=>setTsGroupDim(e.target.value)}>
-                          {GROUP_BY_OPTIONS.map(o=><option key={o.v} value={o.v}>{o.l}</option>)}
-                        </select>
-                      </label>
-                    )}
+                    {yearSelector}
+                    {seriesGrouping}
                     {isGrouped && !isShareGrouped && (
                       <label className="market-scan-field">
                         <span>{chartType === "rank" ? "Rank" : "Top N"}</span>

@@ -1153,9 +1153,12 @@ def _filter_time_labels(
     ]
 
 
-def _with_previous_year(months: list[str], selected: list[str]) -> list[str]:
+_COMPARISON_YEARS = {"yoy": 2, "yoy3": 3}
+
+
+def _comparison_months(months: list[str], selected: list[str], grain: str) -> list[str]:
     ordinals = {n for label in selected if (n := _time_label_ordinal(label)) is not None}
-    periods = ordinals | {n - 100 for n in ordinals}
+    periods = {n - 100 * offset for n in ordinals for offset in range(_COMPARISON_YEARS[grain])}
     return [label for label in months if _time_label_ordinal(label) in periods]
 
 
@@ -1230,8 +1233,8 @@ def _query_grouped_share_time_series(
         ]
     else:
         time_labels = _filter_time_labels(time_cols, time_range)
-        if grain == "yoy":
-            time_labels = _with_previous_year(time_cols, time_labels)
+        if grain in _COMPARISON_YEARS:
+            time_labels = _comparison_months(time_cols, time_labels, grain)
         value_columns = [label for label in time_labels if label in df.columns]
 
     if not value_columns:
@@ -1277,7 +1280,7 @@ def _query_grouped_share_time_series(
                         "time": time_label,
                         "value": round((share_value / denominator * 100.0), 4) if denominator > 0 else 0.0,
                         "series": resolved_series_name,
-                        **({"numerator": share_value, "denominator": denominator} if grain == "yoy" else {}),
+                        **({"numerator": share_value, "denominator": denominator} if grain in _COMPARISON_YEARS else {}),
                     }
                 )
     return {"grain": normalized_grain, "rows": len(items), "items": items}
@@ -1731,7 +1734,7 @@ def query_grouped_time_series_with_cache_state(
     cache_scope: str | None = None,
 ) -> GroupedTimeSeriesQueryResult:
     normalized_grain = str(grain).lower()
-    if normalized_grain not in {"year", "yoy"}:
+    if normalized_grain != "year" and normalized_grain not in _COMPARISON_YEARS:
         normalized_grain = "month"
     cache_key = (
         _normalize_cache_scope(cache_scope),
@@ -2121,9 +2124,9 @@ def _query_grouped_time_series_impl(
         df = df[df[group_by].isin(top_series)]
         df["_series"] = df[group_by]
 
-    # Use the selected period's Top N and Others membership for both years.
-    if grain == "yoy":
-        time_labels = _with_previous_year(time_cols, time_labels)
+    # Keep the selected period's Top N and Others membership across years.
+    if grain in _COMPARISON_YEARS:
+        time_labels = _comparison_months(time_cols, time_labels, grain)
         value_columns = [label for label in time_labels if label in df.columns]
     grouped = df.groupby("_series")[value_columns].sum()
     ordered = [s for s in top_series if s in grouped.index]

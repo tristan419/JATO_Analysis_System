@@ -37,6 +37,7 @@ export interface DashboardPageCache {
   monthSeries: TimeSeriesPoint[];
   tsExport: ExportSettings;
   activeTab: "year" | "month" | "ytd" | "yoy";
+  comparisonYears: 2 | 3;
   chartType: "line" | "bar" | "period" | "rank";
   rankLimit: number;
   tsMode: "总和" | "分组";
@@ -202,12 +203,12 @@ export function comparisonRange(
   return { start, end };
 }
 
-type ComparisonPeriod = { values: Array<number | null>; value: number | null };
+type ComparisonPeriod = { labels: string[]; values: Array<number | null>; value: number | null };
 
 export function compareMonthlySales(
   points: Array<TimeSeriesPoint & Pick<GroupedTimeSeriesItem, "numerator" | "denominator">>,
-  range: TimeRange, ytd: boolean, share: boolean,
-): { labels: string[]; priorLabels: string[]; current: ComparisonPeriod; previous: ComparisonPeriod; delta: number | null } {
+  range: TimeRange, ytd: boolean, share: boolean, years: 1 | 2 | 3 = 2,
+): { periods: ComparisonPeriod[]; delta: number | null } {
   const index = new Map(points.map(p => [toTimeOrdinal(p.time), p]));
   const start = parseMonthLabel(range.start)!;
   const end = parseMonthLabel(range.end)!;
@@ -216,7 +217,9 @@ export function compareMonthlySales(
     const m = start.month - 1 + i;
     return (start.year + Math.floor(m / 12)) * 100 + m % 12 + 1;
   });
-  const period = (offset: number): ComparisonPeriod => {
+  const formatMonth = (n: number): string => String(Math.floor(n / 100)) + "-" + String(n % 100).padStart(2, "0");
+  const periods = Array.from({ length: years }, (_, year): ComparisonPeriod => {
+    const offset = year * 100;
     let total = 0, base = 0;
     let complete = !ytd || start.month === 1;
     const accumulated = (): number | null => !complete || (share && !base) ? null : share ? 100 * total / base : total;
@@ -230,17 +233,13 @@ export function compareMonthlySales(
       base += point.denominator ?? 0;
       return ytd ? accumulated() : share && !point.denominator ? null : point.value;
     });
-    return { values, value: accumulated() };
-  };
-  const current = period(0);
-  const previous = period(100);
-  const delta = current.value == null || previous.value == null ? null
+    return { labels: ordinals.map(n => formatMonth(n - offset)), values, value: accumulated() };
+  });
+  const [current, previous] = periods;
+  const delta = current.value == null || previous?.value == null ? null
     : share ? current.value - previous.value
     : previous.value === 0 ? null : (current.value / previous.value - 1) * 100;
-  const formatMonth = (n: number): string => String(Math.floor(n / 100)) + "-" + String(n % 100).padStart(2, "0");
-  const labels = ordinals.map(formatMonth);
-  const priorLabels = ordinals.map(n => formatMonth(n - 100));
-  return { labels, priorLabels, current, previous, delta };
+  return { periods, delta };
 }
 
 export function applyGroupedTimeSeriesLabels(traces: Data[], settings: ExportSettings, isShare: boolean): Data[] {

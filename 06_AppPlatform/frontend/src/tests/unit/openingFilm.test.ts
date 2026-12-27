@@ -101,6 +101,18 @@ describe("opening film", () => {
     },
   );
 
+  it("cycles through every login cut before repeating, without preloading other clips", () => {
+    history.replaceState(null, "", "/login");
+    vi.spyOn(Math, "random").mockReturnValue(0);
+    for (const clip of ["apex", "afterhours", "twin-run", "flyby", "omoda-4", "apex"]) {
+      startOpeningFilm();
+      const video = document.querySelector("video")!;
+      expect(video.getAttribute("src")).toBe(`/intro/${clip}.login.mp4`);
+      video.dispatchEvent(new Event("playing"));
+      window.dispatchEvent(new Event("pagehide"));
+    }
+  });
+
   it("keeps the same video on focus when the root route resolves to sign in", async () => {
     startOpeningFilm();
     const video = document.querySelector("video")!;

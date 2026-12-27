@@ -1209,6 +1209,7 @@ def test_query_grouped_time_series_respects_year_time_range(
 def test_grouped_yoy_ranks_on_current_window_and_preserves_share_weights(monkeypatch):
     frame = pd.DataFrame({
         "Brand": ["A", "B"], "Driven wheels": ["4x4", "front"],
+        "2024 Jul": [3, 197], "2024 Aug": [700, 0],
         "2025 Jul": [2, 98], "2026 Jan": [0, 1000], "2026 Jul": [5, 1],
     })
     monkeypatch.setattr(query_service.repo, "list_columns", lambda: list(frame.columns))
@@ -1222,6 +1223,13 @@ def test_grouped_yoy_ranks_on_current_window_and_preserves_share_weights(monkeyp
     ]
     shares = query_service.query_grouped_time_series(group_by="四驱占比", **params)
     assert [(r["numerator"], r["denominator"]) for r in shares["items"]] == [(2, 100), (5, 6)]
+    params["grain"] = "yoy3"
+    result = query_service.query_grouped_time_series(group_by="Brand", **params)
+    assert [(r["series"], r["time"], r["value"]) for r in result["items"]] == [
+        ("A", "2024 Jul", 3), ("A", "2025 Jul", 2), ("A", "2026 Jul", 5),
+    ]
+    shares = query_service.query_grouped_time_series(group_by="四驱占比", **params)
+    assert [(r["numerator"], r["denominator"]) for r in shares["items"]] == [(3, 200), (2, 100), (5, 6)]
 
 
 def test_query_grouped_time_series_returns_awd_share_monthly(
