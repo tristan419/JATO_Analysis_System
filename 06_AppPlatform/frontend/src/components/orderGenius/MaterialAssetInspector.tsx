@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { ModelFilm } from "../ModelFilm";
 import { materialAssets, saveAssetBlob } from "../../api/materialAssets";
 import type { AssetCatalog, AssetColour, AssetGroup, AssetKind, AssetLinkChange, AssetMaterial, AssetUploadTarget, AssetVersion, ConfigDetails } from "../../types/materialAssets";
 import { parseOrderGeniusColourSwatch } from "../../utils/orderGeniusColourSwatch";
@@ -69,7 +70,14 @@ export function MaterialAssetInspector({ material, catalog, editor, scope, onRel
     </div>;
   };
   return <aside className="mw-inspector" aria-label={material.bomTemplate}>
-    <header><span className="mw-muted">{material.brand} · {material.modelName}</span><h2>{material.bomTemplate}</h2><div className="mw-product-fields"><span>{material.version}</span><span>{material.powertrain}</span><span>{material.effectiveFrom ?? "—"} → {material.effectiveTo ?? "∞"}</span></div></header>
+    <header>
+      <div className="mw-toolbar">
+        <span className="mw-muted">{material.brand} · {material.modelName}</span>
+        <ModelFilm brand={material.brand} model={material.modelName} powertrain={material.powertrain} />
+      </div>
+      <h2>{material.bomTemplate}</h2>
+      <div className="mw-product-fields"><span>{material.version}</span><span>{material.powertrain}</span><span>{material.effectiveFrom ?? "—"} → {material.effectiveTo ?? "∞"}</span></div>
+    </header>
     {material.issues.length ? <p role="alert">{material.issues.join(" · ")}</p> : null}
     {error && !upload && !remove && !reuse && !config && reuseConfig === null ? <p role="alert">{error}</p> : null}
     {notice ? <div role="status">{notice}</div> : null}

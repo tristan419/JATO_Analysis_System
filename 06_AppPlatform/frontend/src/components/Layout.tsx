@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router-dom";
 import { filmBlocked, films, filmSource, type FilmClip } from "../utils/openingFilm";
 import { TaskFilm } from "./TaskFilm";
 import { MegaMenu } from "./MegaMenu";
+import { GlassLens } from "./GlassLens";
 
 const PresenceWidget = lazy(() =>
   import("./PresenceWidget").then((module) => ({ default: module.PresenceWidget }))
@@ -126,6 +127,7 @@ export function Layout() {
         </div>
       </header>
       <main className="main-area"><Outlet /></main>
+      <GlassLens />
       <RouteFilms />
       {showAuxiliaryWidgets && (
         <Suspense fallback={null}>
