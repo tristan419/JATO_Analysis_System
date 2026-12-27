@@ -4235,23 +4235,63 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 .ts-ranking-chart-shell .js-plotly-plot {
   min-height: 400px;
 }
-.dashboard-control-drawer.deck-floating-drawer {
-  top: 270px;
-  width: min(360px, calc(100vw - 32px));
+.dashboard-layout .dashboard-hero-shell { position: static; margin-bottom: 0; }
+.dashboard-layout .filter-sidebar {
+  top: calc(88px + var(--candidate-banner-height, 0px));
+  max-height: calc(100dvh - 100px - var(--candidate-banner-height, 0px));
 }
-.dashboard-control-drawer .deck-floating-toggle {
-  width: 100%;
-  font-size: 13px;
+.dashboard-deck-tools {
+  position: sticky;
+  top: calc(80px + var(--candidate-banner-height, 0px));
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: -16px;
+  padding: 5px 8px;
+  background: #f8fafc;
+  border: 1px solid var(--c-border-soft);
+  font-size: clamp(11px, .9vw, 13px);
 }
-.dashboard-export-drawer.deck-export-drawer {
-  position: fixed;
-  right: clamp(16px, 2vw, 28px);
-  bottom: 18px;
-  z-index: 48;
-  pointer-events: none;
+.dashboard-deck-window { margin-right: auto; color: var(--c-text-muted); font-weight: 600; }
+.dashboard-deck-tools .dashboard-control-drawer,
+.dashboard-deck-tools .dashboard-export-drawer { position: static; width: auto; }
+.dashboard-deck-tools button.market-scan-export-toggle {
+  width: auto;
+  min-height: 32px;
+  padding: 6px 10px;
+  gap: 8px;
+  font-size: inherit;
+  background: white;
+  border-color: var(--c-border);
+  box-shadow: none;
 }
-.dashboard-export-drawer.deck-export-drawer .deck-export-toggle {
-  pointer-events: auto;
+.dashboard-deck-tools .market-scan-export-toggle[aria-expanded="true"] { background: #eaf2ff; color: #155cba; }
+.dashboard-deck-tools .market-scan-export-toggle::after { content: "▾"; }
+.dashboard-deck-tools .market-scan-export-toggle[aria-expanded="true"]::after { content: "▴"; }
+.dashboard-deck-tools :is(.deck-floating-panel, .deck-export-panel) {
+  position: absolute;
+  inset: 100% 0 auto auto;
+  width: min(100%, clamp(390px, 38vw, 550px));
+  height: auto;
+  max-height: min(65dvh, calc(100dvh - var(--candidate-banner-height, 0px) - 140px));
+  padding: clamp(8px, .9vw, 14px);
+  gap: 8px;
+  background: #f8fafc;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dashboard-deck-tools .deck-export-section-tabs { flex-wrap: wrap; }
+.dashboard-deck-tools .deck-control-tab { padding: 6px; min-height: 36px; }
+.dashboard-deck-tools .deck-control-tab span,
+.dashboard-deck-tools .tab-btn { font-size: clamp(10px, .85vw, 12px); }
+@media (max-width: 1280px), (max-height: 800px) {
+  .dashboard-deck-tools .market-scan-export-toggle span + span,
+  .dashboard-deck-tools .deck-control-tab small { display: none; }
+}
+@media (max-width: 600px) {
+  .dashboard-deck-window { display: none; }
+  .dashboard-deck-tools { justify-content: space-between; }
 }
 .deck-export-section-tabs {
   display: flex;
@@ -4530,10 +4570,12 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 
 .dashboard-deck-card--compact-hero .dashboard-deck-hero-head {
+  flex-flow: row wrap;
   gap: 8px;
 }
 
 .dashboard-deck-card--compact-hero .dashboard-deck-hero-copy {
+  flex: 1 1 260px;
   gap: 3px;
 }
 
@@ -4556,7 +4598,8 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 .dashboard-deck-card--compact-hero .dashboard-deck-hero-actions {
   gap: 6px;
   align-content: start;
-  min-width: auto;
+  min-width: 0;
+  max-width: none;
 }
 
 .dashboard-deck-card--compact-hero .dashboard-deck-hero-actions--pair {
@@ -4565,7 +4608,7 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 
 .dashboard-deck-card--compact-hero .dashboard-deck-hero-actions--quad {
-  grid-template-columns: repeat(4, minmax(88px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
   width: min(100%, 436px);
 }
 
@@ -4653,22 +4696,6 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   gap: 12px;
 }
 
-@media (max-width: 1200px) {
-  .dashboard-deck-card--compact-hero .dashboard-deck-hero-head {
-    grid-template-columns: 1fr;
-  }
-
-  .dashboard-deck-card--compact-hero .dashboard-deck-hero-actions--pair,
-  .dashboard-deck-card--compact-hero .dashboard-deck-hero-actions--quad {
-    width: 100%;
-  }
-
-  .dashboard-deck-card--compact-hero .dashboard-deck-hero-actions--quad {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-
-}
 
 .dashboard-time-series-card .analysis-chart-block,
 .dashboard-advanced-card .analysis-chart-block {

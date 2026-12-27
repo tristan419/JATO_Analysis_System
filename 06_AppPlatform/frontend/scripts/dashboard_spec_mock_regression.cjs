@@ -633,6 +633,21 @@ async function main() {
     await expectPeriodBars(['2026-07 – 2026-10'], [68]);
     await page.locator('.dual-slider-start').press('ArrowRight');
     await expectPeriodBars(['2026-08 – 2026-10'], [54]);
+    const viewport = page.viewportSize();
+    for (const width of [1200, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 749 });
+      const widths = await page.locator('.dashboard-deck-hero-copy').evaluateAll(nodes => nodes.map(node => node.clientWidth));
+      assert.ok(widths.length >= 2 && widths.every(w => w >= 220), 'Dashboard title widths: ' + widths);
+    }
+    await page.setViewportSize({ width: 1200, height: 749 });
+    const tools = page.locator('.dashboard-deck-tools');
+    await tools.getByRole('button', { name: /Filters \/ Layout/i }).click();
+    assert.equal(await tools.locator('.dual-slider-start').inputValue(), await page.locator('.dashboard-time-axis-card .dual-slider-start').inputValue());
+    await tools.locator('.dual-slider-start').press('ArrowLeft');
+    await expectPeriodBars(['2026-07 – 2026-10'], [68]);
+    assert.equal(await tools.locator('.dual-slider-start').inputValue(), await page.locator('.dashboard-time-axis-card .dual-slider-start').inputValue());
+    await tools.getByRole('button', { name: 'Close' }).click();
+    await page.setViewportSize(viewport);
     await series.getByRole('button', { name: 'YTD', exact: true }).click();
     await expectPeriodBars(['2025-01 – 2025-10', '2026-01 – 2026-10'], [55, 110]);
     await series.getByRole('combobox', { name: 'Comparison end month' }).selectOption('2025-10');
@@ -698,6 +713,7 @@ async function main() {
         'dashboard_chart_download_overlaps_filter_boot',
         'dashboard_ytd_and_same_months_yoy',
         'dashboard_period_bars_follow_month_slider_yoy_and_ytd',
+        'dashboard_responsive_headings_and_floating_window_sync',
         'slow_route_replaces_previous_page_without_fetching_detail_early',
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',

@@ -1862,6 +1862,8 @@ export function DashboardPage() {
           )}
         />
 
+        {renderDeckTools()}
+
         {/* ── Global Time Axis ────────────────────────── */}
         <div className="card analysis-deck-card dashboard-time-axis-card dashboard-deck-card--compact-hero">
           <div className="dashboard-hero-head dashboard-deck-hero-head">
@@ -3442,8 +3444,14 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* global control drawer — Time-Series quick controls + layout */}
-      <DeckFloatingDrawer
+    </div>
+  );
+
+  function renderDeckTools(): React.ReactElement {
+    return (
+      <div className="dashboard-deck-tools">
+        <span className="dashboard-deck-window">{timeWindowLabel} · {heroTotalSalesText} sales</span>
+        <DeckFloatingDrawer
           className="dashboard-control-drawer"
           open={deckControlDrawerOpen}
           onOpenChange={handleControlDrawerOpen}
@@ -3610,8 +3618,7 @@ export function DashboardPage() {
           )}
         </DeckFloatingDrawer>
 
-      {/* global export drawer — user picks which section to configure */}
-      <DeckExportDrawer
+        <DeckExportDrawer
           className="dashboard-export-drawer"
           open={deckExportDrawerOpen}
           onOpenChange={handleExportDrawerOpen}
@@ -3690,6 +3697,7 @@ export function DashboardPage() {
             )}
           </Suspense>
         </DeckExportDrawer>
-    </div>
-  );
+      </div>
+    );
+  }
 }
