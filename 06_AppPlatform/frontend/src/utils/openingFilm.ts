@@ -1,12 +1,14 @@
 export const films = ["apex", "afterhours", "twin-run", "flyby"] as const;
 export type FilmClip = typeof films[number];
+const loginFilms = [...films, "omoda-4"] as const;
+type OpeningClip = typeof loginFilms[number];
 const soundKey = "ojeur:intro:sound";
 const seenKey = "ojeur:intro:seen";
 
-export function filmSource(video: HTMLVideoElement, film: FilmClip, loginLoop = false): string {
+export function filmSource(video: HTMLVideoElement, film: OpeningClip, loginLoop = false): string {
   const suffix = video.canPlayType('video/mp4; codecs="av01.0.08M.08, mp4a.40.2"') === "probably" ? ".1080.av1"
     : video.canPlayType('video/mp4; codecs="hvc1.1.6.L120.B0, mp4a.40.2"') === "probably" ? ".1080.hevc" : "";
-  return `/intro/${film}${loginLoop ? ".login" : ""}${suffix}.mp4`;
+  return `/intro/${film}${loginLoop || film === "omoda-4" ? ".login" : ""}${suffix}.mp4`;
 }
 
 export function filmBlocked(): boolean {
@@ -34,14 +36,15 @@ export function startOpeningFilm(): void {
   if (motion.matches || filmBlocked() || navigation?.type === "back_forward"
     || ["token", "code", "state"].some(key => params.has(key))) return;
 
-  let film: FilmClip;
+  let film: OpeningClip;
   let audible: boolean;
   try {
     const seen = sessionStorage.getItem(seenKey);
     if (localStorage.getItem("jato_auth_token") || (seen && !(login && seen === "played"))) return;
     const last = localStorage.getItem("ojeur:intro:last");
-    const choices = films.filter(name => name !== last && (!login || name === "apex" || name === "twin-run"));
-    film = choices[Math.floor(Math.random() * choices.length)];
+    const choices = login ? loginFilms : films.filter(name => name !== last);
+    const previous = login ? choices.findIndex(name => name === last) : -1;
+    film = choices[previous < 0 ? Math.floor(Math.random() * choices.length) : (previous + 1) % choices.length];
     audible = localStorage.getItem(soundKey) === "on";
   } catch {
     return;

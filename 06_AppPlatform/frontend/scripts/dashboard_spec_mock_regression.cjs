@@ -342,6 +342,7 @@ async function main() {
 
     if (path.endsWith('/analysis/overview')) {
       counters.overview += 1;
+      const grouped = request.postDataJSON()?.filters?.['动总规整']?.length === 3;
       return json(route, {
         route: 'mock-overview',
         kpis: {
@@ -357,10 +358,20 @@ async function main() {
           { time: '2024', value: 1200 },
           { time: '2025', value: 1450 },
         ],
-        monthSeries: [2025, 2026].flatMap(year => Array.from({ length: 10 }, (_, i) => ({
-          time: year + '-' + String(i + 1).padStart(2, '0'), value: (year - 2024) * (i + 1),
+        monthSeries: (grouped ? [2024, 2025, 2026] : [2025, 2026]).flatMap(year => Array.from({ length: 10 }, (_, i) => ({
+          time: year + '-' + String(i + 1).padStart(2, '0'), value: (grouped ? 3 * (year - 2022) : year - 2024) * (i + 1),
         }))),
       });
+    }
+
+    if (path.endsWith('/analysis/time-series-grouped')) {
+      const { grain, group_by } = request.postDataJSON();
+      const years = grain === 'yoy3' ? [2024, 2025, 2026] : [2025, 2026];
+      const items = (group_by === '动总规整' ? optionUniverse['动总规整'] : ['Germany']).flatMap((series, j) =>
+        years.flatMap(year => [7, 8, 9, 10].map(month => ({
+          series, time: year + '-' + String(month).padStart(2, '0'), value: (year - 2023 + j) * month,
+        }))));
+      return json(route, { grain: 'month', rows: items.length, items });
     }
 
     if (path.endsWith('/analysis/detail')) {
@@ -654,6 +665,22 @@ async function main() {
     await expectPeriodBars(['2024-01 – 2024-10', '2025-01 – 2025-10'], [null, 55]);
     await series.getByText(/monthly data is incomplete/).waitFor();
 
+    await page.goto(`${baseUrl}/dashboard?powertrain=BEV,PHEV,ICE`, { waitUntil: 'networkidle' });
+    await series.getByRole('button', { name: 'YoY', exact: true }).click();
+    await series.getByLabel('Comparison end month').selectOption('2026-10');
+    await series.getByLabel('Comparison start month').selectOption('2026-07');
+    await series.getByLabel('Comparison years').selectOption('3');
+    await series.getByRole('radio', { name: 'Period total' }).check();
+    await series.getByRole('button', { name: 'Grouped', exact: true }).click();
+    await series.getByLabel('Group by').selectOption('动总规整');
+    const plot = series.locator('.js-plotly-plot');
+    await page.waitForFunction(() => document.querySelector('.dashboard-time-series-card .js-plotly-plot')?.data?.[2]?.y.length === 3);
+    assert.deepEqual(await plot.evaluate(el => el.data.map(t => t.y)), [[34, 68, 102], [68, 102, 136], [102, 136, 170]]);
+    assert.equal(await plot.evaluate(el => el.layout.barmode), 'relative');
+    await series.getByRole('radio', { name: 'Stacked bars' }).check();
+    await page.waitForFunction(() => document.querySelector('.dashboard-time-series-card .js-plotly-plot')?.data?.length === 9);
+    assert.deepEqual(await plot.evaluate(el => el.data.map(t => t.offsetgroup)), ['0','1','2','0','1','2','0','1','2']);
+
     await page.goto(`${baseUrl}/route-that-does-not-exist`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Page Not Found' }).waitFor();
     await page.getByRole('link', { name: 'Back to Dashboard' }).click();
@@ -712,6 +739,7 @@ async function main() {
       checks: [
         'dashboard_chart_download_overlaps_filter_boot',
         'dashboard_ytd_and_same_months_yoy',
+        'dashboard_three_year_powertrain_stacks',
         'dashboard_period_bars_follow_month_slider_yoy_and_ytd',
         'dashboard_responsive_headings_and_floating_window_sync',
         'slow_route_replaces_previous_page_without_fetching_detail_early',
