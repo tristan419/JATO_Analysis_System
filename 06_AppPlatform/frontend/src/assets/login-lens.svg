@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 580" preserveAspectRatio="none">
+  <!-- R/G pull the rim inward. Neutral channels keep the centre undistorted. -->
+  <linearGradient id="x">
+    <stop stop-color="#ff0000"/>
+    <stop offset="1"/>
+  </linearGradient>
+  <linearGradient id="y" x2="0" y2="1">
+    <stop stop-color="#00ff00"/>
+    <stop offset="1"/>
+  </linearGradient>
+  <rect width="440" height="580" fill="url(#x)"/>
+  <rect width="440" height="580" fill="url(#y)" style="mix-blend-mode:screen"/>
+  <rect x="12" y="12" width="416" height="556" rx="28" fill="#808000" style="filter:blur(6px)"/>
+</svg>
