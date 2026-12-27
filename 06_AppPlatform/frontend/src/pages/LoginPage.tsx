@@ -6,7 +6,7 @@ import { fetchAuthEndpoint } from "../utils/authFallback";
 import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 import { isKnownAppRoute, isRouteAllowedForRole } from "../utils/pageNavigation";
 import { startOpeningFilm } from "../utils/openingFilm";
-import loginLens from "../assets/login-lens.svg?inline";
+import { GlassLens } from "../components/GlassLens";
 import "./LoginPage.css";
 
 function EyeIcon({ crossed = false }: { crossed?: boolean }) {
@@ -144,13 +144,7 @@ export function LoginPage() {
         </div>
       </div>
       <section className="login-panel" ref={panel} aria-labelledby="login-title" inert={entering}>
-        <svg aria-hidden="true" width="0" height="0" style={{ position: "absolute" }}>
-          <filter id="login-lens" x="0" y="0" width="100%" height="100%"
-            primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
-            <feImage href={loginLens} width="100%" height="100%" preserveAspectRatio="none" result="rim" />
-            <feDisplacementMap in="SourceGraphic" in2="rim" scale=".29" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </svg>
+        <GlassLens />
         <form onSubmit={handleSubmit} aria-busy={!!pending}>
           <h1 id="login-title">Sign in</h1>
           <p>Access your OJEUR workspace.</p>

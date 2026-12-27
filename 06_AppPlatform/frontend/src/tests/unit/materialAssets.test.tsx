@@ -35,6 +35,31 @@ afterEach(() => {
   if (blobArrayBuffer) Object.defineProperty(Blob.prototype, "arrayBuffer", blobArrayBuffer); else Reflect.deleteProperty(Blob.prototype, "arrayBuffer");
 });
 describe("Material Assets", () => {
+  it("only offers the verified model film and releases its source on close", () => {
+    const data = catalog();
+    const car = { ...base("O4", "OMODA4 BEV"), brand: "OMODA", powertrain: "BEV" };
+    const renderCar = (material: AssetMaterial) =>
+      <MaterialAssetInspector material={material} catalog={data} editor={false} scope="s" onReload={async () => undefined} />;
+    const { rerender } = render(renderCar(car));
+    const modal = document.querySelector("dialog")!;
+    const player = modal.querySelector("video")!;
+    modal.showModal = () => { modal.open = true; };
+    vi.spyOn(player, "play").mockResolvedValue(undefined);
+    vi.spyOn(player, "pause").mockImplementation(() => {});
+    vi.spyOn(player, "load").mockImplementation(() => {});
+    expect(player.hasAttribute("src")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "OMODA 4 film" }));
+    expect(modal.open).toBe(true);
+    expect(player.src).toContain("/intro/omoda-4.login");
+    fireEvent(modal, new Event("close"));
+    expect(player.hasAttribute("src")).toBe(false);
+    expect(player.pause).toHaveBeenCalled();
+    for (const changes of [{ brand: "JAECOO" }, { modelName: "OMODA 40" }, { powertrain: "HEV" }]) {
+      rerender(renderCar({ ...car, ...changes }));
+      expect(document.querySelector(".model-film-button")).toBeNull();
+    }
+  });
+
   it("only saves a valid interior swatch on explicit confirmation, never as an exterior change", async () => {
     const data = catalog();
     Object.assign(data.bindings[0], { kind: "interior", colourKey: "name:BLACK" });

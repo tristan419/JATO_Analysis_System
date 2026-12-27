@@ -5,6 +5,7 @@ import { animate } from "animejs";
 import { api } from "../api/client";
 import { CollapsibleDeckHero } from "../components/CollapsibleDeckHero";
 import { LoadingSurface } from "../components/LoadingSurface";
+import { ModelFilm } from "../components/ModelFilm";
 import { PageBannerStack } from "../components/PageFeedback";
 import { PriceHistoryTimeline } from "../components/PriceHistoryTimeline";
 import { useStaggerEntrance } from "../hooks/useStaggerEntrance";
@@ -839,6 +840,8 @@ export function MsrpPage() {
               <p className="section-note">{selectedPrice.brand} {selectedPrice.jatoModel} — {englishLabel(selectedPrice.country)}</p>
             </div>
             <div className="review-detail-dock-actions">
+              <ModelFilm brand={selectedPrice.brand} model={selectedPrice.jatoModel}
+                powertrain={selectedPrice.jatoPowertrain ?? selectedPrice.officialPowertrain} />
               {selectedPrice.sourceUrl && (
                 <a href={selectedPrice.sourceUrl} target="_blank" rel="noreferrer" className="btn btn-sm btn-ghost">
                   Source URL
