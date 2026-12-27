@@ -47,7 +47,7 @@ export const dashboardApi = {
     request<{ items: DataFreshnessItem[] }>("/analysis/data-freshness", init),
   groupedTimeSeries: (payload: {
     filters: Record<string, string[]>;
-    grain: "year" | "month";
+    grain: "year" | "month" | "yoy";
     group_by: string | null;
     share_split_by?: "segment" | "powertrain";
     top_n: number;

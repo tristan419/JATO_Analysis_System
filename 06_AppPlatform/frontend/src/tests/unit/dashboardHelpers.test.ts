@@ -3,6 +3,8 @@ import { DEFAULT_EXPORT } from "../../components/ExportPanelHelpers";
 
 import {
   applyGroupedTimeSeriesLabels,
+  compareMonthlySales,
+  comparisonRange,
   formatDashboardSummaryMetric,
   getDashboardLensSummary,
   isTimeSeriesShareGroupDimension,
@@ -22,6 +24,45 @@ const loadedOverview: OverviewResponse = {
   monthSeries: [],
   yearSeries: [],
 };
+
+describe("Dashboard 03 period comparison", () => {
+  const months = [2025, 2026].flatMap(year => Array.from({ length: 12 }, (_, i) => ({
+    time: year + "-" + String(i + 1).padStart(2, "0"), value: (year - 2024) * (i + 1),
+  })));
+  const range = { start: "2026-07", end: "2026-10" };
+
+  it("aligns July–October with the same four months, excluding the rest of both years", () => {
+    const data = compareMonthlySales(months, range, false, false);
+    expect(data.priorLabels).toEqual(["2025-07", "2025-08", "2025-09", "2025-10"]);
+    expect(data.current).toEqual({ values: [14, 16, 18, 20], value: 68 });
+    expect(data.previous).toEqual({ values: [7, 8, 9, 10], value: 34 });
+    expect(data.delta).toBe(100);
+    expect(comparisonRange(months, range, false)).toEqual(range);
+  });
+
+  it("uses the selected market's cutoff and starts each YTD in January", () => {
+    expect(comparisonRange(months, null, true, "2026 Nov")).toEqual({ start: "2026-01", end: "2026-11" });
+    const ytd = comparisonRange(months, range, true)!;
+    expect(ytd).toEqual({ start: "2026-01", end: "2026-10" });
+    const data = compareMonthlySales(months, ytd, true, false);
+    expect(data.current.values.slice(0, 3)).toEqual([2, 6, 12]);
+    expect(data.current.value).toBe(110);
+    expect(data.previous.value).toBe(55);
+  });
+
+  it("compares weighted shares in points and does not invent missing or zero baselines", () => {
+    const points = months.map(p => ({
+      ...p, series: "4x4", numerator: p.value, denominator: p.time.endsWith("01") ? 10 : 90,
+    }));
+    const result = compareMonthlySales(points, { start: "2026-01", end: "2026-02" }, true, true);
+    expect(result.current.values).toEqual([20, 6]);
+    expect(result.delta).toBe(3);
+    const missing = compareMonthlySales(months.filter(p => p.time !== "2025-08"), range, false, false);
+    expect(missing.previous.values).toEqual([7, null, 9, 10]);
+    expect(missing.delta).toBeNull();
+    expect(compareMonthlySales(months.map(p => ({...p, value: 0})), range, false, false).delta).toBeNull();
+  });
+});
 
 describe("dashboardHelpers bootstrapping helpers", () => {
   it("detects cold dashboard bootstrap only before filters are ready", () => {
