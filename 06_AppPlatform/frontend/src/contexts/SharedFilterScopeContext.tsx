@@ -398,7 +398,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
     () => cachedScope?.heroCollapsed ?? false,
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
-    () => cachedScope?.sidebarCollapsed ?? false,
+    () => cachedScope?.sidebarCollapsed ?? window.innerWidth <= 768,
   );
   const bootDone = useRef(false);
   const bootCompleted = useRef(Boolean(cachedScope));

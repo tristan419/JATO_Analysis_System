@@ -601,6 +601,11 @@ export function DashboardPage() {
   const [tsExport, setTsExport] = useState<ExportSettings>(() => cachedPage?.tsExport ?? { ...DEFAULT_EXPORT });
   const [deckExportDrawerOpen, setDeckExportDrawerOpen] = useState(false);
   const [deckControlDrawerOpen, setDeckControlDrawerOpen] = useState(false);
+  const toolsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!deckControlDrawerOpen && !deckExportDrawerOpen) return;
+    toolsRef.current?.querySelector("aside")?.scrollIntoView({ block: "nearest" });
+  }, [deckControlDrawerOpen, deckExportDrawerOpen]);
   const [deckLayouts, setDeckLayouts] = useState<DashboardDeckLayouts>(
     readDashboardDeckLayouts,
   );
@@ -1775,7 +1780,6 @@ export function DashboardPage() {
               </div>
             ))}
           </div>
-          <div className="dashboard-sidebar-caption">{activeFilterSummaryText}</div>
 
           <div className="dashboard-sidebar-toolbar">
             <button className="btn btn-sm btn-secondary" onClick={resetFilters}>{"Reset filters"}</button>
@@ -1814,10 +1818,10 @@ export function DashboardPage() {
               <div className="dashboard-hero-copy">
                 <span className="page-kicker">01 / Market Overview</span>
                 <h1>Dashboard Control View</h1>
-                <div className="dashboard-hero-inline-summary">
+                {heroCollapsed && <div className="dashboard-hero-inline-summary">
                   <span className="selection-ribbon-label">Active lens</span>
                   <span className="selection-ribbon-value">{activeFilterSummaryText}</span>
-                </div>
+                </div>}
               </div>
 
               <div className="dashboard-hero-actions">
@@ -3481,7 +3485,7 @@ export function DashboardPage() {
 
   function renderDeckTools(): React.ReactElement {
     return (
-      <div className="dashboard-deck-tools">
+      <div className="dashboard-deck-tools" ref={toolsRef}>
         <span className="dashboard-deck-window">{timeWindowLabel} · {heroTotalSalesText} sales</span>
         <DeckFloatingDrawer
           className="dashboard-control-drawer"

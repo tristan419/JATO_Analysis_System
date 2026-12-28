@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactElement } from "react";
 import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 
@@ -113,6 +113,7 @@ async function loadLatestMainSha(parentSignal: AbortSignal): Promise<string | nu
 }
 
 export function CandidateEnvironmentBanner(): ReactElement | null {
+  const bannerRef = useRef<HTMLElement>(null);
   const candidateOrigin = isCandidatePreviewOrigin(globalThis.location);
   const [state, setState] = useState<CandidateBannerState>({ status: "loading" });
 
@@ -165,10 +166,20 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
 
   const guardCandidateIdentity = candidateOrigin || state.status === "verified";
   useLayoutEffect(() => {
-    if (!guardCandidateIdentity) return undefined;
-    document.documentElement.dataset.releaseRole = "candidate";
+    const banner = bannerRef.current;
+    if (!guardCandidateIdentity || !banner) return;
+    const root = document.documentElement;
+    root.dataset.releaseRole = "candidate";
+    const measure = (): void => {
+      root.style.setProperty("--candidate-banner-height", `${banner.getBoundingClientRect().bottom}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(banner);
     return () => {
-      delete document.documentElement.dataset.releaseRole;
+      observer.disconnect();
+      root.style.removeProperty("--candidate-banner-height");
+      delete root.dataset.releaseRole;
     };
   }, [guardCandidateIdentity]);
 
@@ -176,6 +187,7 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
     const isLoading = state.status === "loading";
     return (
       <aside
+        ref={bannerRef}
         className="candidate-environment-banner candidate-environment-banner--unverified"
         role="alert"
         aria-live="assertive"
@@ -202,6 +214,7 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
 
   return (
     <aside
+      ref={bannerRef}
       className={`candidate-environment-banner${blocksAcceptance ? " candidate-environment-banner--unverified" : ""}`}
       role={blocksAcceptance ? "alert" : "status"}
       aria-live={blocksAcceptance ? "assertive" : "polite"}
