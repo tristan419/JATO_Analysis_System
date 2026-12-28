@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CandidateEnvironmentBanner,
   parseCandidatePreviewMetadata,
@@ -47,6 +47,30 @@ afterEach(() => {
 });
 
 describe("CandidateEnvironmentBanner", () => {
+  let resize: () => void;
+  beforeEach(() => {
+    vi.stubGlobal("ResizeObserver", class implements ResizeObserver {
+      constructor(callback: ResizeObserverCallback) { resize = () => callback([], this); }
+      observe = vi.fn();
+      unobserve = vi.fn();
+      disconnect = vi.fn();
+    });
+  });
+
+  it("keeps sticky controls below a wrapping banner and releases the offset on exit", async () => {
+    useOrigin("candidate.ojeur.cloud", "");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(jsonResponse(validMetadata()))
+      .mockResolvedValueOnce(jsonResponse({ sha: commitSha })));
+    const { unmount } = render(<CandidateEnvironmentBanner />);
+    const banner = await screen.findByRole("status");
+    const offset = () => document.documentElement.style.getPropertyValue("--candidate-banner-height");
+    vi.spyOn(banner, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 4, 370, 92));
+    resize();
+    expect(offset()).toBe("96px");
+    unmount();
+    expect(offset()).toBe("");
+  });
+
   it("shows that a release-bound Candidate matches current main", async () => {
     useOrigin("127.0.0.1", "18002");
     const fetchMock = vi.fn()
