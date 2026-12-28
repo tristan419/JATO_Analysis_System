@@ -1056,16 +1056,21 @@ def _backfill_rows(count):
     return [dict(sourceRow=n, material_code="BATCH-001", vin=f"LAAAAAAAAAAAA{n:04d}") for n in range(1, count + 1)]
 
 
-@pytest.mark.parametrize("historical", [False, True])
-def test_backfill_preview_apply_and_repeat_without_prior_selection(vehicle_db, monkeypatch, tmp_path, historical):
+@pytest.mark.parametrize(("historical", "selected"), [(False, 0), (False, 1), (False, 2), (True, 0)])
+def test_backfill_preview_apply_and_repeat(vehicle_db, monkeypatch, tmp_path, historical, selected):
     code, _ = _seed_batch_cell(vehicle_db)
     sku = order_repo.get_current_baseline_sku_by_code(vehicle_db, code)
     fob = order_repo.get_fob_for_country_sku(vehicle_db, "CH", code)
     if historical:
         sku.lifecycle_status = "historical"
         fob.colour_surcharge_eur = 200
-    vehicle_db.delete(order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code))
+    cell = order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code)
+    if selected:
+        cell.quantity = selected
+    else:
+        vehicle_db.delete(cell)
     vehicle_db.commit()
+    vehicle_db.autoflush = False  # Match the application session during preview and apply.
     monkeypatch.setattr(vehicle_route, "IMPORT_SESSION_DIR", tmp_path)
     user = SimpleNamespace(name="tester", role="admin")
 
@@ -1083,8 +1088,8 @@ def test_backfill_preview_apply_and_repeat_without_prior_selection(vehicle_db, m
 
     result = preview()
     line = result["lines"][0]
-    assert line["newUnits"] == line["addQuantity"] == 2 and line["fobEur"] == 18000
-    assert order_repo.get_quantity_cell(vehicle_db, "CH", 2026, 10, code) is None
+    assert line["newUnits"] == 2 and line["addQuantity"] == 2 - selected and line["fobEur"] == 18000
+    assert [row.quantity for row in vehicle_db.query(models.OrderQuantityCell)] == ([selected] if selected else [])
     assert not vehicle_db.query(models.PiOrderHeader).count()
     with pytest.raises(HTTPException) as wrong_user:
         vehicle_route.apply_import(result["importId"], vehicle_db, SimpleNamespace(name="other", role="admin"))
@@ -1127,6 +1132,7 @@ def test_backfill_reuses_slots_and_selected_quantity_and_rolls_back(vehicle_db, 
         "orderDate": "2026-10-15", "lineItems": [{"materialCode": code, "quantity": 1}]}, "tester")
     vehicle_db.commit()
     rows = _backfill_rows(3)
+    vehicle_db.autoflush = False
     plan = vehicle_service.plan_order_backfill(vehicle_db, rows, "CH", date(2026, 10, 15), {"JAECOO"})
     line = plan["lines"][0]
     assert line["newUnits"] == 2 and line["reuse"] == line["addQuantity"] == 1
