@@ -822,6 +822,8 @@ def apply_order_backfill(session: Session, rows: list[dict], plan: dict, usernam
                     items.append({"materialCode": code, "quantity": line["newUnits"]})
             codes = sorted({slot[1] for slot in plan["targets"].values()})
             if items:
+                # PI validation queries the monthly quantities with autoflush disabled.
+                session.flush()
                 generated = generate_from_order_matrix(session, {
                     "countryCode": country, "orderYear": placed.year, "orderMonth": placed.month,
                     "orderDate": placed.isoformat(), "lineItems": items, "remark": "Restored from VIN import",
