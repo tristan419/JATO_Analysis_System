@@ -604,7 +604,16 @@ export function DashboardPage() {
   const toolsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!deckControlDrawerOpen && !deckExportDrawerOpen) return;
-    toolsRef.current?.querySelector("aside")?.scrollIntoView({ block: "nearest" });
+    const panel = toolsRef.current?.querySelector("aside");
+    if (!panel) return;
+    // The lazy export settings can grow after the loading placeholder is replaced.
+    const observer = new ResizeObserver(() => {
+      if (panel.getBoundingClientRect().bottom > window.innerHeight) {
+        panel.scrollIntoView({ block: "nearest" });
+      }
+    });
+    observer.observe(panel);
+    return () => observer.disconnect();
   }, [deckControlDrawerOpen, deckExportDrawerOpen]);
   const [deckLayouts, setDeckLayouts] = useState<DashboardDeckLayouts>(
     readDashboardDeckLayouts,

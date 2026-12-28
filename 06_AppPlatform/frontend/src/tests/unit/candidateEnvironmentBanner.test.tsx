@@ -129,6 +129,7 @@ describe("CandidateEnvironmentBanner", () => {
   });
 
   it("rechecks main when a long-open Candidate tab regains focus or becomes visible", async () => {
+    vi.useFakeTimers();
     useOrigin("candidate.ojeur.cloud", "");
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(validMetadata()))
@@ -143,14 +144,48 @@ describe("CandidateEnvironmentBanner", () => {
     expect(screen.getByText("Candidate · Current main · Ready to test")).toBeTruthy();
 
     await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await act(async () => window.dispatchEvent(new Event("focus")));
     await act(async () => Promise.resolve());
     expect(screen.getByText("Candidate · Behind main · Do not sign off")).toBeTruthy();
 
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    await vi.advanceTimersByTimeAsync(60_000);
     await act(async () => document.dispatchEvent(new Event("visibilitychange")));
     await act(async () => Promise.resolve());
     expect(screen.getByText("Candidate · Current main · Ready to test")).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([403, 429])("defers a %i rate limit without claiming readiness and rechecks after reset", async status => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    useOrigin("candidate.ojeur.cloud", "");
+    const headers = new Headers();
+    if (status === 403) {
+      headers.set("x-ratelimit-remaining", "0");
+      headers.set("x-ratelimit-reset", String(Date.now() / 1000 + 90));
+    } else {
+      headers.set("retry-after", "90");
+    }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(validMetadata()))
+      .mockResolvedValueOnce(new Response(null, { status, headers }))
+      .mockResolvedValueOnce(jsonResponse({ sha: commitSha }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<CandidateEnvironmentBanner />);
+    await act(async () => Promise.resolve());
+    expect(screen.getByRole("status").classList.contains("candidate-environment-banner--limited")).toBe(true);
+    expect(screen.getByText(/Main check deferred · Do not sign off/)).toBeTruthy();
+    expect(screen.queryByText(/Ready to test/)).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(89_000));
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByText("Candidate · Current main · Ready to test")).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("keeps verified identity but does not claim freshness when GitHub is unavailable", async () => {

@@ -115,6 +115,12 @@ html[data-release-role="candidate"] body {
   font-size: 11px;
 }
 
+.candidate-environment-banner--limited {
+  border-bottom-color: #7891ad;
+  background: #dae9f8;
+  color: #19344f;
+}
+
 .candidate-environment-banner--unverified {
   border-bottom-color: #710d0d;
   background: #b42318;
@@ -4359,7 +4365,8 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   inset: calc(100% + 6px) 0 auto auto;
   width: min(100%, clamp(390px, 38vw, 550px));
   height: auto;
-  max-height: min(65dvh, calc(100dvh - var(--candidate-banner-height, 0px) - 140px));
+  /* Reserve the sticky offset, the actual toolbar height (labels may wrap), gap and bottom margin. */
+  max-height: min(65dvh, calc(100dvh - var(--candidate-banner-height, 0px) - 100% - 98px));
   padding: clamp(8px, .9vw, 14px);
   gap: 8px;
   grid-template-columns: minmax(0, 1fr);

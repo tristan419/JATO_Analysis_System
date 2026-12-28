@@ -5,6 +5,7 @@ import { isCandidatePreviewOrigin } from "../utils/candidateRuntime";
 const CANDIDATE_METADATA_URL = "/candidate-preview.json";
 const LATEST_MAIN_URL = "https://api.github.com/repos/tristan419/JATO_Analysis_System/commits/main";
 const LATEST_MAIN_TIMEOUT_MS = 5_000;
+const MAIN_REFRESH_INTERVAL_MS = 60_000;
 const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/;
 const ARCHIVE_SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const UTC_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/;
@@ -29,6 +30,7 @@ type CandidateBannerState =
       | { status: "checking" }
       | { status: "current"; mainSha: string }
       | { status: "stale"; mainSha: string }
+      | { status: "limited" }
       | { status: "unknown" };
   }
   | { status: "unverified" }
@@ -80,7 +82,7 @@ async function loadCandidatePreviewMetadata(signal: AbortSignal): Promise<Candid
   }
 }
 
-async function loadLatestMainSha(parentSignal: AbortSignal): Promise<string | null> {
+async function loadLatestMainSha(parentSignal: AbortSignal): Promise<string | { retryAt: number } | null> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (parentSignal.aborted) {
@@ -97,6 +99,14 @@ async function loadLatestMainSha(parentSignal: AbortSignal): Promise<string | nu
       headers: { Accept: "application/vnd.github+json" },
       signal: controller.signal,
     });
+    if (response.status === 429 || (response.status === 403 &&
+      (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after")))) {
+      const now = Date.now();
+      const reset = Number(response.headers.get("x-ratelimit-reset")) * 1000;
+      const wait = Number(response.headers.get("retry-after")) * 1000;
+      const retryAt = Math.max(reset || 0, now + (wait || 0));
+      return { retryAt: retryAt > now ? retryAt : now + MAIN_REFRESH_INTERVAL_MS };
+    }
     if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
       return null;
     }
@@ -134,20 +144,28 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
   useEffect(() => {
     if (!verifiedMetadata) return undefined;
     let refreshController: AbortController | null = null;
+    let nextCheck = 0;
+    let retryTimer: number | undefined;
 
     const refreshLatestMain = async (): Promise<void> => {
-      refreshController?.abort();
+      if (refreshController || Date.now() < nextCheck) return;
+      window.clearTimeout(retryTimer);
       const controller = new AbortController();
       refreshController = controller;
       setState({ status: "verified", metadata: verifiedMetadata, freshness: { status: "checking" } });
       const mainSha = await loadLatestMainSha(controller.signal);
       if (controller.signal.aborted) return;
+      refreshController = null;
       if (!mainSha) {
         setState({ status: "verified", metadata: verifiedMetadata, freshness: { status: "unknown" } });
-      } else if (mainSha === verifiedMetadata.commitSha) {
-        setState({ status: "verified", metadata: verifiedMetadata, freshness: { status: "current", mainSha } });
+      } else if (typeof mainSha !== "string") {
+        nextCheck = mainSha.retryAt;
+        setState({ status: "verified", metadata: verifiedMetadata, freshness: { status: "limited" } });
+        retryTimer = window.setTimeout(refreshWhenVisible, Math.max(0, nextCheck - Date.now()) + 1000);
       } else {
-        setState({ status: "verified", metadata: verifiedMetadata, freshness: { status: "stale", mainSha } });
+        nextCheck = Date.now() + MAIN_REFRESH_INTERVAL_MS;
+        const status = mainSha === verifiedMetadata.commitSha ? "current" : "stale";
+        setState({ status: "verified", metadata: verifiedMetadata, freshness: { status, mainSha } });
       }
     };
     const refreshWhenVisible = (): void => {
@@ -159,6 +177,7 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       refreshController?.abort();
+      window.clearTimeout(retryTimer);
       window.removeEventListener("focus", refreshLatestMain);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
@@ -203,21 +222,24 @@ export function CandidateEnvironmentBanner(): ReactElement | null {
 
   if (state.status !== "verified") return null;
   const { freshness, metadata } = state;
-  const blocksAcceptance = freshness.status !== "current";
-  const headline = freshness.status === "current"
-    ? "Candidate · Current main · Ready to test"
-    : freshness.status === "stale"
-      ? "Candidate · Behind main · Do not sign off"
-      : freshness.status === "unknown"
-        ? "Candidate · Verified · Latest main unknown"
-        : "Candidate · Verified · Checking main";
+  const limited = freshness.status === "limited";
+  const alert = freshness.status !== "current" && !limited;
+  const headline = {
+    current: "Candidate · Current main · Ready to test",
+    stale: "Candidate · Behind main · Do not sign off",
+    limited: "Candidate · GitHub rate limit · Main check deferred · Do not sign off",
+    unknown: "Candidate · Verified · Latest main unknown",
+    checking: "Candidate · Verified · Checking main",
+  }[freshness.status];
+  const tone = limited ? " candidate-environment-banner--limited"
+    : alert ? " candidate-environment-banner--unverified" : "";
 
   return (
     <aside
       ref={bannerRef}
-      className={`candidate-environment-banner${blocksAcceptance ? " candidate-environment-banner--unverified" : ""}`}
-      role={blocksAcceptance ? "alert" : "status"}
-      aria-live={blocksAcceptance ? "assertive" : "polite"}
+      className={`candidate-environment-banner${tone}`}
+      role={alert ? "alert" : "status"}
+      aria-live={alert ? "assertive" : "polite"}
     >
       <strong>{headline}</strong>
       <span>Not production</span>
