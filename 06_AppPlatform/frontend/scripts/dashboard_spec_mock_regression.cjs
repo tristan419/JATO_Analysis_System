@@ -658,6 +658,27 @@ async function main() {
     await expectPeriodBars(['2026-07 – 2026-10'], [68]);
     assert.equal(await tools.locator('.dual-slider-start').inputValue(), await page.locator('.dashboard-time-axis-card .dual-slider-start').inputValue());
     await tools.getByRole('button', { name: 'Close' }).click();
+    // A cold export drawer initially contains only a short Suspense placeholder.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    let releaseExport;
+    const exportGate = new Promise(resolve => { releaseExport = resolve; });
+    await page.route('**/assets/ExportPanel-*.js', async route => {
+      await exportGate;
+      await route.continue();
+    }, { times: 1 });
+    await tools.getByRole('button', { name: /Chart export/i }).click();
+    try {
+      await tools.getByText('Loading export settings').waitFor({ timeout: 3000 });
+    } finally {
+      releaseExport();
+    }
+    await tools.getByText('X gridlines').waitFor();
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('.dashboard-deck-tools .deck-export-panel');
+      const rect = panel?.getBoundingClientRect();
+      return rect && rect.bottom <= innerHeight && rect.top >= document.querySelector('.top-bar').getBoundingClientRect().bottom;
+    }, undefined, { timeout: 3000 });
+    await tools.getByRole('button', { name: 'Close' }).click();
     await page.setViewportSize(viewport);
     await series.getByRole('button', { name: 'YTD', exact: true }).click();
     await expectPeriodBars(['2025-01 – 2025-10', '2026-01 – 2026-10'], [55, 110]);
@@ -742,6 +763,7 @@ async function main() {
         'dashboard_three_year_powertrain_stacks',
         'dashboard_period_bars_follow_month_slider_yoy_and_ytd',
         'dashboard_responsive_headings_and_floating_window_sync',
+        'dashboard_cold_export_drawer_fits_after_lazy_load',
         'slow_route_replaces_previous_page_without_fetching_detail_early',
         'dashboard_to_spec_query_preserved',
         'specification_refresh_hydrates_query',
