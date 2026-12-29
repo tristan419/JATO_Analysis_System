@@ -84,9 +84,9 @@
 .swiss-network-counts span + span { border-left: 1px solid #d3e2eb; }
 .swiss-network-counts b { display: block; margin-top: 3px; font: 650 22px/1.2 system-ui; font-variant-numeric: tabular-nums; color: #143656; }
 .swiss-network-counts span:last-child b { color: #00746d; }
-.swiss-productivity { display: grid; gap: 6px; }
+.swiss-productivity { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .swiss-productivity .swiss-switch { display: flex; gap: 2px; background: #edf2f7; padding: 3px; }
-.swiss-productivity button { flex: 1; padding: 6px 2px; white-space: nowrap; }
+.swiss-productivity button { flex: 1; padding: 6px 2px; white-space: normal; }
 .swiss-productivity small, .swiss-verdict td small { display: block; font-size: 12px; color: #526983; line-height: 1.5; }
 .swiss-verdict td small { font-size: 11px; }
 .swiss-verdict th .swiss-spike { display: block; padding: 0; border: 0; color: #964811; }
@@ -200,7 +200,7 @@
 .swiss-plan li button { background: none; color: #135cbf; border: none; padding: 2px 14px 0 0; cursor: pointer; }
 .swiss-detail div a:first-child { background: #1961bb; color: white; }
 .swiss-hits, .swiss-ranking { flex: 1 1 0; overflow-y: auto; min-height: 150px; }
-.swiss-summary { display: grid; gap: 14px; overflow-y: auto; }
+.swiss-summary { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; overflow-y: auto; }
 .swiss-mix { display: grid; gap: 8px; padding: 12px; border: 1px solid #dce6f1; border-radius: 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .swiss-mix .swiss-switch { background: #edf2f7; padding: 3px; }
 .swiss-mix .swiss-switch button { flex: 1; padding: 5px; }
@@ -282,7 +282,7 @@
 .swiss-match select { margin-left: 5px; border: 1px solid #cbd9ea; border-radius: 5px; padding: 3px 6px; }
 .swiss-match small { color: #43596f; font-size: 12px; }
 .swiss-match .swiss-method { border: 0; padding: 3px; gap: 2px; border-radius: 9px; }
-.swiss-method button { flex: 1; padding: 5px 3px; text-align: center; border-radius: 7px; }
+.swiss-method button { flex: 1; padding: 5px 3px; text-align: center; border-radius: 7px; white-space: normal; }
 .swiss-method button[aria-pressed=true] { color: #15457c; background: white; font-weight: 600; }
 .swiss-page .swiss-radius { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .swiss-page .swiss-radius button { padding: 5px 0; background: white; border: 1px solid #cee0fc; border-radius: 7px; text-align: center; font-size: 12px; }
@@ -290,7 +290,7 @@
 .swiss-radius input { width: 76px; padding: 3px; font: inherit; }
 .swiss-radius-row { padding-block: 7px; border-bottom: 1px solid #d1dff3; }
 .swiss-radius-row summary { display: flex; justify-content: space-between; gap: 6px; font-variant-numeric: tabular-nums; }
-.swiss-radius-row summary b { font-size: 15px; color: #075e57; }
+.swiss-radius-row summary b { font-size: 15px; color: #075e57; white-space: nowrap; }
 .swiss-hits button, .swiss-ranking button {
   display: grid; gap: 4px; padding: 12px 10px; width: 100%; text-align: left; color: inherit;
   background: transparent; border: 0; border-bottom: 1px solid #e6ebf2; font: inherit; cursor: pointer;
