@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import { BomTemplateLifecycleEditor } from "../components/orderGenius/BomTemplateLifecycleEditor";
 import { GridLoadingRows, LoadingSurface } from "../components/LoadingSurface";
 import { BomCountryColumns } from "../components/orderGenius/BomCountryColumns";
+import { BomPriceChart } from "../components/orderGenius/BomPriceChart";
 import { MaterialTimelineBoard } from "../components/orderGenius/MaterialTimelineBoard";
 import { MaterialReplacementEditor } from "../components/orderGenius/MaterialReplacementEditor";
 import { MaterialComparisonPanel } from "../components/orderGenius/MaterialConfigurationComparison";
@@ -3508,6 +3509,8 @@ export function OrderGeniusPage() {
               isAdmin={isAdmin}
               initialCopyTargetCountry={bomAdminCopyTargetCountry}
               initialSearch={bomIssueSearch}
+              photoScope={`${authorizationKey}:${photoRevision}`}
+              loadPhotoCatalog={canFillOrders ? loadPhotoCatalog : undefined}
               onClose={() => setShowBomAdmin(false)}
               onFobCountriesChanged={loadFobCountries}
               onFobChanged={async () => {
@@ -3900,6 +3903,8 @@ interface BomFinanceDrawerScope {
 
 interface BomAdminPanelProps {
   onClose?: () => void;
+  photoScope?: string;
+  loadPhotoCatalog?: () => Promise<AssetCatalog>;
   initialSearch?: string;
   isAdmin: boolean;
   initialCopyTargetCountry?: string | null;
@@ -3942,6 +3947,24 @@ function getDraftBaseFob(
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 }
 
+function bomPriceCell(
+  sku: { fobByCountry?: Record<string, BomDraftFobEntry>; fobPeriodsByCountry?: Record<string, CountryTemplateFobPeriod[]> },
+  country: string,
+): {
+  fob?: BomDraftFobEntry; periods: CountryTemplateFobPeriod[]; latestPeriod: CountryTemplateFobPeriod | null;
+  hasConflict: boolean; baseFob: number | null; displayFob: number | null;
+} {
+  const fob = sku.fobByCountry?.[country];
+  const periods = sku.fobPeriodsByCountry?.[country] ?? [];
+  const latestPeriod = periods.reduce<CountryTemplateFobPeriod | null>(
+    (latest, period) => !latest || period.validFrom > latest.validFrom ? period : latest, null,
+  );
+  const hasConflict = fob?.status === "conflict";
+  const baseFob = getDraftBaseFob(fob);
+  const displayFob = latestPeriod ? latestPeriod.baseFobEur : hasConflict ? null : baseFob;
+  return { fob, periods, latestPeriod, hasConflict, baseFob, displayFob };
+}
+
 function bomMaterialKey(materialCode: unknown): string {
   return String(materialCode ?? "").trim().toUpperCase();
 }
@@ -3973,6 +3996,8 @@ function animateBom(target: HTMLElement, options: Parameters<typeof import("anim
 
 export function BomAdminPanel({
   onClose,
+  photoScope,
+  loadPhotoCatalog,
   isAdmin,
   initialSearch,
   initialCopyTargetCountry = null,
@@ -3997,6 +4022,7 @@ export function BomAdminPanel({
   ]));
   const [loading, setLoading] = useState(true);
   const [searchText, setSearchText] = useState(cachedSearchText);
+  const [showPriceChart, setShowPriceChart] = useState(false);
   const [debouncedSearch, setDebouncedSearch] = useState(cachedSearchText.trim());
   const [editFob, setEditFob] = useState<BomFobEditor | null>(null);
   const [fobPeriods, setFobPeriods] = useState<CountryTemplateFobPeriod[]>([]);
@@ -4456,6 +4482,7 @@ export function BomAdminPanel({
       return next;
     });
     setToolsFlipped(false);
+    setShowPriceChart(false);
     setSearchText(search);
     if (debouncedSearch !== search) {
       skipNextDebouncedLoadRef.current = true;
@@ -6787,7 +6814,7 @@ export function BomAdminPanel({
   const toolsRowMarginBottom = 12;
   const bomSearchPlaceholder = isCompactToolsLayout
     ? "HEV, CH, Active"
-    : "Search model / material / country / LC · e.g. HEV, CH, Active or OMODA4, JAECOO5, JAECOO7, CH, GR, Active";
+    : "Search model / version / material / country / LC · e.g. HEV, CH, Active or HEV, Premium, Exclusive, NL, CH, Active";
   const addMaterialButtonLabel = showAddMaterial
     ? (isPhoneToolsLayout ? "Hide Form" : "Hide + Material")
     : "+ Material";
@@ -6875,13 +6902,13 @@ export function BomAdminPanel({
       <div style={{ display: "flex", flexDirection: isPhoneToolsLayout ? "column" : "row", gap: isPhoneToolsLayout ? 2 : 8, justifyContent: "space-between", alignItems: isPhoneToolsLayout ? "flex-start" : "center", marginBottom: 12, position: "sticky", top: 0, background: "rgba(255,255,255,0.95)", backdropFilter: "blur(8px)", zIndex: 1, padding: "8px 0", borderBottom: "1px solid #e2e8f0" }}>
         <h3 style={{ margin: 0, lineHeight: 1.2 }}>BOM / Material Master</h3>
         <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: isPhoneToolsLayout ? "flex-start" : "flex-end" }}>
-          <div className="bom-fob-audit-legend" aria-label="FOB audit source legend">
+          {!showPriceChart && <div className="bom-fob-audit-legend" aria-label="FOB audit source legend">
             <span><b>C</b> copied FOB</span>
             <span><b>Pn</b> latest period · n saved periods</span>
             <span><b>B</b> country adjustment</span>
             <span><b>M</b> cell edit</span>
             <span><i className="bom-fob-legend-remark-dot" /> remark</span>
-          </div>
+          </div>}
           <span style={{ fontSize: 12, color: "#64748b", whiteSpace: "nowrap" }}>{skus.length} SKUs · {modelGroups.size} models · {sortedCountries.length} countries</span>
           {onClose ? <button type="button" className="btn btn-sm btn-ghost" aria-label="Close BOM Admin" onClick={onClose}>Close</button> : null}
         </div>
@@ -6889,22 +6916,25 @@ export function BomAdminPanel({
       <div className={`bom-admin-toolbar${toolsFlipped ? " is-tools-open" : ""}`} style={{ marginBottom: toolsRowMarginBottom }}>
         <div className="bom-admin-search-strip">
           <div className="bom-search-field">
-            <input ref={searchInputRef} type="text" aria-label="Search BOM" placeholder={bomSearchPlaceholder} title="HEV, CH, Active · OMODA4, JAECOO5, JAECOO7, CH, GR, Active. Search updates as you type." value={searchText}
+            <input ref={searchInputRef} type="text" aria-label="Search BOM" placeholder={bomSearchPlaceholder} title="HEV, Premium, Exclusive, NL, CH, Active · Matches either version in either country. Search updates as you type." value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               className="bom-admin-search-input" />
             {loading && <span role="status" aria-label="Searching BOM" className="ojeur-mark"><i /></span>}
+            {searchText && <button type="button" className="bom-search-clear" aria-label="Clear" title="Clear search"
+              onClick={async () => {
+                setSearchText("");
+                if (debouncedSearch) {
+                  skipNextDebouncedLoadRef.current = true;
+                  setDebouncedSearch("");
+                }
+                searchInputRef.current?.focus();
+                await load("");
+              }}>×</button>}
           </div>
-          <button
-            className="btn btn-sm btn-ghost"
-            style={{ flexShrink: 0 }}
-            onClick={async () => {
-              setSearchText("");
-              setDebouncedSearch("");
-              await load("");
-              window.setTimeout(() => searchInputRef.current?.focus(), 0);
-            }}
-          >
-            Clear
+          <button type="button" className={`btn btn-sm ${showPriceChart ? "btn-primary" : "btn-ghost"}`}
+            style={{ flexShrink: 0 }} aria-pressed={showPriceChart}
+            onClick={() => setShowPriceChart(current => !current)}>
+            {showPriceChart ? "Table" : "Price chart"}
           </button>
         </div>
         <FlipToolCard
@@ -7762,7 +7792,27 @@ export function BomAdminPanel({
           ) : null}
         </div>
       )}
-      <div style={{ overflowY: "auto", overflowX: "hidden", maxHeight: toolsFlipped ? "calc(94vh - 340px)" : "calc(94vh - 210px)", minHeight: 320 }}>
+      {showPriceChart && (loading || searchText.trim() !== debouncedSearch
+        ? <p role="status">Loading FOB prices…</p>
+        : bomAdminError ? <p role="alert">{bomAdminError}</p>
+        : <BomPriceChart countries={sortedCountries} photoScope={photoScope} loadPhotoCatalog={loadPhotoCatalog}
+            models={sortedModelGroupEntries.map(([key, { brand, modelName, pt }]) => {
+              const rows = (sortedVersionEntriesByModelKey.get(key) ?? []).flatMap(([version]) =>
+                (sortedTemplateEntriesByVersionKey.get(`${key}|${version}`) ?? []).map(([template, tiers]) =>
+                  ({ version, template, sku: tiers.allSkus[0] })));
+              return {
+                key, brand, modelName, powertrain: pt, color: PT_COLORS[pt] ?? "#64748b",
+                templates: rows.map(row => row.template),
+                markets: sortedCountries.map(country => ({
+                  country,
+                  prices: rows.flatMap(({ version, template, sku }) => {
+                    const { displayFob } = bomPriceCell(sku, country);
+                    return displayFob != null && displayFob > 0 ? [{ version, template, price: displayFob }] : [];
+                  }).sort((a, b) => a.price - b.price),
+                })),
+              };
+            })} />)}
+      <div hidden={showPriceChart} style={{ overflowY: "auto", overflowX: "hidden", maxHeight: toolsFlipped ? "calc(94vh - 340px)" : "calc(94vh - 210px)", minHeight: 320 }}>
         {sortedModelGroupEntries.map(([mk, mg]) => {
           const expanded = expandedGroups.has(mk);
           return (
@@ -8083,12 +8133,7 @@ export function BomAdminPanel({
                                 </span>
                               </td>
                               {sortedCountries.map(c => {
-                                const fob = ref.fobByCountry?.[c];
-                                const periods: CountryTemplateFobPeriod[] = ref.fobPeriodsByCountry?.[c] ?? [];
-                                const latestPeriod = periods.reduce<CountryTemplateFobPeriod | null>((latest, period) => !latest || period.validFrom > latest.validFrom ? period : latest, null);
-                                const hasConflict = fob?.status === "conflict";
-                                const baseFob = getDraftBaseFob(fob);
-                                const displayFob = latestPeriod ? latestPeriod.baseFobEur : baseFob;
+                                const { fob, periods, latestPeriod, hasConflict, baseFob, displayFob } = bomPriceCell(ref, c);
                                 const hasFob = displayFob != null;
                                 const sourceMarker = latestPeriod ? `P${periods.length}` : getBomFobSourceMarker(fob?.fobSourceMode, fob?.fobSourceCountryCode);
                                 const periodTooltip = latestPeriod ? [

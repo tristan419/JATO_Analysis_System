@@ -1,0 +1,47 @@
+.bom-prices {
+  --plot-height: clamp(190px, 43vh, 620px);
+  --plot-top: 84px;
+  border: 1px solid #d8e2ee; border-radius: 16px; overflow: hidden;
+  background: white; color: #1e293b; font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.bom-prices > header, .bom-prices > p {
+  display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; padding: 12px 18px;
+  background: #f6f9fd; color: #53657c;
+}
+.bom-prices > header strong { font-size: 17px; color: #1554a4; }
+.bom-prices > header select { width: auto; margin-left: auto; padding: 6px 12px; font-size: 12px; }
+.bom-price-scroll { overflow-x: auto; }
+.bom-price-track { display: flex; position: relative; min-width: 100%; width: max-content; }
+.bom-price-axis, .bom-price-grid, .bom-price-market { height: var(--plot-height); margin-top: var(--plot-top); }
+.bom-price-axis {
+  position: sticky; left: 0; z-index: 1; width: 68px; background: white; color: #64748b;
+  box-shadow: 0 0 0 1px white;
+}
+.bom-price-axis span { position: absolute; right: 10px; transform: translateY(50%); }
+.bom-price-grid { position: absolute; inset: 0 0 auto 68px; pointer-events: none; }
+.bom-price-grid i { position: absolute; left: 0; right: 0; border-bottom: 1px dashed #d6e0eb; }
+.bom-price-model { flex: 1 0 auto; border-left: 1px dashed #acbfd7; }
+.bom-price-markets { display: flex; }
+.bom-price-market {
+  flex: 1 0 148px; min-width: 148px; position: relative;
+  display: grid; place-items: center; color: #64748b;
+}
+.bom-price-market > b { position: absolute; top: -66px; letter-spacing: .08em; }
+.bom-price-market:is(:hover, :focus-visible) { background: #eff6ff80; }
+.bom-price-band {
+  position: absolute; left: 50%; transform: translateX(-50%); min-height: 4px;
+  width: 36px; border-radius: 3px; color: #0f172a; text-align: center;
+}
+.bom-price-band > span {
+  position: absolute; width: 144px; left: 50%; transform: translateX(-50%); line-height: 18px;
+  display: flex; flex-direction: column; font-size: 14px;
+}
+.bom-price-band > span:first-child { bottom: calc(100% + 4px); }
+.bom-price-band > span + span { top: calc(100% + 4px); flex-direction: column-reverse; }
+.bom-price-band small { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: #475569; }
+.bom-price-caption {
+  margin-top: 52px; padding: 12px 6px; border-top: 1px solid #cbd5e1;
+  font-weight: 700; text-align: center; background: #fbfdff;
+}
+.bom-price-caption span { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
+.bom-price-caption img { display: block; margin: 9px auto 0; width: 124px; height: 64px; object-fit: contain; }
