@@ -12430,9 +12430,15 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 
 .bom-search-field { flex: 1 1 auto; min-width: 0; position: relative; }
-.bom-search-field .bom-admin-search-input { width: 100%; min-width: 0; padding-right: 40px; }
+.bom-search-field .bom-admin-search-input { width: 100%; min-width: 0; padding-right: 64px; }
+.bom-search-clear {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%); cursor: pointer;
+  border: 0; border-radius: 50%; width: 24px; height: 24px; padding: 0;
+  font-size: 18px; line-height: 1; color: #475569; background: #eef2f7;
+}
+.bom-search-clear:hover { background: #dbeafe; color: #1d4ed8; }
 .bom-search-field .ojeur-mark {
-  position: absolute; right: 12px; top: calc(50% - 6px); width: 18px; pointer-events: none;
+  position: absolute; right: 38px; top: calc(50% - 6px); width: 18px; pointer-events: none;
   animation: ojeur-reveal 140ms ease-out 200ms backwards;
 }
 

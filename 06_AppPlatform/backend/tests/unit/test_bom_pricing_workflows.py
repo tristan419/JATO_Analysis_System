@@ -309,6 +309,28 @@ def test_bom_search_combines_models_countries_powertrain_and_effective_lc(db):
     assert search("JAECOO5, HEV, CH, Active") == (set(), {"CH"})
 
 
+def test_bom_search_combines_trim_alternatives_with_powertrain_countries_and_status(db):
+    for code, version, powertrain, country in [
+        ("A", "Premium-FWD", "HEV", "NL"), ("B", "Exclusive-AWD", "HEV", "CH"),
+        ("C", "Comfort-FWD", "HEV", "CH"), ("D", "Premium-FWD", "PHEV", "NL"),
+        ("E", "Exclusive-FWD", "HEV", "SE"), ("F", "Premium-AWD(7座)", "HEV", "CH"),
+    ]:
+        item = sku(db, code, "single", template=f"{code}**", model="JAECOO5")
+        item.version, item.powertrain = version, powertrain
+        if code == "F":
+            item.effective_to_date = date.today() - timedelta(days=1)
+        fob(db, code, 10000, country=country)
+    db.commit()
+
+    query = "hev，premium,exclusive,nl,ch,active"
+    items, countries = repo.list_bom_with_fob(db, search=query)
+    assert {row["materialCode"] for row in items} == {"A", "B"}
+    assert set(countries) == {"NL", "CH"}
+    items, countries = repo.list_bom_with_fob(db, search=query.upper(), allowed_countries={"CH"})
+    assert [row["materialCode"] for row in items] == ["B"]
+    assert set(countries) == {"CH"}
+
+
 def test_notice_search_uses_bom_facets_without_exposing_prices_or_unselected_markets(db, monkeypatch):
     for code, model, country, brand in [
         ("T7000CL001", "JAECOO 7 SHS", "CH", "JAECOO"), ("T7100CL002", "JAECOO5", "GR", "JAECOO"),

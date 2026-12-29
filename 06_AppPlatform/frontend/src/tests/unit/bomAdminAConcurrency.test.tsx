@@ -211,6 +211,8 @@ describe("BOM Admin A load continuity", () => {
     ];
     expect(groupNames()).toEqual(expected);
     getBom.mockResolvedValue({ ...response, items: [...items].reverse() });
+    fireEvent.change(screen.getByLabelText("Search BOM"), { target: { value: "HEV" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Clear" })); });
     expect(groupNames()).toEqual(expected);
     expect(update).not.toHaveBeenCalled();
@@ -641,6 +643,55 @@ describe("BOM Admin A load continuity", () => {
     expect(within(screen.getByRole("dialog")).queryByRole("button", { name: /^P1/ })).toBeNull();
   });
 
+  it("switches between the filtered table and its FOB ranges without reloading or resetting the search", async () => {
+    const query = "hev，premium,exclusive,nl,ch,active";
+    const item = { ...bomResponse("J5").items[0], powertrain: "HEV", version: "Premium-FWD" };
+    const getBom = vi.spyOn(api, "getBomAdmin").mockResolvedValue({
+      countries: ["CH", "NL"], items: [
+        { ...item, fobByCountry: { NL: { baseFobEur: 13700 }, CH: { finalFobEur: 14500 }, SE: { baseFobEur: 98000 } } },
+        { ...item, materialCode: "B", bomTemplate: "B**", version: "Exclusive-AWD",
+          fobByCountry: { NL: { baseFobEur: 11000 }, CH: { baseFobEur: 12000 } },
+          fobPeriodsByCountry: {
+            NL: [{ validFrom: "2027-01-01", baseFobEur: 15100 }, { validFrom: "2026-01-01", baseFobEur: 14100 }],
+            CH: [{ validFrom: "2027-01-01", baseFobEur: 0 }],
+          } },
+      ],
+    });
+    await act(async () => { render(<BomAdminPanel isAdmin={true} />); });
+    fireEvent.change(screen.getByLabelText("Search BOM"), { target: { value: query } });
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(getBom).toHaveBeenLastCalledWith({ search: query });
+    fireEvent.click(screen.getByRole("button", { name: /OMODA J5/ }));
+    expect(screen.getByText("15,100")).toBeTruthy();
+    const calls = getBom.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Price chart" }));
+    const chart = within(screen.getByRole("region", { name: "FOB price chart" }));
+    const [nl, ch] = chart.getAllByRole("group");
+    expect(nl.textContent).toContain("Exclusive-AWD15,100");
+    expect(nl.textContent).toContain("Premium-FWD13,700");
+    expect(ch.textContent).toBe("CHPremium-FWD14,500");
+    expect(chart.queryByText("98,000")).toBeNull();
+    fireEvent.change(chart.getByLabelText("Chart country"), { target: { value: "CH" } });
+    expect(chart.getAllByRole("group")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Table" }));
+    expect(screen.getByLabelText<HTMLInputElement>("Search BOM").value).toBe(query);
+    expect(screen.getByRole("button", { name: /OMODA J5/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(getBom).toHaveBeenCalledTimes(calls);
+  });
+
+  it("does not chart missing, paused or disputed prices as a zero or a fallback quote", async () => {
+    const item = bomResponse("J5").items[0];
+    vi.spyOn(api, "getBomAdmin").mockResolvedValue({
+      countries: ["CH", "NL", "SE"], items: [{ ...item,
+        fobByCountry: { NL: { status: "conflict", baseFobEur: 20000 }, CH: { finalFobEur: 12500 } },
+        fobPeriodsByCountry: { CH: [{ validFrom: "2026-01-01", baseFobEur: 0 }] },
+      }],
+    });
+    await act(async () => { render(<BomAdminPanel isAdmin={true} />); });
+    fireEvent.click(screen.getByRole("button", { name: "Price chart" }));
+    expect(screen.getByText("No confirmed FOB prices for this selection.")).toBeTruthy();
+  });
+
   it("searches the target country's rows and renders only NL plus that country; Clear restores all columns", async () => {
     const response = bomResponse("Country columns");
     const item = { ...response.items[0], fobByCountry: { NL: { finalFobEur: 12000 }, CH: { finalFobEur: 13600 }, SE: { finalFobEur: 14000 } } };
@@ -657,7 +708,12 @@ describe("BOM Admin A load continuity", () => {
     expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent).filter((text) => /^(NL|CH|SE)/.test(text || ""))).toEqual(["NL", "CH"]);
     expect(screen.getByText("12,000")).toBeTruthy();
     expect(screen.queryByText("14,000")).toBeNull();
+    const calls = getBom.mock.calls.length;
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Clear$/ })); });
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(getBom).toHaveBeenCalledTimes(calls + 1);
+    expect(getBom).toHaveBeenLastCalledWith(undefined);
+    expect(document.activeElement).toBe(input);
     expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent).filter((text) => /^(NL|CH|SE)/.test(text || ""))).toEqual(["NL", "CH", "SE"]);
   });
 });
