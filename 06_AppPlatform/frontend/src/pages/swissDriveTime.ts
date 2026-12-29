@@ -17,15 +17,28 @@ export function readDriveTime(buffer: ArrayBuffer): DriveTime {
   const centres = new Float32Array(buffer, 4, size * 2);
   const bands = new Uint8Array(buffer, 4 + size * 8);
   const origins = new WeakMap<number[], number>();
+  // Latitude distance alone is a lower bound. Search outwards from the
+  // insertion point, retaining the original matrix order for exact ties.
+  const byLatitude = Array.from({ length: size }, (_, i) => i)
+    .sort((a, b) => centres[2 * a + 1] - centres[2 * b + 1]);
   function closest(lon: number, lat: number): number {
     const scale = Math.cos(lat * Math.PI / 180);
+    let lo = 0, hi = size;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (centres[2 * byLatitude[mid] + 1] < lat) lo = mid + 1;
+      else hi = mid;
+    }
     let best = Infinity, zone = 0;
-    for (let i = 0; i < size; i++) {
-      const dy = centres[i * 2 + 1] - lat;
-      if (dy * dy >= best) continue;
-      const dx = (centres[i * 2] - lon) * scale;
-      const d = dx * dx + dy * dy;
-      if (d < best) { best = d; zone = i; }
+    for (const step of [1, -1]) {
+      for (let j = step === 1 ? lo : lo - 1; j >= 0 && j < size; j += step) {
+        const i = byLatitude[j];
+        const dy = centres[i * 2 + 1] - lat;
+        if (dy * dy > best) break;
+        const dx = (centres[i * 2] - lon) * scale;
+        const d = dx * dx + dy * dy;
+        if (d < best || (d === best && i < zone)) { best = d; zone = i; }
+      }
     }
     return zone;
   }

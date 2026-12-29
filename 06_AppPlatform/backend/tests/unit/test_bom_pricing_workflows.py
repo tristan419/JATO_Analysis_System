@@ -278,6 +278,19 @@ def test_bom_admin_searches_base_and_sku_in_one_material_facet(db, keyword, bran
     assert sorted(row.material_code for row in result) == expected
 
 
+def test_bom_search_matches_exterior_code_independently_of_material_code(db):
+    sku(db, "T001", "single").exterior_color_code = "KY"
+    sku(db, "T002", "single").exterior_color_code = "BW"
+    fob(db, "T001", 13700)
+    fob(db, "T002", 13700)
+    db.commit()
+    for query in ("ky", "KY, CH, active"):
+        items, countries = repo.list_bom_with_fob(db, search=query)
+        assert [item["materialCode"] for item in items] == ["T001"]
+        assert "CH" in countries
+    assert repo.list_bom_with_fob(db, search="ky,ch", allowed_countries={"SE"}) == ([], [])
+
+
 def test_bom_search_combines_models_countries_powertrain_and_effective_lc(db):
     for code, model, country, powertrain in [
         ("A", "OMODA 4 HEV", "CH", "HEV"), ("B", "JAECOO5 BEV", "GR", "BEV"),

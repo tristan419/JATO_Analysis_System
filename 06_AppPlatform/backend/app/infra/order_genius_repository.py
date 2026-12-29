@@ -2574,12 +2574,14 @@ def list_all_material_skus_for_admin(
     if search:
         from app.infra.business_search import search_expression, facet_words, compact
         columns = [MaterialSkuMaster.brand, MaterialSkuMaster.powertrain, MaterialSkuMaster.model_name,
-                   MaterialSkuMaster.version, MaterialSkuMaster.material_code, MaterialSkuMaster.bom_template]
+                   MaterialSkuMaster.version, MaterialSkuMaster.material_code, MaterialSkuMaster.bom_template,
+                   MaterialSkuMaster.exterior_color_code]
         vocabulary = session.execute(stmt.with_only_columns(*columns).distinct()).all()
         facets = [([column], facet_words(row[i] for row in vocabulary)) for i, column in enumerate(columns[:4])]
         # Treat trim names like Premium-FWD and Exclusive-AWD as version alternatives.
         facets[3][1].update(facet_words(re.split(r"[-_/]", row[3], maxsplit=1)[0] for row in vocabulary if row[3]))
-        facets.append((columns[4:], facet_words(value for row in vocabulary for value in row[4:])))
+        facets.append((columns[4:6], facet_words(value for row in vocabulary for value in row[4:6])))
+        facets.append(([MaterialSkuMaster.exterior_color_code], facet_words(row[6] for row in vocabulary)))
         facets[1][1].update({"EV", "SHS", "HEV", "MHEV", "PHEV", "BEV", "ICE", "REEV", "FCV"})
         # Match compact family names such as OMODA4 against "OMODA 4 HEV".
         facets[2][1].update(match[0] for row in vocabulary
