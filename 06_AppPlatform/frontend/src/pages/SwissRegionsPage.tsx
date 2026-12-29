@@ -411,10 +411,10 @@ export default function SwissRegionsPage(): ReactElement {
         <Link className="btn btn-primary" to="/login?redirect=%2Fmarket%2Fswiss-regions">Sign in to SwissDeck</Link>}
     </p>;
   }
-  return <SwissMap key={user?.username} />;
+  return <SwissMap key={user?.username} canPlan={admin || user?.role === "editor"} />;
 }
 
-function SwissMap(): ReactElement {
+function SwissMap({ canPlan }: { canPlan: boolean }): ReactElement {
   const [report, setReport] = useState<Dataset | null>(null);
   const [loadError, setLoadError] = useState<string>("");
   const [collapsed, setCollapsed] = useState(true);
@@ -435,7 +435,8 @@ function SwissMap(): ReactElement {
   const [layers, setLayers] = useState({
     rivals: true, planned: false, shade: false, population: false, charging: false, retail: false,
   });
-  const planning = view === "network" && layers.planned;
+  const hasPlan = Boolean(report?.plannedDealers?.length);
+  const planning = view === "network" && layers.planned && hasPlan;
   const overlay = planning && layers.rivals;
   const registrations = view !== "shops";
   const [showDemand, setShowDemand] = useState(false);
@@ -490,6 +491,10 @@ function SwissMap(): ReactElement {
   for (let p = start; p && p <= period; p = shiftPeriod(p, 1)) {
     if (!report?.months[p]) missing.push(p);
   }
+  const summary = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (view === "network" && selected && summary.current) summary.current.scrollTop = 0;
+  }, [selected, view]);
   const selectedRow = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const row = selectedRow.current;
@@ -562,6 +567,7 @@ function SwissMap(): ReactElement {
     : [];
   const showLeaders = showRanking && (offerYtd || rankGrowth || gaps.length > 0);
   const selectedCount = counts[selected];
+  const periodLabel = period ? `${vehicles.find(([key]) => key === vehicle)?.[1]} · ${start === period ? period : start + " – " + period}${partial ? " · Partial data" : ""}` : "";
   const scope = vehicle === "bev" ? " BEV" : "";
 
   const model = filters.model?.length === 1 ? filters.model[0] : undefined;
@@ -602,14 +608,14 @@ function SwissMap(): ReactElement {
       <SwissBusinessMap navigation={navigation} dealers={dealers}
         testSites={!planning ? { locations, setLocations, invalid, cantonAt } : undefined} notes={report?.mapNotes}
         changeNotes={mapNotes => setReport(current => current && { ...current, mapNotes })} layer={registrations ? {
-        counts, selected, name: names[selected], select: setSelected, showShops: () => setView("shops"),
+        counts, selected, name: names[selected], cantons: names, periodLabel, select: setSelected, showShops: () => setView("shops"),
         network: view === "network" ? {
-          matchedOnly, setMatchedOnly, cantons: names, makes: networkMakes, setMakes: make => setFilters(model
+          matchedOnly, setMatchedOnly, makes: networkMakes, setMakes: make => setFilters(model
             ? { ...filters, make, model: [], version: [] } : { ...filters, make }),
           models: networkMakes?.length === 1 && (filters.model?.length ?? 0) <= 1 ? data?.options?.model : undefined,
           model, setModel: value => setFilters({ ...filters, make: networkMakes, model: value ? [value] : [], version: [] }),
           plan: planning && !overlay ? { search: planSearch, setSearch: setPlanSearch } : undefined,
-          layers, hasPlan: Boolean(report?.plannedDealers?.length),
+          layers, hasPlan, canPlan: hasPlan || (canPlan && report !== null),
           snapshot: { filters, selected, planSearch, matchedOnly, vehicle, start, period },
           restore: saved => {
             setLayers(saved.layers); setFilters(saved.filters); setSelected(saved.selected);
@@ -648,7 +654,13 @@ function SwissMap(): ReactElement {
         }}>
         <>
         {error ? <p role="alert">{error}{filtering && <button onClick={() => setResult(undefined)}>Retry</button>}</p> : !data ? <LoadingSurface mode="inline" label="Loading Swiss report…" /> : <>
-          <div className="swiss-summary">
+          <div className="swiss-summary" ref={summary}>
+            {view === "network" && selected && <section className="swiss-canton-focus" aria-label="Selected canton" aria-live="polite">
+              <button type="button" aria-label="Clear selected canton" onClick={() => setSelected("")}>×</button>
+              <small>{selected} · {periodLabel || "No reporting period"}</small>
+              <h2>{names[selected]} · {format(selectedCount)}</h2>
+              <span>{selectedCount == null ? "Registrations unavailable" : "Registrations"}</span>
+            </section>}
             <div className="swiss-controls">
               {period && <div className="swiss-time" role="group" aria-label="Vehicle registrations">
                 <div className="swiss-switch">
@@ -720,6 +732,8 @@ function SwissMap(): ReactElement {
             {period && !missing.length && filters.model?.length && (vehicle === "cars" || vehicle === "bev") ?
               <SwissMarketShare start={start} period={period} canton={selected} filters={filters} bev={vehicle === "bev"} /> : null}
             {!period && <p role="status">No canton reports published.</p>}
+            {view === "network" && report && (!period || (layers.planned && !hasPlan)) &&
+              <button type="button" onClick={() => { setReport(null); setResult(undefined); }}>Refresh map data</button>}
             {filtering && data.unavailable?.some(p => p >= start && p <= period)
               ? <p role="status">Incomplete filter data. Reimport the full report.</p>
               : filtering && !Object.keys(counts).length && <p role="status">No complete records for these filters.</p>}
@@ -756,8 +770,9 @@ function SwissMap(): ReactElement {
               </details>}
               {dealers.length > 0 && <div className="swiss-legend">Canton share, not local reach.</div>}
             </section>}
-            <div className="swiss-legend">0 <i /> {format(max)} · Grey: no data</div>
-            <h2>{selected ? `${names[selected]} · ${format(counts[selected])}` : "Registrations by canton"}</h2>
+            {period && <div className="swiss-legend">0 <i /> {format(max)} · Grey: no data</div>}
+            {view !== "network" ? <h2>{selected ? `${names[selected]} · ${format(selectedCount)}` : "Registrations by canton"}</h2>
+              : !selected && period && <h2>Registrations by canton</h2>}
             {!selected && allCantons && <strong>Switzerland · {modeLabel(mode)} {format(mappedTotal)}</strong>}
             {!selected && !allCantons && mapped.length > 0 &&
               <div className="swiss-legend">National trend unavailable: incomplete canton data.</div>}
@@ -778,10 +793,10 @@ function SwissMap(): ReactElement {
               </div>
             </details>}
           </div>
-          <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}${pinned.has(code) ? " · Pinned" : ""}`}
+          {(period || view !== "network") && <div className="swiss-ranking">{ranking.map(({ code, count }) => <button key={code} aria-pressed={code === selected} aria-label={`${names[code]} · ${format(count)}${pinned.has(code) ? " · Pinned" : ""}`}
             ref={code === selected ? selectedRow : null} onClick={() => setSelected(selected === code ? "" : code)}>
             <b>{code}</b><span>{names[code]}{pinned.has(code) && " · Pinned"}</span><strong>{format(count)}</strong>
-          </button>)}</div>
+          </button>)}</div>}
         </>}
         {registrations && <small className="swiss-attribution">JATO · Swiss registrations
           {data?.updatedAt && ` · ${new Date(data.updatedAt).toLocaleDateString("en-GB")} `}

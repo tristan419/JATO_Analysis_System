@@ -61,8 +61,14 @@
 .swiss-brands button[aria-pressed=true] { color: white; background: #155cb6; border-color: #155cb6; }
 .swiss-network label { font-size: 13px; display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .swiss-network input { accent-color: #155cb6; }
-.swiss-layers { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 2px; border-block: 1px solid #e7edf4; padding: 9px 0; }
-.swiss-layers label { gap: 4px; font-size: 12px; line-height: 1.4; }
+.swiss-layers { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 5px; }
+.swiss-layers label {
+  gap: 4px; font-size: 12px; line-height: 1.35; padding: 6px;
+  border-radius: 10px; background: #ffffff70; border: 1px solid #365b7a23;
+}
+.swiss-layers label:has(:checked) { background: #e9f5ffe6; border-color: #2473ce85; color: #104576; }
+.swiss-layers label:hover { border-color: #2473ce; }
+.swiss-layers label:has(:disabled) { cursor: not-allowed; color: #596b7d; border-color: transparent; }
 .swiss-layers input { margin: 0; }
 .swiss-layers i { flex-shrink: 0; width: 9px; height: 9px; background: #1686ae; border-radius: 50%; }
 .swiss-layers i.planned, .swiss-pin[data-planned=true]::before { background: #d25314; }
@@ -308,6 +314,30 @@
   color: #23354c; pointer-events: none; border-radius: 12px; box-shadow: 0 3px 15px #0b254432;
 }
 .swiss-popup .maplibregl-popup-content::first-line { font-weight: 700; }
+.swiss-map-hover { pointer-events: none; }
+.swiss-site-detail, .swiss-site-focus, .swiss-canton-focus { --focus-colour: #086aaa; }
+:is(.swiss-site-detail, .swiss-site-focus)[data-planned=true] { --focus-colour: #c4460c; }
+.swiss-network .swiss-site-detail, .swiss-canton-focus {
+  border: 1px solid white; border-left: 4px solid var(--focus-colour); border-radius: 16px;
+  background: linear-gradient(120deg, #fff, #f6fbffad); box-shadow: 0 5px 16px #153b6321;
+  padding: 12px; font-size: 13px; line-height: 1.5;
+}
+.swiss-site-detail > small:first-child, .swiss-canton-focus small {
+  color: var(--focus-colour); font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+}
+.swiss-canton-focus button { float: right; }
+.swiss-list .swiss-canton-focus h2 { margin: 2px 0; font-size: 20px; }
+.swiss-site-focus {
+  pointer-events: none; z-index: 1; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--focus-colour); border: 3px solid white;
+  box-shadow: 0 0 0 2px var(--focus-colour), 0 0 0 9px color-mix(in srgb, var(--focus-colour) 19%, transparent), 0 4px 10px #102e5059;
+}
+.swiss-site-focus span {
+  position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 6px 12px;
+  width: max-content; max-width: min(240px, 30vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  background: #ffffffed; border-radius: 16px; box-shadow: 0 3px 12px #153b6338;
+  color: var(--focus-colour); font-size: 13px; font-weight: 700;
+}
 .swiss-controls, .swiss-legend { flex-wrap: wrap; }
 .swiss-time { flex: 0 0 100%; display: grid; gap: 6px; color: #526983; font-size: 12px; font-variant-numeric: tabular-nums; }
 .swiss-time > div { display: flex; justify-content: space-between; align-items: center; }
