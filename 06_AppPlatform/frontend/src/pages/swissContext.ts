@@ -21,13 +21,3 @@ export const contextPoints: Record<ContextKey, Entry[]> = {
   charging: sample(charging.points),
   retail: [...malls, ...districts],
 };
-
-// A single representative populated cell per canton, not a registration address.
-export const cantonAnchors = Object.entries(weights).map(([code, cells]) => {
-  const total = cells.reduce((sum, [, , people]) => sum + people, 0);
-  const x = cells.reduce((sum, [lon, , people]) => sum + lon * people, 0) / total;
-  const y = cells.reduce((sum, [, lat, people]) => sum + lat * people, 0) / total;
-  const distance = ([lon, lat]: number[]): number => Math.hypot((lon - x) * 0.68, lat - y);
-  const [lon, lat] = cells.reduce((a, b) => distance(a) < distance(b) ? a : b);
-  return { code, lon, lat };
-});

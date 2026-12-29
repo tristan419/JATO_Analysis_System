@@ -27,8 +27,22 @@ let testMap: object | undefined;
 vi.mock("maplibre-gl", () => ({
   Map: class { constructor() { if (!testMap) throw new Error("WebGL unavailable"); return testMap; } },
   NavigationControl: class {},
-  Popup: class { remove() {} },
+  LngLatBounds: class { extend() {} },
+  Popup: class {
+    setLngLat() { return this; }
+    setText(text: string) { popupText(text); return this; }
+    isOpen() { return false; }
+    addTo() {}
+    remove() {}
+  },
+  Marker: class {
+    constructor(private options: { element: HTMLElement }) {}
+    setLngLat() { return this; }
+    addTo() { document.body.append(this.options.element); return this; }
+    remove() { this.options.element.remove(); }
+  },
 }));
+const popupText = vi.fn();
 beforeEach(() => {
   request.mockResolvedValue({ months: {} });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ elements: [] })));
@@ -83,7 +97,7 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   expect(screen.queryByText("Garage A")).toBeNull();
 });
 
-it("keeps the four map modes available for each layer alone and test pins inside the map", async () => {
+it("uses canton geometry for registrations and keeps four modes for point layers", async () => {
   request.mockResolvedValue({ months: { "2026-11": { cars: { ZH: 15 } } },
     plannedDealers: [{ name: "A", address: "Bern", lat: 46.9, lon: 7.4, plannedMonth: "2027-01" }] });
   render(<SwissRegionsPage />);
@@ -92,7 +106,11 @@ it("keeps the four map modes available for each layer alone and test pins inside
   expect(screen.getByText("BYD ↗").tagName).toBe("STRONG");
   expect(screen.getByText(/19 open · 17 soft launches/)).toBeTruthy();
   fireEvent.click(screen.getByLabelText("Competitor sites"));
-  for (const layer of ["O&J planned sites", "Registrations", "Population density", "Public charging", "Retail areas"]) {
+  fireEvent.click(screen.getByLabelText("Registrations"));
+  expect(screen.queryByText("Heatmap")).toBeNull();
+  expect(screen.getByLabelText("Zürich · 15")).toBeTruthy();
+  fireEvent.click(screen.getByLabelText("Registrations"));
+  for (const layer of ["O&J planned sites", "Population density", "Public charging", "Retail areas"]) {
     fireEvent.click(screen.getByLabelText(layer, { selector: "input" }));
     for (const mode of ["Points", "Clusters", "Heatmap", "Grid"]) {
       const button = screen.getByText(mode);
@@ -136,21 +154,79 @@ it("opens the verified national network, deduplicates addresses and links canton
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it("keeps plans above a single analysis layer and restores a named sketch with its filters", async () => {
+it("can request an empty plan without treating test sites as O&J, then refresh published data", async () => {
+  user.role = "admin";
+  request.mockResolvedValueOnce({ months: {}, mapNotes: [] })
+    .mockResolvedValueOnce({ months: { "2026-11": { cars: { ZH: 15 } } }, mapNotes: [],
+      plannedDealers: [{ name: "Plan ZH", address: "Zurich", lat: 47.37, lon: 8.54, plannedMonth: "2027-01" }] });
+  render(<SwissRegionsPage />);
+  await screen.findByText(/No canton reports published/);
+  fireEvent.click(screen.getByLabelText("O&J planned sites"));
+  expect(screen.getByText(/No O&J planned sites/)).toBeTruthy();
+  expect(screen.queryByLabelText("Planned network summary")).toBeNull();
+  expect(screen.queryByLabelText("Zürich · —")).toBeNull();
+  fireEvent.click(screen.getByText("Refresh map data"));
+  await screen.findByLabelText("Planned network summary");
+  expect(screen.getByLabelText("Zürich · 15 · Pinned")).toBeTruthy();
+});
+
+function setupMap() {
   const canvas = document.createElement("div");
   const layers: string[] = [];
   const addSource = vi.fn();
+  const on = vi.fn();
+  const queryRenderedFeatures = vi.fn();
+  const setFeatureState = vi.fn();
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   testMap = {
     style: {}, getStyle: () => ({ layers: [] }), getCanvasContainer: () => canvas,
     unproject: ([x]: number[]) => ({ lng: 7 + x / 100, lat: 47 }),
     getPadding: () => ({ left: 0, right: 0 }), getCenter: () => ({ toArray: () => [8, 47] }), getZoom: () => 8,
-    on(event: string, handler: () => void) { if (event === "load") handler(); },
+    on(event: string, handler: string | (() => void), delegate?: unknown) {
+      on(event, handler, delegate);
+      if (event === "load" && typeof handler === "function") handler();
+    },
+    queryRenderedFeatures, setFeatureState, easeTo: vi.fn(),
     off: vi.fn(), addControl: vi.fn(), fitBounds: vi.fn(), resize: vi.fn(), remove: vi.fn(), setPaintProperty: vi.fn(),
     addSource, getSource: () => true, removeSource: vi.fn(), getLayer: (id: string) => layers.includes(id),
     addLayer({ id }: { id: string }, before?: string) { layers.splice(before ? layers.indexOf(before) : layers.length, 0, id); },
     removeLayer(id: string) { layers.splice(layers.indexOf(id), 1); },
   };
+  return { canvas, layers, addSource, on, queryRenderedFeatures, setFeatureState };
+}
+
+it("previews and selects the canton without shading, but gives the site click priority", async () => {
+  const { on, queryRenderedFeatures, setFeatureState } = setupMap();
+  request.mockResolvedValue({ months: { "2026-11": { cars: { ZH: 15 } } } });
+  render(<SwissRegionsPage />);
+  await screen.findByLabelText("Zürich · 15");
+  expect(screen.getByLabelText<HTMLInputElement>("Registrations").checked).toBe(false);
+  expect(screen.getByLabelText<HTMLInputElement>("O&J planned sites").disabled).toBe(true);
+  const move = on.mock.calls.filter(([event]) => event === "mousemove").at(-1)?.[1];
+  const click = (id: string, properties: object) => {
+    const listener = on.mock.calls.filter(([event, layer]) => event === "click" && layer === id).at(-1)?.[2];
+    act(() => listener({ point: {}, features: [{ properties }], originalEvent: { detail: 1 } }));
+  };
+  queryRenderedFeatures.mockReturnValue([{ source: "cantons", properties: { code: "ZH" } }]);
+  act(() => move({ point: {}, lngLat: {} }));
+  expect(setFeatureState).toHaveBeenCalledWith({ source: "cantons", id: "ZH" }, { hover: true });
+  expect(popupText).toHaveBeenCalledWith(expect.stringMatching(/Zürich · ZH.*2026-11.*15 registrations/s));
+  expect(screen.queryByLabelText("Selected canton")).toBeNull();
+  click("cantons", { code: "ZH" });
+  expect(screen.getByLabelText("Selected canton").textContent).toContain("Zürich · 15");
+  expect(setFeatureState).toHaveBeenCalledWith({ source: "cantons", id: "ZH" }, { hover: false });
+  click("cantons", { code: "ZH" });
+  queryRenderedFeatures.mockReturnValue([{ source: "swiss-site", layer: { id: "site-points", type: "circle" } }]);
+  click("cantons", { code: "ZH" });
+  click("site-points", { index: 0 });
+  expect(screen.queryByLabelText("Selected canton")).toBeNull();
+  expect(document.querySelector(".swiss-site-focus")?.textContent).toBe(screen.getByLabelText("Site details").querySelector("h2")?.textContent);
+  fireEvent.click(screen.getByLabelText("Close site details"));
+  expect(document.querySelector(".swiss-site-focus")).toBeNull();
+});
+
+it("keeps plans above a single analysis layer and restores a named sketch with its filters", async () => {
+  const { canvas, layers, addSource } = setupMap();
   request.mockResolvedValueOnce({ months: { "2026-11": { cars: { ZH: 15 } } }, mapNotes: [],
     plannedDealers: [{ name: "Plan ZH", address: "Zürich", lat: 47.37, lon: 8.54, plannedMonth: "2027-01" }] })
     .mockImplementationOnce((_url, { body }) => Promise.resolve([{ ...JSON.parse(body), id: "a".repeat(32) }]));
