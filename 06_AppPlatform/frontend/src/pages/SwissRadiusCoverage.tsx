@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 import cantonWeights from "../assets/swiss-canton-weights-2025.json";
 import residents from "../assets/swiss-residents-2025.json";
 import quarter from "../assets/swiss-residents-quarterly.json";
@@ -6,7 +6,7 @@ import income from "../assets/swiss-income.json";
 import { contextPoints, districts, malls, samples } from "./swissContext";
 import { RadiusControl } from "./SwissPopulation";
 import { salesSites } from "./swissSales";
-import { loadDriveTime, type ReachMethod } from "./swissDriveTime";
+import { driveLimits, loadDriveTime, type ReachMethod } from "./swissDriveTime";
 import type { Point } from "./swissBusinesses";
 
 // Straight-line planning scenario, not measured travel behaviour. Each cell
@@ -120,26 +120,33 @@ function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => 
 type Brand = { make: string; name: string };
 const noPlan: Point[] = [];
 
-export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, model, brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
+export default function SwissRadiusCoverage({ matchedOnly, method: selection, setMethod, model, brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
   model?: string; names: Record<string, string>; setExcludeAI: (value: boolean) => void;
-  matchedOnly: boolean; method: ReachMethod; setMethod: (value: ReachMethod) => void;
+  matchedOnly: boolean; method?: ReachMethod; setMethod: (value: ReachMethod) => void;
   km: number; setKm: (km: number) => void;
   brands: Brand[]; planned?: Point[]; region?: string; excludeAI: boolean;
   units: (code: string, make?: string, bev?: boolean) => number | undefined;
   select: (make: string, code: string) => void;
 }): ReactElement {
-  const [travel, setTravel] = useState<"idle" | "loading" | "failed">("idle");
+  const [travel, setTravel] = useState<"idle" | "loading" | "failed">(selection ? "idle" : "loading");
+  const method = selection ?? "weighted";
   const driving = typeof method === "object";
-  const showDriveTime = async (): Promise<void> => {
-    if (driving || travel === "loading") return;
-    setTravel("loading");
-    try {
-      const drive = await loadDriveTime();
-      setMethod({ drive, minutes: 30 });
+  useEffect(() => {
+    if (travel !== "loading") return;
+    let active = true;
+    void loadDriveTime().then(drive => {
+      if (!active) return;
+      setMethod({ drive, minutes: 20 });
       setTravel("idle");
-    } catch { setTravel("failed"); }
-  };
+    }).catch(() => {
+      if (!active) return;
+      setMethod("weighted");
+      setTravel("failed");
+    });
+    return () => { active = false; };
+  }, [travel, setMethod]);
   const networks = useMemo(() => {
+    if (travel === "loading") return [];
     const groups: (Brand & { sites: Point[] })[] = brands.map(({ make, name }) => ({ make, name, sites: salesSites([make], "", "", false, matchedOnly) }));
     if (planned.length) groups.unshift({ make: "", name: "O&J plan", sites: planned });
     return groups.map(({ make, name, sites }) => {
@@ -149,23 +156,22 @@ export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, mo
         charging: sampleReach(contextPoints.charging, sites, km, method),
         malls: sampleReach(malls, sites, km, method), streets: sampleReach(districts, sites, km, method) };
     });
-  }, [brands, planned, km, method, matchedOnly]);
+  }, [brands, planned, km, method, matchedOnly, travel]);
   const scores = networks.map(network => {
     const { make } = network;
     const rows = network.rows.filter(({ code }) => (!region || code === region) && (!excludeAI || code !== "AI"));
     const codes = rows.map(row => row.code);
     const people = covered(rows, code => inhabitants[code]);
-    const pop = people && people.amount + " · " + people.percent;
     const brand = make ? covered(rows, code => units(code, make)) : undefined;
     const gaps = brand && planned.length ? rows.map(({ code, gap }) => ({
       make, name: network.name, code, value: gap * (units(code, make) ?? 0), people: gap * inhabitants[code],
     })) : [];
     const target = rows.reduce((sum, row) => sum + inhabitants[row.code] * row.share, 0);
-    return { ...network, rows, target, gaps, brand, pop, charging: network.charging(codes), retail: network.malls(codes), streets: network.streets(codes),
+    return { ...network, rows, target, gaps, brand, people, charging: network.charging(codes), retail: network.malls(codes), streets: network.streets(codes),
       market: covered(rows, units), bev: covered(rows, code => units(code, undefined, true)) };
   });
   const plan = scores.find(item => !item.make);
-  const loads = useMemo(() => catchmentLoads(planned, km, method), [planned, km, method]);
+  const loads = useMemo(() => travel === "loading" ? [] : catchmentLoads(planned, km, method), [planned, km, method, travel]);
   const peers = scores.filter(s => s.make && s.count > 0);
   const perStore = middle(peers.map(s => s.perStore).filter(n => n > 0));
   const codes = plan?.rows.map(row => row.code) ?? [];
@@ -203,22 +209,25 @@ export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, mo
     : top || gapStores >= 0.05 ? "watch" : "met";
   const primary = plan && comparison && peers.length > 3 ? [plan, comparison] : scores;
   const more = scores.filter(item => !primary.includes(item));
-  const renderNetwork = ({ make, name, count, pop, market, brand, bev, charging, retail, streets }: typeof scores[number]) => {
+  const renderNetwork = ({ make, name, count, people, market, brand, bev, charging, retail, streets }: typeof scores[number]) => {
     const oj = plan && brand && covered(plan.rows, code => units(code, make));
     const delta = oj && brand ? brand.rate - oj.rate : undefined;
     return <details key={name} className="swiss-radius-row">
-      <summary>{name} · {count} {count === 1 ? "site" : "sites"} <b>{market?.percent ?? "—"}</b></summary>
-      <span>Market registrations · {market?.amount ?? "—"}</span>
+      <summary><span>{name} · {count} {count === 1 ? "site" : "sites"}
+        {driving && people && <small>{people.amount} residents</small>}</span>
+        <b>{driving ? (people ? people.rate.toFixed(2) + "%" : "—") : market?.percent ?? "—"}</b></summary>
+      <span>Market registrations · {market?.amount ?? "—"}{driving && market && " · " + market.percent}</span>
       {make && <span>{model || name} registrations · {brand ? brand.percent + " · " + brand.amount : "—"}</span>}
       {oj && delta != null && <span>O&amp;J reach of the same demand · {oj.percent} · Rival gap {delta > 0 ? "+" : ""}{delta.toFixed(1)} pp</span>}
       <span>BEV cars · {bev ? bev.percent + " · " + bev.amount : "—"}</span>
-      <span>Population · {pop ?? "—"}</span>
+      {!driving && <span>Population · {people ? people.amount + " · " + people.percent : "—"}</span>}
       <small>Mapped sites within {driving ? method.minutes + " min" : km + " km"}</small>
       <span>Mapped charging sites · {charging}</span>
       <span>Shopping centres · {retail}</span>
       <span>Retail streets · {streets}</span>
     </details>;
   };
+  if (travel === "loading") return <span role="status">Loading drive times…</span>;
   return <>
     {plan && residentsHere > 0 && <details className="swiss-advice" aria-label="Network recommendation" data-priority={priority}>
       <summary><b>{{ high: "Priority", watch: "Watch", met: "On target", unknown: "Insufficient data" }[priority]}</b>
@@ -241,20 +250,20 @@ export default function SwissRadiusCoverage({ matchedOnly, method, setMethod, mo
     </details>}
     {excludeAI && <button type="button" onClick={() => setExcludeAI(false)}>AI excluded · Restore</button>}
     <div role="group" aria-label="Reach method" className="swiss-switch swiss-method">
-      <button type="button" aria-pressed={method === "weighted"} disabled={travel === "loading"} onClick={() => setMethod("weighted")}>Distance weighted</button>
-      <button type="button" aria-pressed={method === "radius"} disabled={travel === "loading"} onClick={() => setMethod("radius")}>Within radius</button>
-      <button type="button" aria-pressed={driving} disabled={travel === "loading"} onClick={() => void showDriveTime()}>
-        {travel === "loading" ? "Loading…" : "Drive time"}
-      </button>
+      <button type="button" aria-pressed={method === "weighted"} onClick={() => setMethod("weighted")}>Distance weighted</button>
+      <button type="button" aria-pressed={method === "radius"} onClick={() => setMethod("radius")}>Within radius</button>
+      <button type="button" aria-pressed={driving} onClick={() => !driving && setTravel("loading")}>Drive time</button>
     </div>
     {travel === "failed" && <small role="alert">Drive times unavailable. Distance estimates remain selected. Try again.</small>}
     {driving ? <div role="group" aria-label="Drive time limit" className="swiss-switch swiss-method">
-      {([15, 30, 45] as const).map(minutes => <button type="button" key={minutes} aria-pressed={method.minutes === minutes}
+      {driveLimits.map(minutes => <button type="button" key={minutes} aria-pressed={method.minutes === minutes}
         onClick={() => setMethod({ ...method, minutes })}>{minutes} min</button>)}
     </div> : <details>
       <summary>Radius · {km} km</summary>
       <RadiusControl km={km} setKm={setKm} />
     </details>}
+    {driving && <small>Estimated share of 2025 residents reaching at least one sales site in ≤ {method.minutes} min.
+      Counted once per network, including trips across cantons.</small>}
     {primary.map(renderNetwork)}
     {!!more.length && <details>
       <summary>{more.length} more networks</summary>

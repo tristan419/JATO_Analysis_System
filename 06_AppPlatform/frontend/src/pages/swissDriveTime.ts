@@ -2,15 +2,17 @@ import type { Point } from "./swissBusinesses";
 
 // Swiss ARE, NPVM 2023, car travel times (TTC_PW), CC BY 4.0:
 // https://doi.org/10.5281/zenodo.15755932. Zone centres in lookup/NO order.
-// For each destination pack four origins per byte (low bits first):
-// 0 ≤ 15, 1 ≤ 30, 2 ≤ 45, 3 > 45 minutes. Not real-time routing.
-export type Minutes = 15 | 30 | 45;
+// Gzip: uint32 LE size, float32 LE lon/lat, then TTC_PW transposed to
+// destination rows. Two origins per byte, low nibble first. Each code is
+// the first inclusive limit below that covers the trip, or 4 if over 45.
+export const driveLimits = [15, 20, 30, 45] as const;
+export type Minutes = typeof driveLimits[number];
 export type DriveTime = (sites: Point[], minutes: Minutes) => (cell: number[]) => number;
 export type ReachMethod = "weighted" | "radius" | { drive: DriveTime; minutes: Minutes };
 
 export function readDriveTime(buffer: ArrayBuffer): DriveTime {
   const size = new DataView(buffer).getUint32(0, true);
-  const stride = Math.ceil(size / 4);
+  const stride = Math.ceil(size / 2);
   if (!size || buffer.byteLength !== 4 + size * (8 + stride)) throw new Error("Invalid travel matrix");
   const centres = new Float32Array(buffer, 4, size * 2);
   const bands = new Uint8Array(buffer, 4 + size * 8);
@@ -29,7 +31,7 @@ export function readDriveTime(buffer: ArrayBuffer): DriveTime {
   }
   return (sites, minutes) => {
     const offsets = sites.map(site => closest(site.lon, site.lat) * stride);
-    const limit = minutes / 15;
+    const limit = driveLimits.indexOf(minutes);
     return cell => {
       let i = origins.get(cell);
       if (i === undefined) {
@@ -37,7 +39,7 @@ export function readDriveTime(buffer: ArrayBuffer): DriveTime {
         origins.set(cell, i);
       }
       for (const offset of offsets) {
-        if (((bands[offset + (i >> 2)] >> ((i % 4) * 2)) & 3) < limit) return 1;
+        if (((bands[offset + (i >> 1)] >> ((i % 2) * 4)) & 15) <= limit) return 1;
       }
       return 0;
     };

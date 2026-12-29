@@ -70,6 +70,7 @@ it("keeps planned locations out of competitor counts and recalculates coverage f
   fireEvent.click(screen.getByRole("button", { name: "Close site details" }));
   expect(screen.queryByLabelText("Site details")).toBeNull();
   expect(screen.getByLabelText<HTMLInputElement>("Search planned sites").value).toBe("8001");
+  fireEvent.click(screen.getByText("Straight-line radius · Visible sites"));
   const reach = populationReach(population, [{ lat: 47.37, lon: 8.54 }], 20);
   expect(await screen.findByText(new RegExp(reach.reached.toLocaleString("en-US") + " people"))).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "GE" } });
@@ -769,23 +770,25 @@ it("overlays plans without inflating rival counts, hides the top banner and keep
   expect(screen.getByLabelText("Map views").closest("aside")).toBeTruthy();
 });
 
-it("routes from residents to a site and decodes all three time limits without overlap", () => {
-  const buffer = new ArrayBuffer(4 + 4 * 8 + 4);
-  new DataView(buffer).setUint32(0, 4, true);
-  const cells = [6, 7, 8, 9].map(lon => [lon, 47]);
-  new Float32Array(buffer, 4, 8).set(cells.flat());
-  new Uint8Array(buffer, 36).set([0b11100100, 0, 0, 0]);
+it("routes from residents to any site and decodes all four time limits without overlap", () => {
+  const buffer = new ArrayBuffer(4 + 5 * 8 + 5 * 3);
+  new DataView(buffer).setUint32(0, 5, true);
+  const cells = [6, 7, 8, 9, 10].map(lon => [lon, 47]);
+  new Float32Array(buffer, 4, 10).set(cells.flat());
+  new Uint8Array(buffer, 44).set([0x10, 0x32, 0x04, 0x04, 0x41, 0x04]);
   const drive = readDriveTime(buffer);
   const store = { lon: 6, lat: 47 };
-  expect(cells.map(drive([store], 15))).toEqual([1, 0, 0, 0]);
-  expect(cells.map(drive([store, store], 30))).toEqual([1, 1, 0, 0]);
-  expect(cells.map(drive([store], 45))).toEqual([1, 1, 1, 0]);
+  expect(cells.map(drive([store], 15))).toEqual([1, 0, 0, 0, 0]);
+  expect(cells.map(drive([store, store], 20))).toEqual([1, 1, 0, 0, 0]);
+  expect(cells.map(drive([store, { lon: 7, lat: 47 }], 20))).toEqual([1, 1, 1, 0, 0]);
+  expect(cells.map(drive([store], 30))).toEqual([1, 1, 1, 0, 0]);
+  expect(cells.map(drive([store], 45))).toEqual([1, 1, 1, 1, 0]);
   expect(drive([], 45)(cells[0])).toBe(0);
   expect(() => readDriveTime(buffer.slice(0, 39))).toThrow();
   const method = { drive, minutes: 30 } as const;
   expect(proximity([store], 1, method)(cells[1])).toBe(1);
   expect(sampleReach(cells.map(position => ({ code: "ZH", position: [position[0], position[1]], label: "", weight: 1 })),
-    [store], 1, method)(["ZH"])).toBe("2 / 4 · 50.0%");
+    [store], 1, method)(["ZH"])).toBe("3 / 5 · 60.0%");
 });
 
 it("tapers only the outer half and never adds overlapping site weights", () => {
@@ -865,6 +868,28 @@ it("uses the exact model for productivity without changing the brand site denomi
   expect(Array.from(row?.querySelectorAll("td") ?? [], cell => cell.firstChild?.textContent)).toEqual(["36", "108", "3"]);
   fireEvent.change(screen.getByLabelText("Sales by model"), { target: { value: "" } });
   expect((await screen.findByLabelText("Competitor performance")).textContent).toContain("720");
+});
+
+it("defaults to 20-minute resident coverage and keeps out-of-canton destinations on drilldown", async () => {
+  const buffer = new ArrayBuffer(4 + 2 * 8 + 2);
+  new DataView(buffer).setUint32(0, 2, true);
+  new Float32Array(buffer, 4, 4).set([6.14, 46.21, 8.54, 47.37]);
+  new Uint8Array(buffer, 20).set([0x10, 0x04]); // ZH → GE in 16–20 minutes in this fixture.
+  const matrix = new Response(buffer).body!.pipeThrough(new CompressionStream("gzip"));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(matrix)));
+  const months = { "2026-11": { cars: { ...zeros, GE: 100, ZH: 0 } } };
+  const plannedDealers = [{ name: "Plan GE", address: "Genève", lat: 46.21, lon: 6.14, plannedMonth: "2027-02" }];
+  request.mockResolvedValueOnce({ months, plannedDealers, options: { make: ["BYD"] } })
+    .mockResolvedValueOnce({ market: months, byMake: { BYD: months } });
+  render(<SwissRegionsPage />);
+  expect((await screen.findByText("20 min")).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "ZH" } });
+  const plan = screen.getByText(/O&J plan · 1 site/).closest("summary")!;
+  expect(plan.textContent).toContain("1,632,918 / 1,632,918 residents");
+  expect(plan.textContent).toContain("100.00%");
+  fireEvent.click(screen.getByText("15 min"));
+  expect(plan.textContent).toContain("0 / 1,632,918 residents");
+  expect(plan.textContent).toContain("0.00%");
 });
 
 it("prioritizes rival-only demand and keeps the radius on canton drilldown", async () => {
@@ -953,7 +978,7 @@ it("keeps the radius market separate from selected-brand units and supports cros
     .mockResolvedValueOnce({ market, byMake: { SKODA: skoda } });
   render(<SwissRegionsPage />);
   fireEvent.click(await screen.findByRole("button", { name: "SwissDeck" }));
-  fireEvent.click(await screen.findByText(/Estimated registration reach/));
+  fireEvent.click(await screen.findByText(/Population reach · 20 min by car/));
   fireEvent.click(await screen.findByText(/Radius · 28 km/));
   const radius = await screen.findByRole("spinbutton", { name: "Custom km" });
   fireEvent.change(radius, { target: { value: "400" } });

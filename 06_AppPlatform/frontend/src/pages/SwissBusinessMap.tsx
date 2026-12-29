@@ -643,6 +643,8 @@ export default function SwissBusinessMap({ dealers, testSites, layer, navigation
     <h2>Your sites · All distances ({dealers.length})</h2>
     {dealers.map((place, index) => placeButton(place, index))}
   </>;
+  const distancePanel = !overlay && (dealers.length || trialSite || candidates.length) ? <SwissPopulation dealers={dealers} trial={trialSite} brand={brand}
+    candidates={candidates} onChange={setCandidates} locate={!layer && !charging ? choose : undefined} /> : null;
   return <section className="swiss-live" data-network={nationwide} aria-label="Swiss business map">
     {network && layer && <aside ref={sitePanel} className="swiss-places swiss-network" aria-label={plan ? "O&J planned sites" : "Competitor network"}>
       <div className="swiss-network-heading">
@@ -818,8 +820,10 @@ export default function SwissBusinessMap({ dealers, testSites, layer, navigation
     <aside className={layer ? "swiss-list" : "swiss-places"}>
       {!network && navigation}
       {!validPins ? <p role="status">Check Swiss site coordinates to estimate population reach.</p>
-        : !overlay && (dealers.length || trialSite || candidates.length) ? <SwissPopulation dealers={dealers} trial={trialSite} brand={brand}
-          candidates={candidates} onChange={setCandidates} locate={!layer && !charging ? choose : undefined} /> : null}
+        : plan && distancePanel ? <details className="swiss-tools">
+          <summary>Straight-line radius · Visible sites</summary>
+          {distancePanel}
+        </details> : distancePanel}
       {layer ? children : <>
         <form className="swiss-search" onSubmit={event => {
           event.preventDefault();

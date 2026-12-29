@@ -201,7 +201,7 @@ function NetworkSnapshot({ canton, matchedOnly }: { canton: string | null; match
 
 function BrandComparison({ matchedOnly, filters, available, period, mode, vehicle, select, region, planned, radius }: {
   matchedOnly: boolean;
-  radius: { method: ReachMethod; setMethod: (value: ReachMethod) => void; km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
+  radius: { method?: ReachMethod; setMethod: (value: ReachMethod) => void; km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
   mode: Mode;
   planned?: PlannedDealer[];
   region?: string;
@@ -270,7 +270,8 @@ function BrandComparison({ matchedOnly, filters, available, period, mode, vehicl
     return gap && gap.gap >= 0.05 ? [{ ...gap, name: row.name, make: row.make }] : [];
   }).sort((a, b) => b.gap - a.gap)[0];
   const coverage = result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
-    <summary><strong>Estimated registration reach · {region || "CH"}</strong></summary>
+    <summary><strong>{typeof radius.method === "object" ? `Population within ${radius.method.minutes} min by car` :
+      radius.method ? "Estimated registration reach" : "Population reach · 20 min by car"} · {region || "CH"}</strong></summary>
     {radiusOpen && <Suspense fallback={<span role="status">Loading population grid…</span>}>
       <SwissRadiusCoverage matchedOnly={matchedOnly} method={radius.method} setMethod={radius.setMethod} model={model} names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
         select={select} units={(code, make, bev) => registrationTotal(
@@ -424,7 +425,7 @@ function SwissMap(): ReactElement {
   const [chosenMode, setMode] = useState<Mode>();
   const [matchedOnly, setMatchedOnly] = useState(false);
   const [km, setKm] = useState(28);
-  const [method, setMethod] = useState<ReachMethod>("weighted");
+  const [method, setMethod] = useState<ReachMethod>();
   const [excludeAI, setExcludeAI] = useState(false);
   const [rankGrowth, setRankGrowth] = useState(false);
   const [selected, setSelected] = useState<string>("");
@@ -699,7 +700,7 @@ function SwissMap(): ReactElement {
             {period && vehicle === "deck" && periods.some(p => p >= start && p <= period && !report?.months[p]?.deck)
               ? <p role="status">Missing vehicle categories. Reimport the canton report in JATO Monthly Update.</p>
               : period && report?.options?.make?.length && vehicle !== "lcv" ?
-              <BrandComparison matchedOnly={matchedOnly} radius={{ km, setKm, method, setMethod, excludeAI, setExcludeAI, auto: view === "network" && (!planning || overlay) }}
+              <BrandComparison matchedOnly={matchedOnly} radius={{ km, setKm, method, setMethod, excludeAI, setExcludeAI, auto: view === "network" }}
                 region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={networkMakes?.length ? networkMakes : report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
                 setSelected(code);
                 if (view === "network" && report.plannedDealers?.length) {
