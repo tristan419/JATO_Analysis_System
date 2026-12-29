@@ -314,7 +314,7 @@
   color: #23354c; pointer-events: none; border-radius: 12px; box-shadow: 0 3px 15px #0b254432;
 }
 .swiss-popup .maplibregl-popup-content::first-line { font-weight: 700; }
-.swiss-map-hover { pointer-events: none; }
+.swiss-map-hover { pointer-events: none; z-index: 2; }
 .swiss-site-detail, .swiss-site-focus, .swiss-canton-focus { --focus-colour: #086aaa; }
 :is(.swiss-site-detail, .swiss-site-focus)[data-planned=true] { --focus-colour: #c4460c; }
 .swiss-network .swiss-site-detail, .swiss-canton-focus {
