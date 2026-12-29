@@ -6,6 +6,7 @@ import quarter from "../assets/swiss-residents-quarterly.json";
 import income from "../assets/swiss-income.json";
 import { network as sales, salesSites } from "./swissSales";
 import { SwissPopulation, type Candidate } from "./SwissPopulation";
+import type { ReachMap } from "./SwissRadiusCoverage";
 import { SwissMapNotes, useMapPick, type MapNote } from "./SwissMapNotes";
 import type { MapFilters } from "./SwissRegionsPage";
 import { drawSiteLayer, pointModes, pointTarget, type PointMode } from "./swissPointLayers";
@@ -80,6 +81,7 @@ type CantonLayer = {
   counts: Record<string, number>; selected: string; name: string; periodLabel: string; cantons: Record<string, string>;
   select: (code: string) => void; showShops: () => void;
   network?: {
+    heat?: ReachMap;
     matchedOnly: boolean; setMatchedOnly: (value: boolean) => void;
     makes?: string[]; setMakes: (makes: string[]) => void;
     models?: string[]; model?: string; setModel: (model: string) => void;
@@ -411,16 +413,19 @@ export default function SwissBusinessMap({ dealers, testSites, layer, navigation
   useEffect(() => {
     const view = map.current;
     if (!view || !ready || !layer) return;
-    const { counts, selected, select } = layer;
-    const base = !layer.network ? 0.6 : shade ? 0.42 : 0;
+    const { selected, select } = layer;
+    const heat = layer.network?.heat;
+    const counts = heat?.rates ?? layer.counts;
+    const base = heat ? 0.61 : !layer.network ? 0.6 : shade ? 0.42 : 0;
     view.setPaintProperty("cantons", "fill-opacity", ["case",
       ["==", ["get", "code"], selected], base ? 0.72 : 0.18,
       ["boolean", ["feature-state", "hover"], false], base ? 0.64 : 0.12, base]);
-    const max = Math.max(1, ...geo.features.map(f => counts[f.properties.code] ?? 0));
+    const scale = heat ? [0, "#dc5038", 50, "#ffe497", 100, "#008574"]
+      : [0, "#deecff", Math.max(1, ...geo.features.map(f => counts[f.properties.code] ?? 0)), "#0649ac"];
     view.setPaintProperty("cantons", "fill-color", [
       "case", ["has", ["get", "code"], ["literal", counts]],
       ["interpolate", ["linear"], ["number", ["get", ["get", "code"], ["literal", counts]], 0],
-        0, "#deecff", max, "#0649ac"], "#a7b2c1",
+        ...scale], "#a7b2c1",
     ]);
     view.setPaintProperty("borders", "line-width", ["case", ["==", ["get", "code"], selected], 3,
       ["boolean", ["feature-state", "hover"], false], 2, 0.7]);
@@ -516,7 +521,8 @@ export default function SwissBusinessMap({ dealers, testSites, layer, navigation
       const rows = new Map<string, string>();
       if (hovered) {
         const count = layer.counts[hovered];
-        rows.set("canton", [`${layer.cantons[hovered]} · ${hovered}`, layer.periodLabel,
+        const heat = layer.network?.heat;
+        rows.set("canton", [`${layer.cantons[hovered]} · ${hovered}`, heat?.label, heat?.detail(hovered), layer.periodLabel,
           count == null ? "Registrations unavailable" : count.toLocaleString("en-US") + " registrations"].filter(Boolean).join("\n"));
       }
       for (const hit of hits) {
@@ -739,7 +745,11 @@ export default function SwissBusinessMap({ dealers, testSites, layer, navigation
       </div>
       {network.canPlan && network.layers.planned && !network.hasPlan &&
         <small role="status">No O&amp;J planned sites published in this environment.</small>}
-      <small className="swiss-legend">Hover a canton to preview · Click for details. Turn on Registrations to shade cantons.</small>
+      {network.heat ? <div className="swiss-reach-key">
+        <strong>{network.heat.label} · Population reach</strong>
+        <div className="swiss-legend">0% <i /> 100% · Grey: excluded</div>
+        <small>Hover for residents reached · Click for canton details</small>
+      </div> : <small className="swiss-legend">Hover a canton to preview · Click for details. Turn on Registrations to shade cantons.</small>}
       {planned && dealers.length > 0 && <small aria-label="Planned network summary">
         O&amp;J · {dealers.length} planned {dealers.length === 1 ? "site" : "sites"} · {plannedOperators} {plannedOperators === 1 ? "dealer" : "dealers"}
         {estimates > 0 && ` · ${estimates} approximate ${estimates === 1 ? "pin" : "pins"}`}

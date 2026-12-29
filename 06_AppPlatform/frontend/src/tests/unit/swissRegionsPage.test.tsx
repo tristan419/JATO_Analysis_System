@@ -177,6 +177,7 @@ function setupMap() {
   const on = vi.fn();
   const queryRenderedFeatures = vi.fn();
   const setFeatureState = vi.fn();
+  const setPaintProperty = vi.fn();
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   testMap = {
     style: {}, getStyle: () => ({ layers: [] }), getCanvasContainer: () => canvas,
@@ -187,12 +188,12 @@ function setupMap() {
       if (event === "load" && typeof handler === "function") handler();
     },
     queryRenderedFeatures, setFeatureState, easeTo: vi.fn(),
-    off: vi.fn(), addControl: vi.fn(), fitBounds: vi.fn(), resize: vi.fn(), remove: vi.fn(), setPaintProperty: vi.fn(),
+    off: vi.fn(), addControl: vi.fn(), fitBounds: vi.fn(), resize: vi.fn(), remove: vi.fn(), setPaintProperty,
     addSource, getSource: () => true, removeSource: vi.fn(), getLayer: (id: string) => layers.includes(id),
     addLayer({ id }: { id: string }, before?: string) { layers.splice(before ? layers.indexOf(before) : layers.length, 0, id); },
     removeLayer(id: string) { layers.splice(layers.indexOf(id), 1); },
   };
-  return { canvas, layers, addSource, on, queryRenderedFeatures, setFeatureState };
+  return { canvas, layers, addSource, on, queryRenderedFeatures, setFeatureState, setPaintProperty };
 }
 
 it("previews and selects the canton without shading, but gives the site click priority", async () => {
@@ -947,6 +948,7 @@ it("uses the exact model for productivity without changing the brand site denomi
 });
 
 it("defaults to 20-minute resident coverage and keeps out-of-canton destinations on drilldown", async () => {
+  const { on, queryRenderedFeatures, setPaintProperty } = setupMap();
   const buffer = new ArrayBuffer(4 + 2 * 8 + 2);
   new DataView(buffer).setUint32(0, 2, true);
   new Float32Array(buffer, 4, 4).set([6.14, 46.21, 8.54, 47.37]);
@@ -959,13 +961,37 @@ it("defaults to 20-minute resident coverage and keeps out-of-canton destinations
     .mockResolvedValueOnce({ market: months, byMake: { BYD: months } });
   render(<SwissRegionsPage />);
   expect((await screen.findByText("20 min")).getAttribute("aria-pressed")).toBe("true");
-  fireEvent.change(screen.getByLabelText("Canton"), { target: { value: "ZH" } });
+  const shade = screen.getByLabelText<HTMLInputElement>("Registrations");
+  fireEvent.click(shade);
+  fireEvent.click(screen.getByText("20 min heatmap"));
+  expect(shade.checked).toBe(false);
+  expect(screen.getByLabelText<HTMLInputElement>("O&J planned sites").checked).toBe(true);
+  await screen.findByText("O&J plan · ≤ 20 min · Population reach");
+  const fill = () => setPaintProperty.mock.calls.filter(([, key]) => key === "fill-color").at(-1)?.[2];
+  expect(fill()[2]).toContain(100);
+  expect(fill()[1][2][1]).toMatchObject({ GE: 100, ZH: 100 });
+  const features = [{ source: "cantons", properties: { code: "ZH" } }];
+  queryRenderedFeatures.mockReturnValue(features);
+  act(() => on.mock.calls.filter(([event]) => event === "mousemove").at(-1)?.[1]({ point: {}, lngLat: {} }));
+  expect(popupText).toHaveBeenCalledWith(expect.stringMatching(/Zürich · ZH.*O&J plan · ≤ 20 min.*100.00%.*1,632,918.*0 registrations/s));
+  act(() => on.mock.calls.filter(([event, id]) => event === "click" && id === "cantons").at(-1)?.[2]({
+    point: {}, features, originalEvent: { detail: 1 },
+  }));
+  expect(screen.getByLabelText("Selected canton").textContent).toContain("100.00%");
   const plan = screen.getByText(/O&J plan · 1 site/).closest("summary")!;
   expect(plan.textContent).toContain("1,632,918 / 1,632,918 residents");
   expect(plan.textContent).toContain("100.00%");
   fireEvent.click(screen.getByText("15 min"));
   expect(plan.textContent).toContain("0 / 1,632,918 residents");
   expect(plan.textContent).toContain("0.00%");
+  expect(fill()[1][2][1]).toMatchObject({ GE: 100, ZH: 0 });
+  expect(screen.getByLabelText("Selected canton").textContent).toContain("≤ 15 min · 0.00%");
+  fireEvent.change(screen.getByLabelText("Heatmap network"), { target: { value: "BYD" } });
+  expect(screen.getByLabelText("Selected canton").textContent).toContain("BYD · ≤ 15 min");
+  fireEvent.click(shade);
+  expect(screen.queryByLabelText("Heatmap network")).toBeNull();
+  expect(screen.getByLabelText("Selected canton").textContent).not.toContain("residents");
+  expect(fill()[2]).toContain("#0649ac");
 });
 
 it("prioritizes rival-only demand and keeps the radius on canton drilldown", async () => {

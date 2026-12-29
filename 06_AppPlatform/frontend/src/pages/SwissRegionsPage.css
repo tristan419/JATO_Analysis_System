@@ -366,6 +366,17 @@
 .swiss-data { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; color: #577087; font-size: 12px; }
 .swiss-data strong { display: block; font-size: 22px; color: #20344b; }
 .swiss-legend i { width: 86px; height: 10px; background: linear-gradient(90deg, #deecff, #0649ac); }
+.swiss-match .swiss-reach-control { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; border: 0; padding: 0; }
+.swiss-reach-control button, .swiss-reach-control select {
+  margin: 0; padding: 6px 10px; border: 1px solid #87c5bb; color: #075e57;
+  background: #f5fffd; font-weight: 600; border-radius: 9px;
+}
+.swiss-reach-control button[aria-pressed=true] { color: white; background: #076c62; border-color: #076c62; }
+.swiss-reach-control select { min-width: 0; flex: 1 1 110px; max-width: 100%; }
+.swiss-reach-key { background: #fffC; padding: 9px 11px; border-radius: 10px; color: #183e49; font-size: 13px; }
+.swiss-reach-key .swiss-legend { margin: 4px 0; gap: 6px; }
+.swiss-reach-key i { flex: 1; border-radius: 6px; background: linear-gradient(90deg, #dc5038, #ffe497, #008574); }
+.swiss-canton-focus strong { display: block; margin-top: 5px; color: #075e57; }
 .swiss-ranking button { grid-template-columns: 32px 1fr auto; }
 .swiss-ranking b { color: var(--c-primary); }
 .swiss-tools summary { cursor: pointer; font-weight: 600; }
