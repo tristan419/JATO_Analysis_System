@@ -16,6 +16,7 @@ import { SwissMarketShare } from "./SwissMarketShare";
 import { RegionalSpikes, SwissCantonMix } from "./SwissCantonMix";
 import type { MapNote } from "./SwissMapNotes";
 import type { ReachMethod } from "./swissDriveTime";
+import type { ReachControl, ReachMap } from "./SwissRadiusCoverage";
 import { shiftPeriod } from "../utils/marketScanInsights";
 import "./SwissRegionsPage.css";
 
@@ -199,7 +200,8 @@ function NetworkSnapshot({ canton, matchedOnly }: { canton: string | null; match
   </details>;
 }
 
-function BrandComparison({ matchedOnly, filters, available, period, mode, vehicle, select, region, planned, radius }: {
+function BrandComparison({ matchedOnly, filters, available, period, mode, vehicle, select, region, planned, radius, heatmap }: {
+  heatmap?: ReachControl;
   matchedOnly: boolean;
   radius: { method?: ReachMethod; setMethod: (value: ReachMethod) => void; km: number; setKm: (km: number) => void; excludeAI: boolean; setExcludeAI: (exclude: boolean) => void; auto: boolean };
   mode: Mode;
@@ -272,9 +274,9 @@ function BrandComparison({ matchedOnly, filters, available, period, mode, vehicl
   const coverage = result.market && <details className="swiss-match" open={radiusOpen} onToggle={e => setRadiusOpen(e.currentTarget.open)}>
     <summary><strong>{typeof radius.method === "object" ? `Population within ${radius.method.minutes} min by car` :
       radius.method ? "Estimated registration reach" : "Population reach · 20 min by car"} · {region || "CH"}</strong></summary>
-    {radiusOpen && <Suspense fallback={<span role="status">Loading population grid…</span>}>
+    {(radiusOpen || heatmap?.make !== undefined) && <Suspense fallback={<span role="status">Loading population grid…</span>}>
       <SwissRadiusCoverage matchedOnly={matchedOnly} method={radius.method} setMethod={radius.setMethod} model={model} names={names} setExcludeAI={setExcludeAI} km={radius.km} setKm={radius.setKm} brands={brands} planned={planned} region={region} excludeAI={excludeAI}
-        select={select} units={(code, make, bev) => registrationTotal(
+        heatmap={heatmap} select={select} units={(code, make, bev) => registrationTotal(
           (make ? volumesByMake[make] : market) ?? {}, bev ? "bev" : vehicle, code)} />
     </Suspense>}
   </details>;
@@ -426,6 +428,8 @@ function SwissMap({ canPlan }: { canPlan: boolean }): ReactElement {
   const [matchedOnly, setMatchedOnly] = useState(false);
   const [km, setKm] = useState(28);
   const [method, setMethod] = useState<ReachMethod>();
+  const [heatMake, setHeatMake] = useState<string>();
+  const [heat, setHeat] = useState<ReachMap>();
   const [excludeAI, setExcludeAI] = useState(false);
   const [rankGrowth, setRankGrowth] = useState(false);
   const [selected, setSelected] = useState<string>("");
@@ -615,14 +619,18 @@ function SwissMap({ canPlan }: { canPlan: boolean }): ReactElement {
           models: networkMakes?.length === 1 && (filters.model?.length ?? 0) <= 1 ? data?.options?.model : undefined,
           model, setModel: value => setFilters({ ...filters, make: networkMakes, model: value ? [value] : [], version: [] }),
           plan: planning && !overlay ? { search: planSearch, setSearch: setPlanSearch } : undefined,
-          layers, hasPlan, canPlan: hasPlan || (canPlan && report !== null),
+          layers, heat, hasPlan, canPlan: hasPlan || (canPlan && report !== null),
           snapshot: { filters, selected, planSearch, matchedOnly, vehicle, start, period },
           restore: saved => {
+            setHeatMake(undefined);
             setLayers(saved.layers); setFilters(saved.filters); setSelected(saved.selected);
             setPlanSearch(saved.planSearch); setMatchedOnly(saved.matchedOnly);
             setVehicle(saved.vehicle); changeRange(saved.start, saved.period);
           },
-          toggle: key => setLayers(previous => ({ ...previous, [key]: !previous[key] })),
+          toggle: key => {
+            if (key === "shade") setHeatMake(undefined);
+            setLayers(previous => ({ ...previous, [key]: !previous[key] }));
+          },
         } : undefined,
       } : null}
         validPins={!invalid && !unmatched}
@@ -660,6 +668,7 @@ function SwissMap({ canPlan }: { canPlan: boolean }): ReactElement {
               <small>{selected} · {periodLabel || "No reporting period"}</small>
               <h2>{names[selected]} · {format(selectedCount)}</h2>
               <span>{selectedCount == null ? "Registrations unavailable" : "Registrations"}</span>
+              {heat && <strong>{heat.label} · {heat.detail(selected)}</strong>}
             </section>}
             <div className="swiss-controls">
               {period && <div className="swiss-time" role="group" aria-label="Vehicle registrations">
@@ -713,9 +722,14 @@ function SwissMap({ canPlan }: { canPlan: boolean }): ReactElement {
               ? <p role="status">Missing vehicle categories. Reimport the canton report in JATO Monthly Update.</p>
               : period && report?.options?.make?.length && vehicle !== "lcv" ?
               <BrandComparison matchedOnly={matchedOnly} radius={{ km, setKm, method, setMethod, excludeAI, setExcludeAI, auto: view === "network" }}
+                heatmap={view === "network" ? { make: heatMake, paint: setHeat, select: make => {
+                  setHeatMake(make);
+                  if (make !== undefined) setLayers(previous => ({ ...previous, shade: false, planned: !make || previous.planned }));
+                } } : undefined}
                 region={view === "cantons" ? undefined : selected} planned={report.plannedDealers} filters={filters} available={networkMakes?.length ? networkMakes : report.options.make} mode={mode} period={period} vehicle={vehicle} select={(make, code) => {
                 setSelected(code);
                 if (view === "network" && report.plannedDealers?.length) {
+                  setHeatMake(undefined);
                   setLayers({ ...layers, planned: true, rivals: true, shade: true });
                 }
                 if (filters.make?.length !== 1 || filters.make[0] !== make) setFilters({ ...filters, make: [make] });
@@ -770,7 +784,7 @@ function SwissMap({ canPlan }: { canPlan: boolean }): ReactElement {
               </details>}
               {dealers.length > 0 && <div className="swiss-legend">Canton share, not local reach.</div>}
             </section>}
-            {period && <div className="swiss-legend">0 <i /> {format(max)} · Grey: no data</div>}
+            {period && !heat && <div className="swiss-legend">0 <i /> {format(max)} · Grey: no data</div>}
             {view !== "network" ? <h2>{selected ? `${names[selected]} · ${format(selectedCount)}` : "Registrations by canton"}</h2>
               : !selected && period && <h2>Registrations by canton</h2>}
             {!selected && allCantons && <strong>Switzerland · {modeLabel(mode)} {format(mappedTotal)}</strong>}

@@ -119,8 +119,19 @@ function covered(rows: ReturnType<typeof cantonReach>, units: (code: string) => 
 
 type Brand = { make: string; name: string };
 const noPlan: Point[] = [];
+export type ReachMap = {
+  label: string;
+  rates: Record<string, number>;
+  detail: (code: string) => string;
+};
+export type ReachControl = {
+  make?: string;
+  select: (make?: string) => void;
+  paint: (map?: ReachMap) => void;
+};
 
-export default function SwissRadiusCoverage({ matchedOnly, method: selection, setMethod, model, brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names }: {
+export default function SwissRadiusCoverage({ matchedOnly, method: selection, setMethod, model, brands, planned = noPlan, units, region, excludeAI, select, km, setKm, setExcludeAI, names, heatmap }: {
+  heatmap?: ReachControl;
   model?: string; names: Record<string, string>; setExcludeAI: (value: boolean) => void;
   matchedOnly: boolean; method?: ReachMethod; setMethod: (value: ReachMethod) => void;
   km: number; setKm: (km: number) => void;
@@ -157,6 +168,21 @@ export default function SwissRadiusCoverage({ matchedOnly, method: selection, se
         malls: sampleReach(malls, sites, km, method), streets: sampleReach(districts, sites, km, method) };
     });
   }, [brands, planned, km, method, matchedOnly, travel]);
+  // Keep all origin cantons on the map, even when the card drills into one.
+  const mapped = driving ? networks.find(n => n.make === heatmap?.make) : undefined;
+  const paint = heatmap?.paint;
+  useEffect(() => {
+    if (!mapped || !paint || typeof method !== "object") return;
+    const rates = Object.fromEntries(mapped.rows.filter(row => !excludeAI || row.code !== "AI")
+      .map(row => [row.code, row.share * 100]));
+    paint({
+      label: `${mapped.name} · ≤ ${method.minutes} min`,
+      rates,
+      detail: code => rates[code] == null ? "Excluded" :
+        `${rates[code].toFixed(2)}% · ${number(inhabitants[code] * rates[code] / 100)} / ${number(inhabitants[code])} residents`,
+    });
+    return () => paint();
+  }, [mapped, paint, method, excludeAI]);
   const scores = networks.map(network => {
     const { make } = network;
     const rows = network.rows.filter(({ code }) => (!region || code === region) && (!excludeAI || code !== "AI"));
@@ -262,6 +288,15 @@ export default function SwissRadiusCoverage({ matchedOnly, method: selection, se
       <summary>Radius · {km} km</summary>
       <RadiusControl km={km} setKm={setKm} />
     </details>}
+    {driving && heatmap && networks.length > 0 && <div className="swiss-reach-control">
+      <button type="button" aria-pressed={Boolean(mapped)}
+        onClick={() => heatmap.select(mapped ? undefined : networks[0].make)}>
+        {method.minutes} min heatmap
+      </button>
+      {mapped && <select aria-label="Heatmap network" value={mapped.make} onChange={event => heatmap.select(event.target.value)}>
+        {networks.map(item => <option key={item.make} value={item.make}>{item.name}</option>)}
+      </select>}
+    </div>}
     {driving && <small>Estimated share of 2025 residents reaching at least one sales site in ≤ {method.minutes} min.
       Counted once per network, including trips across cantons.</small>}
     {primary.map(renderNetwork)}
