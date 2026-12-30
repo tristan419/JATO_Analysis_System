@@ -713,8 +713,12 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
       if (index === -1) return;
 
       const cascadeStartIndex = index < 3 ? 3 : index;
-      overviewAbortRef.current?.abort();
-      overviewAbortRef.current = null;
+      // An unfinished search can fail validation. Keep the current overview
+      // running until a valid filter change replaces it in the overview effect.
+      if (typeof input !== "string") {
+        overviewAbortRef.current?.abort();
+        overviewAbortRef.current = null;
+      }
       deferredOptionsAbortRef.current?.abort();
       deferredOptionsAbortRef.current = null;
       syncOptionsAbortRef.current?.abort();

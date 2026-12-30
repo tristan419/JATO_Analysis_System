@@ -204,6 +204,24 @@ def test_typed_raw_pagination_and_snapshot_protection(warehouse):
     assert client.post(PATH, json=body).status_code == 403
 
 
+def test_chart_export_includes_a_separate_numeric_breakdown(warehouse):
+    client, _, _ = warehouse
+    payload = {
+        "headers": ["Market", "EX30"], "rows": [["Denmark", 162]],
+        "breakdown": {
+            "headers": ["Model · Market", "2WD", "4WD"],
+            "rows": [["EX30 · Denmark", 133, 29]],
+        },
+    }
+    response = client.post("/v1/analysis/chart-xlsx", json=payload)
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    book = load_workbook(io.BytesIO(response.content))
+    assert book.sheetnames == ["Data", "Breakdown"]
+    assert book.active["B2"].value == 162
+    assert list(book["Breakdown"].values)[1] == tuple(payload["breakdown"]["rows"][0])
+
+
 def test_existing_chart_and_export_keep_site_boundary(warehouse):
     client, _, _ = warehouse
     window = {"start": "2026-08", "end": "2026-08"}
