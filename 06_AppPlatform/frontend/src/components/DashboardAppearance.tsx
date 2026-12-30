@@ -37,10 +37,11 @@ export function DashboardAppearance({ username }: { username: string }): ReactEl
       if (document.hidden || photo.src) return;
       const width = !filmBlocked() && needsUhdBackdrop() ? 3840 : 1920;
       photo.fetchPriority = "low";
-      photo.src = "/dashboard/ch/" + scene + "-" + width + ".webp";
-      void photo.decode().then(() => {
+      photo.onload = async () => {
+        try { await photo.decode?.(); } catch { return; }
         if (current) setReady(photo.src);
-      }).catch(() => { /* Keep the previous scene or the CSS sky. */ });
+      };
+      photo.src = "/dashboard/ch/" + scene + "-" + width + ".webp";
     }
     if (document.hidden) document.addEventListener("visibilitychange", load);
     else load();
