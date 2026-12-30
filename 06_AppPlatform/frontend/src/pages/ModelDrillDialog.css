@@ -1,0 +1,35 @@
+.model-drill {
+  min-width: 0;
+  margin: 12px 0;
+  scroll-margin: 96px;
+  padding: 0;
+  border: 1px solid #ffffffcf;
+  border-radius: 22px;
+  color: #10223b;
+  background: #f8fbfff7;
+  box-shadow: 0 3px 14px #10234314;
+}
+.model-drill > section { padding: 14px; }
+.model-drill > section > header, .model-drill nav {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+}
+.model-drill h3 { margin: 6px 0; font-size: 23px; }
+.model-drill nav { align-items: stretch; margin: 16px 0 4px; }
+.model-drill nav button {
+  flex: 1 1 150px; padding: 14px; border: 1px solid #cbd9e8; background: #fff;
+  border-radius: 14px; color: #124374; font-weight: 700; cursor: pointer;
+}
+.model-drill nav button:hover { border-color: #1671ce; background: #eaf4ff; }
+.model-drill nav button[aria-pressed=true] { background: #1766b8; color: white; }
+.model-drill nav small { display: block; margin-top: 6px; font-weight: 400; }
+.model-drill.is-open nav { margin-bottom: 14px; }
+.model-drill.is-open nav button { padding: 9px; }
+.model-drill .hero-product-distribution-wrap { overflow: auto; height: auto; }
+.model-drill .hero-product-distribution-grid {
+  grid-template-columns: repeat(var(--hero-product-distribution-cols), minmax(222px, 1fr));
+}
+.model-drill .hero-product-distribution-card header { background: #0978bd; }
+.model-drill .hero-product-distribution-card header strong { color: white; }
+.model-drill .hero-product-country-row { grid-template-columns: min(42%, 106px) 1fr 46px; }
+.model-drill .hero-product-country-row span, .model-drill .hero-product-country-row strong { font-size: 11px; }
+.model-drill .hero-product-country-list { max-height: none; overflow: visible; }

@@ -856,6 +856,7 @@ export interface VersionComparisonModelOption {
   lengthMm: number;
   msrpMedian: number;
   availabilityReason?: string;
+  unplottedSales?: number;
 }
 
 export type VersionComparisonMode = "same_segment" | "free_comparison";
@@ -1402,6 +1403,8 @@ export interface ModelVersionItem {
 export interface ModelVersionsResponse {
   rows: number;
   items: ModelVersionItem[];
+  unplottedSales?: number;
+  missingFields?: string[];
 }
 
 /* ---- Bug 3: OJ Positioning Map ---- */

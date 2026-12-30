@@ -6,6 +6,45 @@ import pytest
 from app.services import query_service
 
 
+def test_model_drill_uses_reported_trims_and_preserves_missing_price_sales(monkeypatch):
+    frame = pd.DataFrame({
+        "Model": ["UT"] * 3, "Version name": ["BEV", "BEV", "Plus"],
+        "Trim level": [None, "Core", None], "length (mm)": [None, 4220, 4220],
+        "MSRP规整": [0, 25900, 28900], "2026 Sep": [1, 5, 10], "2026 Oct": [65, 12, 0],
+    })
+    monkeypatch.setattr(query_service.repo, "list_columns", lambda: list(frame))
+    monkeypatch.setattr(query_service.repo, "load_slice", lambda columns, **kw: frame[columns].copy())
+    window = {"start": "2026 Oct", "end": "2026 Oct"}
+    series = query_service._query_grouped_time_series_impl({}, "month", "Version name", 10, False, time_range=window)
+    assert {row["series"]: row["value"] for row in series["items"] if row["value"]} == {
+        "BEV · Unspecified version": 65, "BEV · Core": 12,
+    }
+    prices = query_service.query_model_versions({}, "UT", 10, time_range=window)
+    assert prices["unplottedSales"] == 65
+    assert prices["missingFields"] == ["Length", "MSRP"]
+    assert [(row["Version"], row["Sales"]) for row in prices["items"]] == [("BEV · Core", 12)]
+
+
+def test_model_markets_ranks_countries_per_model_in_selected_window(monkeypatch):
+    frame = pd.DataFrame({
+        "Model": ["UT", "UT", "UT", "EX30"], "Make": ["AION"] * 3 + ["VOLVO"],
+        "Countries": ["Denmark", "Greece", "Greece", "Sweden"],
+        "Driven wheels": [None, "front", "rear", "front"],
+        "2026 Sep": [100, 0, 0, 0], "2026 Oct": [2, 1, 1, 4], "2026 Nov": [1, 3, 1, 12],
+    })
+    monkeypatch.setattr(query_service.repo, "list_columns", lambda: list(frame))
+    monkeypatch.setattr(query_service.repo, "load_slice", lambda columns, **kw: frame[columns].copy())
+    result = query_service.query_advanced_chart(
+        "market_structure", "model_markets", {"Model": ["UT", "EX30"]}, 10,
+        time_range={"start": "2026 Oct", "end": "2026 Nov"},
+    )
+    assert [(r["model"], r["totalSales"]) for r in result["items"]] == [("UT", 9), ("EX30", 16)]
+    markets = result["items"][0]["countries"]
+    assert [(r["country"], r["sales"]) for r in markets] == [("Greece", 6), ("Denmark", 3)]
+    assert markets[0]["driveMix"]["front"] == 4
+    assert markets[1]["driveMix"]["other"] == 3
+
+
 @pytest.fixture(autouse=True)
 def disable_grouped_time_series_disk_cache(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(

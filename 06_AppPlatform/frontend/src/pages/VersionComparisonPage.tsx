@@ -37,7 +37,7 @@ import type {
   VersionComparisonMode,
   VersionComparisonModelOption,
 } from "../types";
-import { buildBubbleSizing } from "../utils/bubbleSizing";
+import { buildBubbleSizing, filterOverlappingLabels } from "../utils/bubbleSizing";
 import { fuelColor } from "../utils/colors";
 import { TRANSPARENT_CHART_LAYOUT as CHART_LAYOUT } from "../utils/plotlyDefaults";
 import { compactSearchText, optionMatchesCompactSearch } from "../utils/searchMatching";
@@ -139,12 +139,12 @@ const DEFAULT_VC_PRICE_BAND_EXPORT: ExportSettings = {
   exportWidth: 960,
   exportHeight: 430,
   decimalPlaces: 0,
-  dataLabelMode: "off",
+  dataLabelMode: "value",
 };
 
 const DEFAULT_VC_BUBBLE_EXPORT: ExportSettings = {
   ...DEFAULT_VC_PRICE_BAND_EXPORT,
-  dataLabelMode: "off",
+  dataLabelMode: "sales",
 };
 
 const VC_LABEL_MODE_OPTIONS = buildExportLabelModeOptions({
@@ -243,32 +243,6 @@ function jitter(key: string, amplitude: number): number {
   return ((hashString(key) % 1000) / 1000) * amplitude * 2 - amplitude;
 }
 
-interface LabelPos {
-  key: string;
-  x: number;
-  y: number;
-  priority: number;
-}
-
-function filterOverlappingLabels(labels: LabelPos[], xRange: number, yRange: number): Set<string> {
-  const hidden = new Set<string>();
-  if (labels.length <= 1) return hidden;
-  const sorted = [...labels].sort((a, b) => b.priority - a.priority);
-  const placed: Array<{ x: number; y: number }> = [];
-  const xThreshold = xRange * 0.022;
-  const yThreshold = yRange * 0.028;
-  for (const label of sorted) {
-    const overlaps = placed.some(
-      (p) => Math.abs(p.x - label.x) < xThreshold && Math.abs(p.y - label.y) < yThreshold,
-    );
-    if (overlaps) {
-      hidden.add(label.key);
-    } else {
-      placed.push({ x: label.x, y: label.y });
-    }
-  }
-  return hidden;
-}
 
 function sanitizeFileNameSegment(value: string): string {
   return value
@@ -1117,6 +1091,10 @@ export function VersionComparisonPage() {
   const candidateOptions = deck?.metadata.availableModels ?? [];
   const globalCandidateOptions = deck?.metadata.globalAvailableModels ?? [];
   function modelUnavailableReason(option: VersionComparisonModelOption): string {
+    if (option.unplottedSales) {
+      const missing = [!option.lengthMm && "length", !option.msrpMedian && "MSRP"].filter(Boolean).join(" & ");
+      return `${option.unplottedSales.toLocaleString("en-US")} units · Missing ${missing || "paired length & MSRP"}`;
+    }
     const optionFuels = option.powertrain.split("/").map((fuel) => fuel.trim()).filter(Boolean);
     if (optionFuels.length > 0 && !optionFuels.some((fuel) => activeFuelTypes.includes(fuel))) {
       return "Outside selected powertrains";
@@ -1728,7 +1706,7 @@ export function VersionComparisonPage() {
                               <div className="version-comparison-model-option-main">
                                 <span className="version-comparison-model-option-name">{option.label}</span>
                                 {isSelected ? <span className="version-comparison-model-option-added">Added</span> : null}
-                                {isGlobalOnly ? <span className="version-comparison-model-option-added is-muted">{`Available elsewhere · ${option.availabilityReason ?? "No sales for these filters"}`}</span> : null}
+                                {isGlobalOnly ? <span className="version-comparison-model-option-added is-muted">{option.unplottedSales ? option.availabilityReason : `Available elsewhere · ${option.availabilityReason ?? "No sales for these filters"}`}</span> : null}
                               </div>
                               <div className="version-comparison-model-option-meta">
                                 {option.brand ? <span>{option.brand}</span> : null}
@@ -1852,7 +1830,7 @@ export function VersionComparisonPage() {
                         </span>
                         {unavailable ? (
                           <span className="version-comparison-chip-meta version-comparison-chip-meta--warn">
-                            Available elsewhere · {model.availabilityReason ?? "Unavailable"}
+                            {!model.unplottedSales && "Available elsewhere · "}{model.availabilityReason ?? "Unavailable"}
                           </span>
                         ) : null}
                       </div>
