@@ -66,6 +66,12 @@ body:has(>.og-workspace-overlay){overflow:hidden}
 .mw-compare-card > strong { display: block; font-size: 20px; margin: 10px 0 2px; }
 .mw-compare-card small { color: #625b75; font-weight: 400; }
 .mw-compare-card .mw-compare-label { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.mw-board > .mw-toolbar > button.mw-bom-entry {
+  color: #1555a8; background: #e8f2ff; border: 1px solid #accbed;
+  flex-shrink: 0; white-space: nowrap; font-weight: 650; border-radius: 999px;
+}
+.mw-board > .mw-toolbar > button.mw-bom-entry:hover { background: #d8eaff; }
+.mw-board.is-collapsed > .mw-toolbar > button.mw-bom-entry:not(.mw-heading) { display: inline-flex; }
 .mw-comparison .mw-compare-card .mw-toolbar { margin: 14px 0 0; justify-content: space-between; }
 .mw-compare-card button { font-size: 11px; padding: 5px 8px; }
 .mw-compare-card button[aria-pressed=true] { background: #fff9; border-color: #b39bcd; color: #523579; }

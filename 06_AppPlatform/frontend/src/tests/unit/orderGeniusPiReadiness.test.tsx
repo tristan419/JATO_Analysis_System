@@ -319,12 +319,16 @@ describe("quantity save → PI readiness", () => {
     authState.refreshUser.mockResolvedValueOnce(false);
     const loadBom = vi.spyOn(api, "getBomAdmin").mockResolvedValue({ items: [], countries: [] });
     await openOctober();
-    fireEvent.click(screen.getByRole("tab", { name: /BOM \/ Assets/i }));
+    expect(screen.getByRole("searchbox", { name: "Search Notice Board" }).nextElementSibling)
+      .toBe(screen.getByRole("button", { name: "BOM Admin" }));
     fireEvent.click(screen.getByRole("button", { name: "BOM Admin" }));
     expect(await screen.findByRole("link", { name: "Sign in again" })).toBeTruthy();
     expect(loadBom).not.toHaveBeenCalled();
     localStorage.setItem("jato_auth_token", "renewed-session");
-    fireEvent.click(screen.getByRole("button", { name: "BOM Admin" }));
+    fireEvent.click(screen.getByRole("tab", { name: /BOM \/ Assets/i }));
+    const entries = screen.getAllByRole("button", { name: "BOM Admin" });
+    expect(entries).toHaveLength(2);
+    fireEvent.click(entries.find(entry => !entry.closest(".mw-board"))!);
     await waitFor(() => expect(loadBom).toHaveBeenCalled());
     expect(screen.queryByRole("link", { name: "Sign in again" })).toBeNull();
   });
