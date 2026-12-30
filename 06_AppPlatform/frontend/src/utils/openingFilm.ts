@@ -5,10 +5,13 @@ const omodaLoginShare = 0.4;
 const soundKey = "ojeur:intro:sound";
 const seenKey = "ojeur:intro:seen";
 
+export function needsUhdBackdrop(): boolean {
+  return Math.max(window.innerWidth / 1920, window.innerHeight / 1080) * window.devicePixelRatio > 1;
+}
+
 export function filmSource(video: HTMLVideoElement, film: OpeningClip, loginLoop = false): string {
   // The login background covers both axes. Only OMODA 4 has a native UHD master.
-  if (loginLoop && film === "omoda-4"
-    && Math.max(window.innerWidth / 1920, window.innerHeight / 1080) * window.devicePixelRatio > 1) {
+  if (loginLoop && film === "omoda-4" && needsUhdBackdrop()) {
     if (video.canPlayType('video/mp4; codecs="av01.0.12M.08, mp4a.40.2"') === "probably") return "/intro/omoda-4.login.2160.av1.mp4";
     if (video.canPlayType('video/mp4; codecs="hvc1.1.6.L150.B0, mp4a.40.2"') === "probably") return "/intro/omoda-4.login.2160.hevc.mp4";
   }

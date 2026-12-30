@@ -367,7 +367,7 @@ async function main() {
     if (path.endsWith('/analysis/time-series-grouped')) {
       const { grain, group_by } = request.postDataJSON();
       const years = grain === 'yoy3' ? [2024, 2025, 2026] : [2025, 2026];
-      const items = (group_by === '动总规整' ? optionUniverse['动总规整'] : ['Germany']).flatMap((series, j) =>
+      const items = (group_by === '动总规整' || group_by === 'Model' ? optionUniverse[group_by] : ['Germany']).flatMap((series, j) =>
         years.flatMap(year => [7, 8, 9, 10].map(month => ({
           series, time: year + '-' + String(month).padStart(2, '0'), value: (year - 2023 + j) * month,
         }))));
@@ -619,6 +619,16 @@ async function main() {
     assertSharedBootStable(directSpecificationSnapshot, afterDirectSpecBack, 'Direct specification share link -> Dashboard');
 
     const series = page.locator('.dashboard-time-series-card');
+    const appearance = page.getByRole('group', { name: 'Dashboard appearance' });
+    const alpine = page.locator('.eva-backdrop img');
+    await alpine.waitFor();
+    await page.getByRole('button', { name: 'Next Swiss background' }).click();
+    await page.waitForFunction(() => document.querySelector('.eva-backdrop img')?.src.includes('matterhorn-'));
+    await appearance.getByRole('button', { name: 'Classic' }).click();
+    assert.equal(await alpine.count(), 0);
+    await appearance.getByRole('button', { name: 'EVA', exact: true }).click();
+    await alpine.waitFor();
+    assert.match(await alpine.getAttribute('src'), /matterhorn-/);
     await series.getByRole('button', { name: 'YTD', exact: true }).click();
     await series.getByText(/Sales: 110 vs 55 · YoY \+100.0%/).waitFor();
     await series.getByRole('button', { name: 'YoY', exact: true }).click();
@@ -702,6 +712,18 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('.dashboard-time-series-card .js-plotly-plot')?.data?.length === 9);
     assert.deepEqual(await plot.evaluate(el => el.data.map(t => t.offsetgroup)), ['0','1','2','0','1','2','0','1','2']);
 
+    await series.getByRole('radio', { name: 'Line', exact: true }).check();
+    await series.getByLabel('Group by').selectOption('Model');
+    await series.getByLabel('Explore model').selectOption('iX1');
+    const detail = series.getByRole('region', { name: 'iX1 model details' });
+    await detail.getByRole('button', { name: /Version trends/ }).click();
+    await detail.locator('.js-plotly-plot').waitFor();
+    await appearance.getByRole('button', { name: 'Classic' }).click();
+    await detail.locator('.js-plotly-plot').waitFor();
+    await appearance.getByRole('button', { name: 'EVA', exact: true }).click();
+    await detail.locator('header').click({ position: { x: 1, y: 1 } });
+    await detail.waitFor({ state: 'detached' });
+    assert.equal(await series.getByLabel('Group by').inputValue(), 'Model');
     await page.goto(`${baseUrl}/route-that-does-not-exist`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Page Not Found' }).waitFor();
     await page.getByRole('link', { name: 'Back to Dashboard' }).click();

@@ -33,3 +33,38 @@
 .model-drill .hero-product-country-row { grid-template-columns: min(42%, 106px) 1fr 46px; }
 .model-drill .hero-product-country-row span, .model-drill .hero-product-country-row strong { font-size: 11px; }
 .model-drill .hero-product-country-list { max-height: none; overflow: visible; }
+
+.ts-stage, .ts-origin { display: contents; }
+.app-root:has(.dashboard-appearance[data-theme=eva]) .ts-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  & > * { grid-area: 1 / 1; min-width: 0; }
+  & .ts-origin { display: flex; flex-direction: column; gap: 8px; }
+  & .model-drill {
+    display: grid; align-items: start; position: relative; z-index: 1;
+    margin: 0; scroll-margin-top: calc(144px + var(--candidate-banner-height, 0px));
+  }
+  & .model-drill > section { min-width: 0; }
+  & .model-drill:not(.is-open) { align-items: center; background: none; border: 0; box-shadow: none; }
+  & .model-drill:not(.is-open) > section {
+    width: min(97%, 710px); margin: auto; background:linear-gradient(130deg,#fffffff2,#ecf6ffe0);
+    border: 1px solid #ffffffc4; border-radius:21px; box-shadow:0 14px 40px #0b2a4c24,var(--glass-edge);
+  }
+  & .model-drill ~ .ts-origin {
+    opacity: 0; visibility: hidden; transform: translateY(-16px) scale(1.025); pointer-events: none; interactivity: inert;
+  }
+  & .model-drill:not(.is-open) ~ .ts-origin { opacity:.24; visibility: visible; }
+  & .model-drill .hero-product-distribution-card { padding: 0; min-width: 0; overflow: hidden; }
+  @media (prefers-reduced-motion: no-preference) {
+    & .ts-origin { transition: opacity .22s, transform .28s, visibility .22s; }
+    & .model-drill, & .drill-result { animation: eva-enter .28s ease-out; }
+    & :is(.model-drill:not(.is-open) nav button, .hero-product-distribution-card) {
+      animation: eva-gather .39s cubic-bezier(.17,.78,.28,1.08) backwards;
+      &:first-child { --from: -24px; }
+      &:last-child { --from: 24px; }
+    }
+  }
+}
+@keyframes eva-gather {
+  from { opacity: 0; transform: translate(var(--from, 0), 18px) scale(.97); }
+}

@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import { Link, useLocation } from "react-router-dom";
 
 import { useAuth } from "../contexts/AuthContext";
+import { DashboardAppearance } from "./DashboardAppearance";
 import { warmPage } from "../pageImports";
 import {
   filterMenuByRole,
@@ -242,6 +243,8 @@ export function MegaMenu() {
           )}
         </div>
       </nav>
+      {(location.pathname === "/" || location.pathname === "/dashboard") && user &&
+        <DashboardAppearance key={user.username} username={user.username} />}
 
       {navOpen && <div className="mega-menu-overlay" onClick={() => setNavOpen(false)} aria-hidden="true" />}
       <aside id="primary-navigation" className={`mega-menu-drawer${navOpen ? " is-open" : ""}`} aria-hidden={!navOpen}>
