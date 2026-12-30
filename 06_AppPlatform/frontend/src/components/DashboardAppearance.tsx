@@ -41,7 +41,7 @@ export function DashboardAppearance({ username }: { username: string }): ReactEl
         try { await photo.decode?.(); } catch { return; }
         if (current) setReady(photo.src);
       };
-      photo.src = "/dashboard/ch/" + scene + "-" + width + ".webp";
+      photo.src = "/intro/ch/" + scene + "-" + width + ".webp";
     }
     if (document.hidden) document.addEventListener("visibilitychange", load);
     else load();
