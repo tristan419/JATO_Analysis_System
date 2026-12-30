@@ -2122,12 +2122,14 @@ export function DashboardPage() {
               {drillModels.map(model => <option key={model}>{model}</option>)}
             </select>
           </div>}
+          <div className="ts-stage">
           {modelLines && drill && drillModels.length > 0 && <ModelDrillDialog
             model={drillModels.includes(drill) ? drill : drillModels[0]} models={drillModels}
             filters={drillFilters} range={drillRange} pending={groupedLoading || groupedScope !== filterTimeScopeKey} onModel={openDrill}
             grain={groupedGrain} ytd={activeTab === "ytd"} renderPrices={renderVersionBubbles}
             onClose={() => setDrill(undefined)}
           />}
+          <div className="ts-origin">
           {isGrouped && allSeriesNames.length > 0 && (() => {
             const isPt = tsGroupDim === "\u52a8\u603b\u89c4\u6574";
             return (
@@ -2340,6 +2342,8 @@ export function DashboardPage() {
             </details>
           )}
 
+          </div>
+          </div>
           </div>
         </div>
 

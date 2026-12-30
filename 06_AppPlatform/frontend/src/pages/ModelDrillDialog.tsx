@@ -41,6 +41,19 @@ export function ModelDrillDialog({ model, models, filters, range, grain, ytd, pe
   const countries = filters["国家"]?.map(englishLabel) ?? [];
   const scope = view === "markets" || !countries.length ? "All markets" : countries.length > 2 ? countries.length + " markets" : countries.join(" · ");
 
+  function close(): void {
+    const node = panel.current;
+    if (!node || !document.querySelector(".eva-backdrop") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      onClose();
+      return;
+    }
+    if (node.inert) return;
+    node.inert = true;
+    const exit = node.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(10px) scale(.975)" }],
+      { duration: 150, easing: "ease-in", fill: "forwards" });
+    exit.onfinish = () => { if (node.isConnected) onClose(); };
+  }
+
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
     panel.current?.scrollIntoView({ block: "nearest" });
@@ -114,7 +127,7 @@ export function ModelDrillDialog({ model, models, filters, range, grain, ytd, pe
       if (!periods.some(p => p.values.some(v => v))) continue;
       periods.forEach(({ labels, values }, i) => traces.push({
         type: "scatter", mode: "text+lines+markers", name: name + (comparison ? " · " + labels[0].slice(0, 4) : ""),
-        x: periods[0].labels, y: values, customdata: labels, line: { dash: i === 2 ? "dot" : i ? "dash" : "solid" },
+        x: periods[0].labels, y: values, customdata: labels, marker: { symbol: ["circle", "diamond", "square"][i] },
         text: values.map(v => v ? v.toLocaleString("en-US") : ""), textposition: "top center",
         hovertemplate: "%{customdata} · %{y:,.0f}<extra>%{fullData.name}</extra>",
       }));
@@ -132,19 +145,22 @@ export function ModelDrillDialog({ model, models, filters, range, grain, ytd, pe
 
   return <div ref={panel} className={"model-drill" + (view ? " is-open" : "")}
     role="region" tabIndex={-1} aria-label={focus + " model details"}
-    onKeyDown={e => { if (e.key === "Escape") onClose(); }}>
+    onClick={e => {
+      if (e.target instanceof Element && !e.target.closest("button, a, input, select, label, [role=button], .js-plotly-plot")) close();
+    }}
+    onKeyDown={e => { if (e.key === "Escape") close(); }}>
     <section>
       <header>
         <div><span className="panel-kicker">03 / {scope} · {windowLabel}</span>
           <h3>{view === "markets" ? "Sales by market" : focus}</h3></div>
-        <button className="btn btn-secondary btn-sm" onClick={onClose}>Back to models</button>
+        <button className="btn btn-secondary btn-sm" onClick={close}>Back to models</button>
       </header>
       <nav>{(Object.keys(views) as View[]).map(key =>
         <button key={key} aria-pressed={view === key} onClick={() => select(key)}>
           {views[key]}
           {!view && <small>{{ trends: "Sales over time", prices: "Length × MSRP · size = sales", markets: "All markets · by model" }[key]}</small>}
         </button>)}</nav>
-      {pending ? <p role="status">Updating selection…</p> : error ? <p role="alert">{error}</p> : data ? details(data) : view && <p role="status">Loading {views[view]}…</p>}
+      {pending ? <p role="status">Updating selection…</p> : error ? <p role="alert">{error}</p> : data ? <div key={data.view} className="drill-result">{details(data)}</div> : view && <p role="status">Loading {views[view]}…</p>}
     </section>
   </div>;
 }
