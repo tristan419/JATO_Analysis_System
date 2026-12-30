@@ -3,7 +3,7 @@ import threading
 from fastapi import APIRouter, Depends, HTTPException, Response
 
 from app.api.cache_headers import set_strong_json_cache_headers
-from app.api.market_query_schemas import MarketExport, MarketQuery
+from app.api.market_query_schemas import ChartTable, MarketExport, MarketQuery
 from app.api.schemas import (
     AdvancedChartRequest,
     AnalysisRequest,
@@ -26,7 +26,7 @@ from app.core.config import (
 )
 from app.core.security import UserContext, get_authenticated_user, is_admin, optional_viewer
 from app.services.assistant_analysis_service import run_assistant_analysis
-from app.services.market_query_export import export_market_query
+from app.services.market_query_export import MIME, export_chart_table, export_market_query
 from app.services.market_query_service import market_query
 from app.services.query_service import (
     export_detail_csv,
@@ -94,6 +94,14 @@ def export_market_query_v2(payload: MarketExport, user: UserContext = Depends(ge
         "Cache-Control": "private, no-store",
         "X-Ojeur-Dataset-Version": metadata["datasetVersion"],
         "X-Ojeur-Query-ID": metadata["queryId"],
+    })
+
+
+@router.post("/chart-xlsx")
+def chart_xlsx(payload: ChartTable, _=Depends(get_authenticated_user)) -> Response:
+    return Response(content=export_chart_table(payload), media_type=MIME["xlsx"], headers={
+        "Content-Disposition": 'attachment; filename="OJEUR.xlsx"',
+        "Cache-Control": "private, no-store",
     })
 
 

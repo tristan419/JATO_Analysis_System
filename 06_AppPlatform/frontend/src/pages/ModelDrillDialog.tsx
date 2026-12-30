@@ -2,6 +2,8 @@ import { lazy, Suspense, useEffect, useRef, useState, type ReactElement } from "
 import type { Data } from "plotly.js";
 import { dashboardApi } from "../api/dashboard";
 import { LazyPlotlyChart } from "../components/LazyPlotlyChart";
+import { ChartExcelButton, chartMatrix, type SeriesColumn } from "../components/ChartExcelButton";
+import { compareTimeLabels } from "../utils/timeFormatting";
 import type { TimeRange } from "../components/TimeAxis";
 import type { GroupedTimeSeriesItem, HeroProductDistributionPage, ModelVersionItem, ModelVersionsResponse } from "../types";
 import { englishLabel } from "../utils/englishLabel";
@@ -99,7 +101,25 @@ export function ModelDrillDialog({ model, models, filters, range, grain, ytd, pe
     if (result.view === "markets") {
       const { distribution } = result;
       if (!distribution.items.length) return <p>No sales for these models in this period.</p>;
+      const hasUnknown = distribution.items.some(item => item.countries.some(c => c.driveMix.other > 0));
+      const seriesName = (item: typeof distribution.items[number]): string =>
+        distribution.items.some(other => other.model === item.model && other.brand !== item.brand)
+          ? item.brand + " " + item.model : item.model;
       return <Suspense fallback={<p>Loading markets…</p>}>
+        <ChartExcelButton filename="03-markets" table={() => ({
+          ...chartMatrix("Market", distribution.countries, distribution.items.map(item => ({
+            name: seriesName(item),
+            labels: item.countries.map(c => c.country), values: item.countries.map(c => c.sales),
+          }))),
+          breakdown: {
+            headers: ["Model · Market", "2WD", "4WD", ...(hasUnknown ? ["Unspecified"] : [])],
+            rows: distribution.items.flatMap(item => item.countries.map(({ country, driveMix }) => [
+              seriesName(item) + " · " + country,
+              (driveMix.front ?? 0) + (driveMix.rear ?? 0), driveMix["4x4"] ?? 0,
+              ...(hasUnknown ? [driveMix.other ?? 0] : []),
+            ])),
+          },
+        })} />
         <label><input type="checkbox" checked={aligned} onChange={e => setAligned(e.target.checked)} /> Align countries</label>
         <DistributionSlide variant="top" page={{ title: "Models by market", distribution, models: [] }}
           layout={aligned ? "aligned" : "ranked"} windowLabel={windowLabel}
@@ -110,6 +130,10 @@ export function ModelDrillDialog({ model, models, filters, range, grain, ytd, pe
     if (result.view === "prices") {
       const { items, unplottedSales, missingFields } = result.prices;
       return <>
+        {items.length > 0 && <ChartExcelButton filename="03-version-prices" table={() => ({
+          headers: ["Version", "Length (mm)", "MSRP", "Sales"],
+          rows: items.map(v => [v.Version, v.Length, v.MSRP, v.Sales]),
+        })} />}
         {unplottedSales ? <p role="status">{unplottedSales.toLocaleString("en-US")} units not plotted: missing {missingFields?.join(" / ")}. View trends for all sales.</p> : null}
         {items.length ? renderPrices(items, true) : !unplottedSales && <p>No sales for this period.</p>}
       </>;
@@ -120,20 +144,27 @@ export function ModelDrillDialog({ model, models, filters, range, grain, ytd, pe
       versions.get(item.series)!.push(item);
     }
     const traces: Data[] = [];
+    const series: SeriesColumn[] = [];
     for (const [name, points] of versions) {
       const comparison = range && (grain === "yoy" || grain === "yoy3")
         ? compareMonthlySales(points, range, ytd, false, grain === "yoy3" ? 3 : 2) : null;
       const periods = comparison?.periods ?? [{ labels: points.map(p => p.time), values: points.map(p => p.value) }];
       if (!periods.some(p => p.values.some(v => v))) continue;
-      periods.forEach(({ labels, values }, i) => traces.push({
-        type: "scatter", mode: "text+lines+markers", name: name + (comparison ? " · " + labels[0].slice(0, 4) : ""),
-        x: periods[0].labels, y: values, customdata: labels, marker: { symbol: ["circle", "diamond", "square"][i] },
-        text: values.map(v => v ? v.toLocaleString("en-US") : ""), textposition: "top center",
-        hovertemplate: "%{customdata} · %{y:,.0f}<extra>%{fullData.name}</extra>",
-      }));
+      periods.forEach(({ labels, values }, i) => {
+        const title = name + (comparison ? " · " + labels[0].slice(0, 4) : "");
+        series.push({ name: title, labels: periods[0].labels, values });
+        traces.push({
+          type: "scatter", mode: "text+lines+markers", name: title,
+          x: periods[0].labels, y: values, customdata: labels, marker: { symbol: ["circle", "diamond", "square"][i] },
+          text: values.map(v => v ? v.toLocaleString("en-US") : ""), textposition: "top center",
+          hovertemplate: "%{customdata} · %{y:,.0f}<extra>%{fullData.name}</extra>",
+        });
+      });
     }
     if (!traces.length) return <p>No sales in this period.</p>;
     return <>
+      <ChartExcelButton filename="03-version-trends" table={() => chartMatrix("Period",
+        [...new Set(series.flatMap(col => col.labels))].sort(compareTimeLabels), series)} />
       {Array.from(versions.keys()).some(label => label.includes("Unspecified version")) &&
         <p>Unspecified version: registrations without a reported trim are counted together.</p>}
       <LazyPlotlyChart data={traces} height={420} layout={{

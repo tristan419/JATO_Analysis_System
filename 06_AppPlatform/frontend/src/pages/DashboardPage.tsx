@@ -1,4 +1,5 @@
 import { ModelDrillDialog } from "./ModelDrillDialog";
+import { ChartExcelButton, chartMatrix, type ChartTable } from "../components/ChartExcelButton";
 import { englishLabel } from "../utils/englishLabel";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -416,23 +417,54 @@ function DeferredDashboardChartPlaceholder({ height, onActivate }: { height: num
 }
 
 /* ── filter component ──────────────────────────────── */
-function DashboardQuickSearch() {
-  const { applyQuickSearch, optionsSyncPending, filtersReady } = useSharedFilterScope();
+function DashboardQuickSearch(): React.ReactElement {
+  const { applyQuickSearch, resetFilters, filtersReady } = useSharedFilterScope();
   const [error, setError] = useState("");
-  return <form className="filter-card" onSubmit={event => {
-    event.preventDefault();
-    const query = String(new FormData(event.currentTarget).get("query") ?? "");
+  const timer = useRef<number | undefined>(undefined);
+  const searched = useRef(false);
+  const cancel = (): void => window.clearTimeout(timer.current);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  function apply(input: HTMLInputElement): void {
+    cancel();
+    const query = input.value.trim();
     setError("");
-    void applyQuickSearch(query).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to search."));
+    if (!query) {
+      if (searched.current) resetFilters();
+      searched.current = false;
+      return;
+    }
+    searched.current = true;
+    void applyQuickSearch(query).catch((e: unknown) => {
+      if (input.value.trim() === query) setError(e instanceof Error ? e.message : "Unable to search.");
+    });
+  }
+
+  function schedule(input: HTMLInputElement): void {
+    cancel();
+    setError("");
+    timer.current = window.setTimeout(() => apply(input), 350);
+  }
+
+  return <form id="dashboard-quick-search" className="filter-card" onReset={() => {
+    cancel();
+    searched.current = false;
+    setError("");
+  }} onSubmit={event => {
+    event.preventDefault();
+    const input = event.currentTarget.elements.namedItem("query");
+    if (input instanceof HTMLInputElement && !input.disabled) apply(input);
   }}>
     <label className="filter-card-title" htmlFor="dashboard-search">Quick search</label>
-    <input id="dashboard-search" type="search" name="query" className="filter-search" required
-      placeholder="Sweden, SUV A0, BEV, Volvo" onChange={() => setError("")} />
-    <div className="filter-actions">
-      <button type="submit" className="filter-action-btn" disabled={!filtersReady || optionsSyncPending}>Apply filters</button>
-    </div>
+    <input id="dashboard-search" type="search" name="query" className="filter-search" disabled={!filtersReady}
+      placeholder="Sweden, SUV A0, BEV, Volvo"
+      onCompositionStart={cancel} onCompositionEnd={event => schedule(event.currentTarget)}
+      onChange={event => {
+        if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;
+        schedule(event.currentTarget);
+      }} />
     <div className="filter-sidebar-hint">{error ? <span role="alert">{error}</span>
-      : "Comma-separated markets, segments, powertrains, brands or models. Enter replaces filters."}</div>
+      : "Separate filters with commas. Applies automatically or press Enter."}</div>
   </form>;
 }
 
@@ -1755,6 +1787,27 @@ export function DashboardPage() {
     : isShareGrouped ? value.toFixed(tsExport.decimalPlaces) + "%" : value.toLocaleString("en-US");
   const periodLabels = comparisons[0]?.periods.map(({ labels }) =>
     labels.length === 1 ? labels[0] : labels[0] + " – " + labels.at(-1)) ?? [];
+  const seriesLabels = periodTotal ? [...periodLabels].reverse()
+    : comparisons[0]?.periods[0].labels ?? (isGrouped ? groupedTimeLabels : singleTimeLabels);
+  const seriesPoints = (name: string) => isGrouped ? filteredGrouped.filter(p => p.series === name) : aggregatedSingle;
+  function timeSeriesTable(): ChartTable {
+    if (chartType === "rank") return {
+      headers: [groupLabel, isShareGrouped ? "Share (%)" : "Sales"],
+      rows: rankingSliced.map(row => [englishLabel(row.name), row.volume]),
+      percentages: isShareGrouped,
+    };
+    const labels = seriesLabels;
+    const series = timeSeriesExportSeriesNames.flatMap((name, i) => {
+      const periods = comparisons[i]?.periods;
+      if (periods && periodTotal) return [{ name: englishLabel(name), labels, values: periods.map(p => p.value).reverse() }];
+      if (periods) return periods.map(p => ({
+        name: englishLabel(name) + " · " + p.labels[0].slice(0, 4), labels, values: p.values,
+      }));
+      const points = seriesPoints(name);
+      return [{ name: englishLabel(name), labels: points.map(p => p.time), values: points.map(p => p.value) }];
+    });
+    return { ...chartMatrix("Period", labels, series), percentages: isShareGrouped };
+  }
   const yearSelector = comparing && (
     <label>Compare <select aria-label="Comparison years" value={comparisonYears}
       onChange={e => setComparisonYears(e.target.value === "3" ? 3 : 2)}>
@@ -1886,7 +1939,7 @@ export function DashboardPage() {
           </div>
 
           <div className="dashboard-sidebar-toolbar">
-            <button className="btn btn-sm btn-secondary" onClick={resetFilters}>{"Reset filters"}</button>
+            <button type="reset" form="dashboard-quick-search" className="btn btn-sm btn-secondary" onClick={resetFilters}>{"Reset filters"}</button>
             <Link className="btn btn-sm btn-primary" to={specificationHref}>{"Specifications"}</Link>
           </div>
 
@@ -2071,6 +2124,11 @@ export function DashboardPage() {
           <div className="chart-header">
             <div className="tab-bar" style={{ flexWrap: "wrap" }}>{timeTabs}</div>
             <div className="chart-controls" style={{ flexWrap: "wrap" }}>
+              <ChartExcelButton filename={"03-" + activeTab + "-" + chartType} table={timeSeriesTable}
+                disabled={optionsSyncPending || !chartRuntimeReady || (isGrouped
+                  ? groupedLoading || groupedScope !== filterTimeScopeKey || !filteredGrouped.length || !visibleSeries.length
+                  : loading || !aggregatedSingle.length) || (chartType === "rank" && !rankingSliced.length)
+                  || ((periodTotal || comparing) && !comparisons.length)} />
               <div className="tab-bar">
                 <button className={"tab-btn"+(tsMode==="总和"?" active":"")} onClick={()=>selectTsMode("总和")}>Total</button>
                 <button className={"tab-btn"+(tsMode==="分组"?" active":"")} onClick={()=>selectTsMode("分组")}>Grouped</button>
@@ -2166,9 +2224,7 @@ export function DashboardPage() {
           )}
 
           {chartRuntimeReady && chartType !== "rank" && (isGrouped ? filteredGrouped.length : aggregatedSingle.length) > 0 && ((!comparing && !periodTotal) || comparisons.length > 0) && (() => {
-            const labels = periodTotal
-              ? [...periodLabels].reverse()
-              : comparisons[0]?.periods[0].labels ?? (isGrouped ? groupedTimeLabels : singleTimeLabels);
+            const labels = seriesLabels;
             const traces = timeSeriesExportSeriesNames.flatMap((name, i): Data[] => {
               const c = resolveTimeSeriesSeriesColor(name, isGrouped ? allSeriesNames.indexOf(name) : 0,
                 tsPalette, isGrouped && tsGroupDim === "动总规整", tsExport.seriesColors,
@@ -2182,7 +2238,7 @@ export function DashboardPage() {
                   ...(!isGrouped && { text: totals.map(formatPeriodValue), textposition: "auto" }),
                 }];
               }
-              const data = isGrouped ? filteredGrouped.filter(item => item.series === name) : aggregatedSingle;
+              const data = seriesPoints(name);
               return (comparison?.periods ?? [null]).map((entry, offset) => {
                 const period = entry?.labels;
                 const base = {
@@ -2327,6 +2383,12 @@ export function DashboardPage() {
               <summary>
                 {`Others includes ${othersDetail.length} groups`}
               </summary>
+              <ChartExcelButton filename="03-others" disabled={groupedLoading || optionsSyncPending}
+                table={() => ({ headers: ["Name", "Sales"],
+                  rows: othersDetail.map(d => [englishLabel(d.name), d.sales]),
+                  breakdown: { headers: ["Name", "Share"], percentages: true,
+                    rows: othersDetail.map(d => [englishLabel(d.name), d.share * 100]) },
+                })} />
               <div className="analysis-table-wrap">
                 <table className="data-table">
                   <thead><tr><th>{"Name"}</th><th>{"Sales"}</th><th>{"Share"}</th></tr></thead>

@@ -724,6 +724,19 @@ async function main() {
     await detail.locator('header').click({ position: { x: 1, y: 1 } });
     await detail.waitFor({ state: 'detached' });
     assert.equal(await series.getByLabel('Group by').inputValue(), 'Model');
+
+    const quickSearch = page.getByRole('searchbox', { name: 'Quick search' });
+    const beforeSearch = counters.overview;
+    const search = page.waitForResponse(r => r.url().endsWith('/analysis/overview') && r.request().method() === 'POST');
+    await quickSearch.fill('Germany, BMW');
+    await quickSearch.fill('France，X3');
+    assert.deepEqual((await search).request().postDataJSON().filters, { '国家': ['法国'], Model: ['X3'] });
+    await page.waitForURL(url => url.searchParams.get('model') === 'X3');
+    assert.equal(counters.overview, beforeSearch + 1);
+    assert.equal(await quickSearch.inputValue(), 'France，X3');
+    await quickSearch.clear();
+    await page.waitForURL(url => !url.searchParams.has('model'));
+
     await page.goto(`${baseUrl}/route-that-does-not-exist`, { waitUntil: 'networkidle' });
     await page.getByRole('heading', { name: 'Page Not Found' }).waitFor();
     await page.getByRole('link', { name: 'Back to Dashboard' }).click();
@@ -783,6 +796,7 @@ async function main() {
         'dashboard_chart_download_overlaps_filter_boot',
         'dashboard_ytd_and_same_months_yoy',
         'dashboard_three_year_powertrain_stacks',
+        'dashboard_quick_search_auto_apply_and_clear',
         'dashboard_period_bars_follow_month_slider_yoy_and_ytd',
         'dashboard_responsive_headings_and_floating_window_sync',
         'dashboard_cold_export_drawer_fits_after_lazy_load',

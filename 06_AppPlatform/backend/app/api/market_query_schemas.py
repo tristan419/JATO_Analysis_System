@@ -14,6 +14,16 @@ class MarketInput(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
+class ChartSheet(MarketInput):
+    headers: list[Annotated[str, Field(min_length=1, max_length=512)]] = Field(min_length=2, max_length=16384)
+    rows: list[list[Annotated[str, Field(max_length=2048)] | int | float | None]] = Field(min_length=1)
+    percentages: bool = False
+
+
+class ChartTable(ChartSheet):
+    breakdown: ChartSheet | None = None
+
+
 class MarketFilters(MarketInput):
     countries: list[Name] | None = Field(default=None, max_length=100)
     time_range: AssistantAnalysisRange | None = None
