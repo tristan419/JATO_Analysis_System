@@ -1,3 +1,4 @@
+import { ModelDrillDialog } from "./ModelDrillDialog";
 import { englishLabel } from "../utils/englishLabel";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -23,7 +24,7 @@ import type { OverviewResponse, TimeSeriesPoint, GroupedTimeSeriesItem, ModelVer
 import { LazyPlotlyChart as PlotlyChart, preloadPlotlyChartRuntime } from "../components/LazyPlotlyChart";
 import { TimeAxis, type TimeRange } from "../components/TimeAxis";
 import { DEFAULT_EXPORT, applyExportToLayout, getExportPalette, applyDataLabelsToTraces, applySeriesColors, buildExportLabelModeOptions, withExportLabels, type ExportLabelOverlapStrategy, type ExportSettings } from "../components/ExportPanelHelpers";
-import { buildBubbleSizing } from "../utils/bubbleSizing";
+import { buildBubbleSizing, filterOverlappingLabels } from "../utils/bubbleSizing";
 import { DEFAULT_POWERTRAINS, fuelFamilyColor, normalizePowertrainName, seriesColor } from "../utils/colors";
 import { getCachedPageValue, setCachedPageValue } from "../utils/pageCache";
 import { buildCategoryAxis, formatCompactBarLabel } from "../utils/plotlyDefaults";
@@ -71,6 +72,7 @@ const DASHBOARD_CHART_RUNTIME_IDLE_TIMEOUT_MS = 4_000;
 const DASHBOARD_HEAVY_QUERY_MIN_DELAY_MS = 10_000;
 const DEFAULT_ADVANCED_EXPORT: ExportSettings = {
   ...DEFAULT_EXPORT,
+  dataLabelMode: "value",
   dataLabelOverlapStrategy: "smart_top",
 };
 const ADVANCED_BUBBLE_LABEL_OPTIONS: Array<{ value: ExportLabelOverlapStrategy; label: string }> = [
@@ -84,6 +86,7 @@ type DashboardBubbleLabelMode = "all" | "smart_top" | "selected" | "clean";
 interface DashboardBubbleLabelInfo {
   key: string;
   text: string;
+  side?: "left" | "right";
   x: number;
   y: number;
   sales: number;
@@ -135,31 +138,6 @@ function buildSalesOpacityValues(values: number[]): number[] {
   return values.map((value) => salesOpacity(value, minSales, maxSales));
 }
 
-function filterDashboardBubbleLabelOverlap(
-  labels: DashboardBubbleLabelInfo[],
-  xRange: number,
-  yRange: number,
-): Set<string> {
-  const hidden = new Set<string>();
-  if (labels.length <= 1) return hidden;
-  const placed: Array<{ x: number; y: number }> = [];
-  const sorted = [...labels].sort((a, b) => b.priority - a.priority || b.sales - a.sales);
-  const xThreshold = xRange * 0.022;
-  const yThreshold = yRange * 0.028;
-  sorted.forEach((label) => {
-    const x = label.x + label.jitterX;
-    const y = label.y + label.jitterY;
-    const overlaps = placed.some(
-      (point) => Math.abs(point.x - x) < xThreshold && Math.abs(point.y - y) < yThreshold,
-    );
-    if (overlaps) {
-      hidden.add(label.key);
-      return;
-    }
-    placed.push({ x, y });
-  });
-  return hidden;
-}
 
 function buildDashboardBubbleLabelTraces(
   items: DashboardBubbleLabelInfo[],
@@ -171,25 +149,30 @@ function buildDashboardBubbleLabelTraces(
   if (visibleCandidates.length === 0) return [];
   const xValues = visibleCandidates.map((item) => item.x);
   const yValues = visibleCandidates.map((item) => item.y);
-  const hidden = filterDashboardBubbleLabelOverlap(
-    visibleCandidates,
+  const hidden = filterOverlappingLabels(
+    visibleCandidates.map(item => ({ ...item, x: item.x + item.jitterX, y: item.y + item.jitterY })),
     Math.max(...xValues) - Math.min(...xValues) || 1,
     Math.max(...yValues) - Math.min(...yValues) || 1,
   );
   const visible = visibleCandidates.filter((item) => !hidden.has(item.key));
-  return [3, 2, 1, 0].flatMap((priority) => {
-    const priorityItems = visible.filter((item) => item.priority === priority);
-    if (priorityItems.length === 0) return [];
+  const groups = new Map<string, DashboardBubbleLabelInfo[]>();
+  for (const label of visible) {
+    const key = label.priority + ":" + (label.side ?? "center");
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(label);
+  }
+  return Array.from(groups.values(), priorityItems => {
+    const { priority, side } = priorityItems[0];
     const style = DASHBOARD_BUBBLE_LABEL_STYLE[priority];
-    return [{
+    return {
       type: "scatter",
       mode: "text",
       name: `label-p${priority}`,
       showlegend: false,
       x: priorityItems.map((item) => item.x + item.jitterX),
       y: priorityItems.map((item) => item.y + item.jitterY),
-      text: priorityItems.map((item) => item.text),
-      textposition: "top center",
+      text: priorityItems.map(({ text, side }) => side === "left" ? text + "\u2003\u2003" : side === "right" ? "\u2003\u2003" + text : text),
+      textposition: side === "left" ? "middle left" : side === "right" ? "middle right" : "top center",
       textfont: {
         size: Math.max(7, fontSize + style.sizeOffset),
         color: style.color,
@@ -197,7 +180,7 @@ function buildDashboardBubbleLabelTraces(
       cliponaxis: false,
       customdata: priorityItems.map((item) => [item.series, item.sales, item.key]),
       hoverinfo: "skip",
-    } as Data];
+    } as Data;
   });
 }
 
@@ -433,6 +416,26 @@ function DeferredDashboardChartPlaceholder({ height, onActivate }: { height: num
 }
 
 /* ── filter component ──────────────────────────────── */
+function DashboardQuickSearch() {
+  const { applyQuickSearch, optionsSyncPending, filtersReady } = useSharedFilterScope();
+  const [error, setError] = useState("");
+  return <form className="filter-card" onSubmit={event => {
+    event.preventDefault();
+    const query = String(new FormData(event.currentTarget).get("query") ?? "");
+    setError("");
+    void applyQuickSearch(query).catch((e: unknown) => setError(e instanceof Error ? e.message : "Unable to search."));
+  }}>
+    <label className="filter-card-title" htmlFor="dashboard-search">Quick search</label>
+    <input id="dashboard-search" type="search" name="query" className="filter-search" required
+      placeholder="Sweden, SUV A0, BEV, Volvo" onChange={() => setError("")} />
+    <div className="filter-actions">
+      <button type="submit" className="filter-action-btn" disabled={!filtersReady || optionsSyncPending}>Apply filters</button>
+    </div>
+    <div className="filter-sidebar-hint">{error ? <span role="alert">{error}</span>
+      : "Comma-separated markets, segments, powertrains, brands or models. Enter replaces filters."}</div>
+  </form>;
+}
+
 /* ── Main Dashboard ────────────────────────────────── */
 export function DashboardPage() {
   const currentSearch = typeof window !== "undefined" ? window.location.search : "";
@@ -458,6 +461,7 @@ export function DashboardPage() {
     setSidebarCollapsed,
     buildFilterPayload,
     filterPayloadStr,
+    applySelections,
     onFilterChange,
     resetFilters,
   } = useSharedFilterScope();
@@ -487,6 +491,7 @@ export function DashboardPage() {
     () => ensureArray(cachedPage?.groupedItems),
   );
   const [groupedLoading, setGroupedLoading] = useState(false);
+  const [groupedScope, setGroupedScope] = useState("");
   const [chartRuntimeReady, setChartRuntimeReady] = useState(false);
   const [heavyQueriesReady, setHeavyQueriesReady] = useState(false);
   const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(() => new Set(cachedPage?.hiddenSeries ?? []));
@@ -598,7 +603,8 @@ export function DashboardPage() {
   );
 
   /* export settings (one per chart section) */
-  const [tsExport, setTsExport] = useState<ExportSettings>(() => cachedPage?.tsExport ?? { ...DEFAULT_EXPORT });
+  const [tsExport, setTsExport] = useState<ExportSettings>(() => cachedPage?.tsExport ?? { ...DEFAULT_EXPORT, dataLabelMode: "value" });
+  const [drill, setDrill] = useState<string>();
   const [deckExportDrawerOpen, setDeckExportDrawerOpen] = useState(false);
   const [deckControlDrawerOpen, setDeckControlDrawerOpen] = useState(false);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -630,8 +636,8 @@ export function DashboardPage() {
     try { localStorage.setItem("dashboard-deck-layouts", JSON.stringify(deckLayouts)); } catch {}
   }, [deckLayouts]);
   const [advExport, setAdvExport] = useState<ExportSettings>(() => cachedPage?.advExport ?? { ...DEFAULT_ADVANCED_EXPORT });
-  const [mvExport, setMvExport] = useState<ExportSettings>(() => cachedPage?.mvExport ?? { ...DEFAULT_EXPORT });
-  const [pmExport, setPmExport] = useState<ExportSettings>(() => cachedPage?.pmExport ?? { ...DEFAULT_EXPORT });
+  const [mvExport, setMvExport] = useState<ExportSettings>(() => cachedPage?.mvExport ?? { ...DEFAULT_EXPORT, dataLabelMode: "series" });
+  const [pmExport, setPmExport] = useState<ExportSettings>(() => cachedPage?.pmExport ?? { ...DEFAULT_EXPORT, dataLabelMode: "sales" });
   const tsChartRef = useRef<HTMLDivElement | null>(null);
   const advChartRef = useRef<HTMLDivElement | null>(null);
   const advRequestAbortRef = useRef<AbortController | null>(null);
@@ -829,6 +835,7 @@ export function DashboardPage() {
           }, { signal: controller.signal });
           if (!cancelled) {
             setGroupedItems(ensureArray(r.items));
+            setGroupedScope(filterTimeScopeKey);
             setHiddenSeries(new Set());
             setOthersDetail(ensureArray(r.others_detail));
           }
@@ -841,7 +848,7 @@ export function DashboardPage() {
         clearTimeout(timer);
         setGroupedLoading(false);
       };
-  }, [tsMode, tsGroupDim, tsShareSplit, groupedGrain, groupedLimit, tsIncludeOthers, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload]);
+  }, [tsMode, tsGroupDim, tsShareSplit, groupedGrain, groupedLimit, tsIncludeOthers, filterPayloadStr, columns.length, chartRuntimeReady, timeRangePayload, filterTimeScopeKey]);
 
   /* advanced chart */
   async function loadAdvChart() {
@@ -1763,6 +1770,96 @@ export function DashboardPage() {
   );
   const stacked = isGrouped && !isShareGrouped;
   const monthlyStacks = stacked && comparing && chartType === "bar";
+  const modelLines = isGrouped && tsGroupDim === "Model" && chartType === "line";
+  const drillable = modelLines && !groupedLoading && !optionsSyncPending;
+  const drillModels = useMemo(() => visibleSeries.filter(name => !["其他", "未标注", "?", ""].includes(name)), [visibleSeries]);
+  const drillStart = timeRangePayload?.start ?? timeLabels[0];
+  const drillEnd = timeRangePayload?.end ?? timeLabels[timeLabels.length - 1];
+  const drillRange = useMemo(() => drillStart && drillEnd ? { start: drillStart, end: drillEnd } : undefined, [drillStart, drillEnd]);
+  const drillFilters = useMemo(() => JSON.parse(filterPayloadStr) as Record<string, string[]>, [filterPayloadStr]);
+  function openDrill(model: string): void {
+    if (drillModels.includes(model)) setDrill(model);
+  }
+
+  function renderVersionBubbles(mvItems: ModelVersionItem[], drill = false): React.ReactElement {
+    const isPtBubble = !drill && mvColorBy === "Powertrain";
+    const category = (item: ModelVersionItem): string => drill ? item.Trim || item.Version : item[mvColorBy];
+    const cats = [...new Set(mvItems.map(category))];
+    const position = (r: ModelVersionItem) => r.Length + ":" + r.MSRP;
+    const atPosition = new Map<string, ModelVersionItem[]>();
+    for (const row of mvItems) {
+      const key = position(row);
+      if (!atPosition.has(key)) atPosition.set(key, []);
+      atPosition.get(key)!.push(row);
+    }
+    const mvBubbleSizing = buildBubbleSizing(
+      mvItems.map(r => r.Sales),
+      { maxDiameter: 24 * advBubbleScale, minDiameter: 4 },
+    );
+    const traces: Data[] = cats.map((cat, i) => {
+      const subset = mvItems.filter(r => category(r) === cat);
+      return withExportLabels({
+        x: subset.map(r => r.Length),
+        y: subset.map(r => r.MSRP),
+        text: subset.map(r => r.Version),
+        customdata: subset.map(r => [r.Trim, r.Powertrain, Math.round(r.Sales), r.Version,
+          atPosition.get(position(r))?.filter(other => other !== r)
+            .map(other => "<br>" + other.Version + " · " + other.Sales.toLocaleString("en-US") + " units").join(""),
+        ]),
+        type: "scatter",
+        mode: "markers",
+        name: cat,
+        marker: {
+          color: resolveAdvancedSeriesColor(
+            cat,
+            i,
+            cats.length,
+            mvPalette,
+            isPtBubble,
+            mvExport.seriesColors,
+            filterFocusedPowertrain,
+          ),
+          size: subset.map(r => Math.max(0, r.Sales)),
+          sizemode: mvBubbleSizing.sizemode,
+          sizeref: mvBubbleSizing.sizeref,
+          sizemin: mvBubbleSizing.sizemin,
+          opacity: 0.7,
+        },
+        hovertemplate: "<b>%{customdata[3]}</b><br>Trim: %{customdata[0]}<br>Powertrain: %{customdata[1]}<br>Length: %{x} mm<br>MSRP: %{y:,.2f}<br>Sales: %{customdata[2]}%{customdata[4]}<extra>%{fullData.name}</extra>",
+      } as Data, {
+        sales: subset.map(r => Math.round(r.Sales)),
+        value: subset.map(r => r.MSRP),
+        series: subset.map(r => r.Version),
+      }) as Data;
+    });
+    // Like Compare: place names separately, keeping the volume leader and price extremes first.
+    const showVersions = drill || mvExport.dataLabelMode === "series";
+    const prices = mvItems.map(item => item.MSRP);
+    const low = Math.min(...prices), high = Math.max(...prices);
+    const sameLength = mvItems.every(r => r.Length === mvItems[0].Length);
+    const priceOrder = new Map([...new Set(prices)].sort((a, b) => a - b).map((p, i) => [p, i]));
+    const data = showVersions ? [...traces, ...buildDashboardBubbleLabelTraces(
+      mvItems.map((item, i) => ({
+        key: String(i), text: item.Version + (atPosition.get(position(item))!.length > 1
+          ? " (+" + (atPosition.get(position(item))!.length - 1) + ")" : ""), series: category(item), sales: item.Sales,
+        x: item.Length, y: item.MSRP, jitterX: 0, jitterY: 0, showLabel: true,
+        side: sameLength ? (priceOrder.get(item.MSRP)! % 2 ? "left" : "right") : undefined,
+        priority: i === 0 || item.MSRP === low || item.MSRP === high ? 3 : 2,
+      })), "all", mvExport.labelFontSize ?? 11,
+    )] : applyDataLabelsToTraces(traces, mvExport);
+    return (
+      <div ref={drill ? undefined : el => { mvChartRef.current = el; }}>
+        <PlotlyChart
+          data={applySeriesColors(data, mvExport.seriesColors)}
+          layout={applyExportToLayout({
+            xaxis: { title: { text: "Length (mm)" }, ...(sameLength && { dtick: 1 }) },
+            yaxis: { title: { text: "MSRP" } },
+          }, mvExport)}
+          height={drill ? 420 : modelVersionDeckLayout.height}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="dashboard-layout" data-overview-ready={overview && !combinedError ? "" : undefined}
@@ -1778,9 +1875,7 @@ export function DashboardPage() {
         expandedTitle="Expand filters"
         collapsedTitle="Collapse filters"
       >
-          <div className="filter-sidebar-header">
-            <div className="filter-sidebar-hint">Filters are saved in the URL and carried over to Specifications.</div>
-          </div>
+          <DashboardQuickSearch />
           <div className="filter-card filter-summary-card">
             {sidebarSummaryItems.map((item) => (
               <div key={item.key} className="kpi-card">
@@ -1801,6 +1896,9 @@ export function DashboardPage() {
               label={label}
               options={optionsMap[key] ?? []}
               selected={selections[key]}
+              onBrowseModels={key === "model" && (!optionsMap.model?.length || selections.make.length || selections.origin.length)
+                ? () => void applySelections({ ...selections, origin: [], make: [], version: [] }, "model")
+                : undefined}
               onChange={(values) => void onFilterChange(key, values)}
               showSuvShortcut={key === "segment"}
               shortcuts={key === "origin" ? [{ label: "Chinese brands", values: ["中系", "中系2", "中国", "China", "Chinese", "CN"] }] : []}
@@ -2017,6 +2115,19 @@ export function DashboardPage() {
           )}
 
           {/* series pills (click to toggle visibility) */}
+          {modelLines && drillModels.length > 0 && <div className="ts-mode-hint">
+            Click a model line to explore versions, prices or sales by market.{" "}
+            <select aria-label="Explore model" value="" onChange={event => openDrill(event.target.value)}>
+              <option value="">Explore model…</option>
+              {drillModels.map(model => <option key={model}>{model}</option>)}
+            </select>
+          </div>}
+          {modelLines && drill && drillModels.length > 0 && <ModelDrillDialog
+            model={drillModels.includes(drill) ? drill : drillModels[0]} models={drillModels}
+            filters={drillFilters} range={drillRange} pending={groupedLoading || groupedScope !== filterTimeScopeKey} onModel={openDrill}
+            grain={groupedGrain} ytd={activeTab === "ytd"} renderPrices={renderVersionBubbles}
+            onClose={() => setDrill(undefined)}
+          />}
           {isGrouped && allSeriesNames.length > 0 && (() => {
             const isPt = tsGroupDim === "\u52a8\u603b\u89c4\u6574";
             return (
@@ -2073,6 +2184,7 @@ export function DashboardPage() {
               return (comparison?.periods ?? [null]).map((entry, offset) => {
                 const period = entry?.labels;
                 const base = {
+                  ...(drillable && { uid: "model" + i + "period" + offset, meta: name }),
                   x: entry ? labels : data.map(d => d.time),
                   y: entry ? entry.values : data.map(d => d.value),
                   name: englishLabel(name) + (period && !monthlyStacks ? " · " + period[0].slice(0, 4) : ""),
@@ -2089,9 +2201,30 @@ export function DashboardPage() {
               });
             });
             return (
-              <div ref={el => { tsChartRef.current = el; }}>
+              <div ref={el => { tsChartRef.current = el; }}
+                onClickCapture={drillable ? event => {
+                  // Plotly only reports markers. Hit-test the rendered SVG stroke between them.
+                  const hit = document.createElement("canvas").getContext("2d");
+                  if (!hit) return;
+                  hit.lineWidth = 10;
+                  const paths = event.currentTarget.querySelectorAll<SVGPathElement>(".scatterlayer path.js-line");
+                  for (const path of paths) {
+                    const matrix = path.getScreenCTM();
+                    const id = path.closest(".trace")?.getAttribute("class")?.match(/tracemodel(\d+)period/);
+                    if (!matrix || !id) continue;
+                    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+                    if (hit.isPointInStroke(new Path2D(path.getAttribute("d") ?? ""), point.x, point.y)) {
+                      openDrill(timeSeriesExportSeriesNames[Number(id[1])]);
+                      break;
+                    }
+                  }
+                } : undefined}>
                 <PlotlyChart
                   data={applyGroupedTimeSeriesLabels(traces, seriesExport, isShareGrouped)}
+                  onClick={drillable ? event => {
+                    const trace = event.points[0]?.data;
+                    if (trace && "meta" in trace && typeof trace.meta === "string") openDrill(trace.meta);
+                  } : undefined}
                   layout={applyExportToLayout({
                     barmode: chartType === "line" ? undefined : stacked ? "relative" : "group",
                     xaxis: buildCategoryAxis(labels, {
@@ -3238,59 +3371,7 @@ export function DashboardPage() {
               <span className="analysis-chip">Shared filter scope active</span>
             </div>
           )}
-          {mvItems.length > 0 && (() => {
-            const isPtBubble = mvColorBy === "Powertrain";
-            const cats = [...new Set(mvItems.map(r=>r[mvColorBy]))];
-            const mvBubbleSizing = buildBubbleSizing(
-              mvItems.map(r => r.Sales),
-              { maxDiameter: 24 * advBubbleScale, minDiameter: 4 },
-            );
-            const traces: Data[] = cats.map((cat, i) => {
-              const subset = mvItems.filter(r=>r[mvColorBy]===cat);
-              return withExportLabels({
-                x: subset.map(r => r.Length),
-                y: subset.map(r => r.MSRP),
-                text: subset.map(r => r.Version),
-                customdata: subset.map(r => [r.Trim, r.Powertrain, Math.round(r.Sales)]),
-                type: "scatter",
-                mode: "markers",
-                name: cat,
-                marker: {
-                  color: resolveAdvancedSeriesColor(
-                    cat,
-                    i,
-                    cats.length,
-                    mvPalette,
-                    isPtBubble,
-                    mvExport.seriesColors,
-                    filterFocusedPowertrain,
-                  ),
-                  size: subset.map(r => Math.max(0, r.Sales)),
-                  sizemode: mvBubbleSizing.sizemode,
-                  sizeref: mvBubbleSizing.sizeref,
-                  sizemin: mvBubbleSizing.sizemin,
-                  opacity: 0.7,
-                },
-                hovertemplate: "<b>%{text}</b><br>Trim: %{customdata[0]}<br>Powertrain: %{customdata[1]}<br>Length: %{x} mm<br>MSRP: %{y:,.0f}<br>Sales: %{customdata[2]}<extra>%{fullData.name}</extra>",
-              } as Data, {
-                sales: subset.map(r => Math.round(r.Sales)),
-                value: subset.map(r => r.MSRP),
-                series: subset.map(() => cat),
-              }) as Data;
-            });
-            return (
-              <div ref={el => { mvChartRef.current = el; }}>
-                <PlotlyChart
-                  data={applySeriesColors(applyDataLabelsToTraces(traces, mvExport), mvExport.seriesColors)}
-                  layout={applyExportToLayout({
-                      xaxis: { title: { text: "Length (mm)" } },
-                    yaxis: { title: { text: "MSRP" } },
-                  }, mvExport)}
-                  height={modelVersionDeckLayout.height}
-                />
-              </div>
-            );
-          })()}
+          {mvItems.length > 0 && renderVersionBubbles(mvItems)}
           {mvItems.length===0 && !mvLoading && <div className="chart-empty">{"Enter a model name and select Load versions."}</div>}
           </div>
         </div>

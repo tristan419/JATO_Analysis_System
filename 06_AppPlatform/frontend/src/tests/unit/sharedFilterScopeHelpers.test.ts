@@ -6,7 +6,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 import type * as SharedFilterScopeContextModule from "../../contexts/SharedFilterScopeContext";
-import { fetchOnDemandCascadedOptions, type FilterOptionsPayload } from "../../utils/filterOptions";
+import { fetchOnDemandCascadedOptions, parseDashboardSearch, type FilterOptionsPayload } from "../../utils/filterOptions";
+import { filterOverlappingLabels } from "../../utils/bubbleSizing";
 import { clearCachedPageValue } from "../../utils/pageCache";
 
 const apiMock = vi.hoisted(() => ({
@@ -141,6 +142,27 @@ describe("shouldDeferInitialCascadeOptions", () => {
   });
 });
 
+it("keeps exact market, segment, fuel and brand groups and rejects unknown terms", () => {
+  const options = {
+    country: ["瑞典"], segment: ["SUV A0", "SUV A00", "Car A0", "SUV B", "Car B"],
+    powertrain: ["PHEV", "BEV", "HEV"], make: ["VOLVO", "GEELY"], model: ["EX30"],
+  };
+  expect(parseDashboardSearch("sweden，suvA0，carA0，suvB，bev，hev，geely，volvo, Volvo", options))
+    .toEqual(createSharedSelections({
+      country: ["瑞典"], segment: ["SUV A0", "Car A0", "SUV B"],
+      powertrain: ["BEV", "HEV"], make: ["GEELY", "VOLVO"],
+    }));
+  expect(() => parseDashboardSearch("sweden, fooo", options)).toThrow("fooo");
+});
+
+it("keeps the higher priority version label and breaks ties by sales", () => {
+  const point = { x: 4233, y: 42900, priority: 2 };
+  expect(filterOverlappingLabels([
+    { ...point, key: "Twin", sales: 1 }, { ...point, key: "Ultra", sales: 41 },
+    { ...point, key: "Core", y: 34900, sales: 121 },
+  ], 1, 8000)).toEqual(new Set(["Twin"]));
+});
+
 describe("fetchOnDemandCascadedOptions", () => {
   const resolved = {
     country: "国家",
@@ -152,6 +174,16 @@ describe("fetchOnDemandCascadedOptions", () => {
     model: "Model",
     version: "Version name",
   };
+
+  it("keeps brands and direct models when origin or powertrain is not specified", async () => {
+    const options: Record<string, string[]> = { Make: ["VOLVO", "AION"], Model: ["UT", "EX30"] };
+    for (const make of [[], ["VOLVO", "AION"]]) {
+      const selection = createSharedSelections({ make, model: ["UT", "EX30"] });
+      const result = await fetchOnDemandCascadedOptions(resolved, selection, 3, vi.fn(), undefined,
+        async items => items.map(item => options[item.column] ?? []));
+      expect(result.selections).toEqual(selection);
+    }
+  });
 
   it("uses one batch request for the active cascade chain", async () => {
     const fetchOptions = vi.fn();

@@ -29,6 +29,7 @@ from app.core.config import (
 from app.db.session import get_engine
 from app.infra import parquet_repository as repo
 from app.infra.redis_client import get_redis_client
+from app.services.version_labels import version_labels
 from app.services.market_scan_cache import (
     acquire_compute_lock,
     build_deck_cache_key,
@@ -67,7 +68,7 @@ def _version_comparison_cache_key(
     length_max: float | None,
 ) -> str:
     payload = {
-        "kind": "version-comparison/v3",
+        "kind": "version-comparison/v4",
         "country": str(country or "").strip(),
         "targetPeriod": str(target_period or "").strip(),
         "timeRange": {
@@ -5008,12 +5009,12 @@ def _query_version_comparison_deck_impl(
         text = series.where(series.notna(), "").astype(str).str.strip()
         return text.mask(text.str.lower().isin({"<na>", "nan", "none", "nat", "null"}), "")
 
-    def _prepare_version_comparison_frame(raw_frame: pd.DataFrame) -> pd.DataFrame:
+    def _prepare_version_comparison_frame(raw_frame: pd.DataFrame, *, discovery: bool = False) -> pd.DataFrame:
         prepared = _ensure_numeric_columns(raw_frame, numeric_columns)
         prepared["__brand"] = _dimension_text(prepared[columns.make])
         prepared["__model"] = _dimension_text(prepared[columns.model])
         prepared["__model_key"] = prepared["__brand"] + "::" + prepared["__model"]
-        prepared["__version"] = _dimension_text(prepared[columns.version])
+        prepared["__version"] = version_labels(prepared[columns.version], prepared.get(columns.trim))
         prepared["__trim"] = _dimension_text(prepared[columns.trim]) if columns.trim and columns.trim in prepared.columns else prepared["__version"]
         prepared["__segment_raw"] = _dimension_text(prepared[columns.segment])
         prepared["__powertrain"] = prepared[columns.powertrain].map(_normalize_powertrain)
@@ -5029,14 +5030,14 @@ def _query_version_comparison_deck_impl(
             & (prepared["__version"] != "")
             & (prepared["__segment_raw"] != "")
             & (prepared["__powertrain"] != "OTHER")
-            & (prepared["__length"] > 0)
-            & (prepared["__msrp"] > 0)
+            & (discovery | ((prepared["__length"] > 0) & (prepared["__msrp"] > 0)))
             & (prepared[sales_column] > 0)
         ].copy()
 
-    frame = _prepare_version_comparison_frame(
-        dataset.to_table(columns=selected_columns, filter=filter_expression).to_pandas()
+    country_frame = _prepare_version_comparison_frame(
+        dataset.to_table(columns=selected_columns, filter=filter_expression).to_pandas(), discovery=True
     )
+    frame = country_frame[(country_frame["__length"] > 0) & (country_frame["__msrp"] > 0)]
 
     available_fuels = [
         fuel for fuel in POSITIONING_FUEL_ORDER
@@ -5185,6 +5186,17 @@ def _query_version_comparison_deck_impl(
         [opt["value"] for opt in _build_all_model_options(global_discovery_frame, sales_column)],
         global_discovery_frame,
     )
+    # A local model without coordinates is discoverable, never plotted at zero
+    # or presented with a different market's price.
+    incomplete = country_frame[~country_frame["__model_key"].isin(frame["__model_key"])]
+    if not incomplete.empty:
+        totals = incomplete.groupby("__model_key")[sales_column].sum()
+        local_options = _build_enhanced_model_options(list(totals.index), incomplete)
+        for option in local_options:
+            option["unplottedSales"] = float(totals[option["value"]])
+        global_available_models = local_options + [
+            option for option in global_available_models if option["value"] not in totals.index
+        ]
     # Detect mixed segment
     selected_model_details = _build_enhanced_model_options(selected_models, comparison_frame)
     selected_segments_set = {m["segment"] for m in selected_model_details if m["segment"]}

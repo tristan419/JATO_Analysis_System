@@ -40,6 +40,7 @@ from app.core.config import (
 )
 from app.infra import parquet_repository as repo
 from app.infra.redis_client import get_redis_client
+from app.services.version_labels import version_labels
 from app.services.market_scan_cache import (
     acquire_compute_lock,
     release_compute_lock,
@@ -107,7 +108,7 @@ TOP_LEVEL_FILTER_CANDIDATE_SETS = [
     SEGMENT_CANDIDATES,
     POWERTRAIN_CANDIDATES,
 ]
-_GROUPED_TIME_SERIES_DISK_CACHE_SCHEMA = 1
+_GROUPED_TIME_SERIES_DISK_CACHE_SCHEMA = 2
 _GROUPED_TIME_SERIES_REDIS_CACHE_SCHEMA = 1
 _DASHBOARD_OVERVIEW_DISK_CACHE_SCHEMA = 1
 _DASHBOARD_OVERVIEW_REDIS_CACHE_SCHEMA = 1
@@ -2063,11 +2064,15 @@ def _query_grouped_time_series_impl(
     if len(load_cols) <= 1:
         return {"grain": normalized_grain, "rows": 0, "items": []}
 
-    df = repo.load_slice(columns=load_cols, filters=filters, limit=None, offset=0)
+    trim = _resolve_existing_column(TRIM_CANDIDATES, columns_all) if group_by in VERSION_CANDIDATES else None
+    df = repo.load_slice(columns=[*load_cols, trim] if trim else load_cols, filters=filters, limit=None, offset=0)
     if df.empty or group_by not in df.columns:
         return {"grain": normalized_grain, "rows": 0, "items": []}
 
-    df[group_by] = df[group_by].astype(str).fillna("未标注").str.strip()
+    if group_by in VERSION_CANDIDATES:
+        df[group_by] = version_labels(df[group_by], df.get(trim))
+    else:
+        df[group_by] = df[group_by].astype("string").fillna("未标注").str.strip()
     for tc in load_cols[1:]:
         if tc in df.columns:
             df[tc] = pd.to_numeric(df[tc], errors="coerce").fillna(0)
@@ -2490,6 +2495,35 @@ def query_advanced_chart(
 
     # ── Market structure ────────────────────────────────────────
     if ng == "market_structure":
+        if nc == "model_markets":
+            from app.services.hero_product_analysis_service import _build_country_distribution, _normalize_drive_detail
+
+            country = _resolve_existing_column(["Countries", *COUNTRY_CANDIDATES], columns)
+            make = _resolve_existing_column(MAKE_CANDIDATES, columns)
+            model = _resolve_existing_column(MODEL_CANDIDATES, columns)
+            models = filters.get(model, []) if model else []
+            sales = _resolve_sales_columns_from_options(columns, opts)
+            if not country or not make or not model or not models or not sales:
+                return empty
+            fields = [country, make, model, *sales]
+            if "Driven wheels" in columns:
+                fields.append("Driven wheels")
+            frame = repo.load_slice(columns=fields, filters=filters, limit=None, offset=0)
+            if frame.empty:
+                return empty
+            frame = frame.rename(columns={country: "__country_label", make: "__brand", model: "__model"})
+            frame["__sales"] = _sum_sales_columns(frame, sales)
+            frame["__drive_detail"] = frame["Driven wheels"].map(_normalize_drive_detail) if "Driven wheels" in frame else "other"
+            totals = frame.groupby(["__brand", "__model"])["__sales"].sum()
+            order = {name: i for i, name in enumerate(models)}
+            rows = [
+                {"brand": brand, "model": name, "sales": total}
+                for (brand, name), total in totals.items() if total > 0
+            ]
+            rows.sort(key=lambda row: order.get(row["model"], len(order)))
+            distribution = _build_country_distribution(frame, rows, country_limit=0)
+            return {**empty, **distribution, "rows": len(rows)}
+
         if nc == "powertrain_mix":
             col = _resolve_existing_column(POWERTRAIN_CANDIDATES, columns)
             if not col:
@@ -3470,9 +3504,9 @@ def _build_version_frame(
     if model_col and model_col in df.columns:
         out["Model"] = df[model_col].astype(str).str.strip()
     if version_col and version_col in df.columns:
-        out["Version"] = df[version_col].astype(str).str.strip()
+        out["Version"] = version_labels(df[version_col], df.get(trim_col))
     if trim_col and trim_col in df.columns:
-        out["Trim"] = df[trim_col].astype(str).str.strip()
+        out["Trim"] = df[trim_col].astype("string").fillna("").str.strip()
     if powertrain_col and powertrain_col in df.columns:
         out["Powertrain"] = df[powertrain_col].astype(str).str.strip()
     if length_col and length_col in df.columns:
@@ -3504,8 +3538,11 @@ def query_model_versions(
         return {"rows": 0, "items": []}
 
     vf = vf[vf["Model"].str.lower() == model_name.strip().lower()]
-    vf = vf.dropna(subset=["MSRP"])
-    vf = vf[vf["MSRP"] > 0]
+    vf = vf[vf["Sales"] > 0]
+    missing = [key for key in ("Length", "MSRP") if key not in vf or not vf[key].gt(0).all()]
+    usable = vf["Length"].gt(0) & vf["MSRP"].gt(0) if {"Length", "MSRP"} <= set(vf) else pd.Series(False, index=vf.index)
+    coverage = {"unplottedSales": float(vf.loc[~usable, "Sales"].sum()), "missingFields": missing}
+    vf = vf[usable]
 
     group_cols = ["Version"]
     for c in ["Powertrain", "Trim"]:
@@ -3513,7 +3550,7 @@ def query_model_versions(
             group_cols.append(c)
 
     if vf.empty:
-        return {"rows": 0, "items": []}
+        return {"rows": 0, "items": [], **coverage}
 
     records: list[dict] = []
     for keys, g in vf.groupby(group_cols, dropna=False):
@@ -3531,7 +3568,7 @@ def query_model_versions(
     agg = pd.DataFrame(records)
     agg = agg.sort_values("Sales", ascending=False).head(max(1, int(top_n)))
     items = agg.to_dict(orient="records")
-    return {"rows": len(items), "items": items}
+    return {"rows": len(items), "items": items, **coverage}
 
 
 # ── Chart: OJ Positioning Map (KMeans + manual input) ──────────

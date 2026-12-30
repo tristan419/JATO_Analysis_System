@@ -16,6 +16,7 @@ export function SearchSelectFilter({
   showSuvShortcut = false,
   shortcuts = [],
   optionLabel = englishLabel,
+  onBrowseModels,
 }: {
   label: string;
   options: string[];
@@ -24,6 +25,7 @@ export function SearchSelectFilter({
   showSuvShortcut?: boolean;
   shortcuts?: SearchSelectShortcut[];
   optionLabel?: (value: string) => string;
+  onBrowseModels?: () => void;
 }) {
   const [query, setQuery] = useState("");
   const normalizedQuery = query.toLowerCase().trim();
@@ -37,6 +39,9 @@ export function SearchSelectFilter({
     <div className="filter-card">
       <div className="filter-card-head">
         <div className="filter-card-title">{label}</div>
+        {onBrowseModels && <button type="button" className="filter-action-btn"
+          title="Browse models across brands. Keeps selected models; clears brand, origin and version filters."
+          onClick={onBrowseModels}>+ All brands</button>}
         <div className="filter-card-count">{String(selected.length).padStart(2, "0")}</div>
       </div>
       <input
@@ -102,7 +107,7 @@ export function SearchSelectFilter({
             <span>{optionLabel(option)}</span>
           </label>
         ))}
-        {matched.length === 0 && <div className="filter-empty">No matches</div>}
+        {matched.length === 0 && <div className="filter-empty">{onBrowseModels && !options.length ? "Choose All brands to pick models directly." : "No matches"}</div>}
       </div>
       <div className="filter-summary">
         {`${matched.length} matches · ${selected.length} selected`}

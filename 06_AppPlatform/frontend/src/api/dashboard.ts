@@ -59,7 +59,7 @@ export const dashboardApi = {
       body: JSON.stringify(payload),
       ...init,
     }),
-  advancedChart: (payload: {
+  advancedChart: <T = AdvancedChartResponse>(payload: {
     group: string;
     chart: string;
     filters: Record<string, string[]>;
@@ -67,7 +67,7 @@ export const dashboardApi = {
     options?: Record<string, unknown>;
     time_range?: { start: string; end: string };
   }, init?: RequestInit) =>
-    request<AdvancedChartResponse>("/analysis/advanced-chart", {
+    request<T>("/analysis/advanced-chart", {
       method: "POST",
       body: JSON.stringify(payload),
       ...init,

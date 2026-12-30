@@ -33,6 +33,7 @@ import {
   FILTER_OPTIONS_CACHE_TTL_MS,
   buildFilterOptionsCacheKey,
   fetchOnDemandCascadedOptions,
+  parseDashboardSearch,
   isAbortError,
   type FilterOptionsPayload,
 } from "../utils/filterOptions";
@@ -93,6 +94,7 @@ export interface SharedFilterScopeValue {
   buildFilterPayload: () => Record<string, string[]>;
   filterPayloadStr: string;
   applySelections: (next: FilterSelections, dimKey: FilterKey) => Promise<void>;
+  applyQuickSearch: (query: string) => Promise<void>;
   onFilterChange: (dimKey: FilterKey, newVals: string[]) => Promise<void>;
   resetFilters: () => void;
 }
@@ -706,7 +708,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
   }, [error, filtersReady, loading, optionsSyncPending, overview, scopeCacheSnapshot]);
 
   const applySelections = useCallback(
-    async (next: FilterSelections, dimKey: FilterKey) => {
+    async (input: FilterSelections | string, dimKey: FilterKey) => {
       const index = FILTER_ORDER.findIndex((filter) => filter.key === dimKey);
       if (index === -1) return;
 
@@ -720,9 +722,18 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
       syncOptionsAbortRef.current = controller;
 
       setOptionsSyncPending(true);
-      setSelections(next);
+      if (typeof input !== "string") setSelections(input);
       setError("");
       try {
+        let next: FilterSelections;
+        if (typeof input === "string") {
+          const options = { ...optionsMap };
+          const keys = (["powertrain", "make", "model"] as const).filter(key => res[key]);
+          const lists = await loadFilterOptionsBatch(keys.map(key => ({ column: res[key]!, filters: {} })), controller.signal);
+          if (controller.signal.aborted) return;
+          keys.forEach((key, i) => { options[key] = lists[i]; });
+          next = parseDashboardSearch(input, options);
+        } else next = input;
         const {
           optionsMap: cascadedOptions,
           selections: syncedSelections,
@@ -736,10 +747,19 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
         );
         if (syncOptionsAbortRef.current !== controller) return;
 
-        setSelections(syncedSelections);
+        // A globally valid term with no local results must not widen the query.
+        if (typeof input === "string") {
+          for (const { key } of FILTER_ORDER) {
+            if (next[key].length && cascadedOptions[key]) {
+              cascadedOptions[key] = [...new Set([...next[key], ...cascadedOptions[key]])];
+            }
+          }
+        }
+        setSelections(typeof input === "string" ? next : syncedSelections);
         setOptionsMap((previous) => ({ ...previous, ...cascadedOptions }));
         setFiltersReady(true);
       } catch (err) {
+        if (typeof input === "string" && !isAbortError(err)) throw err;
         if (!isAbortError(err)) setError((err as Error).message);
       } finally {
         if (syncOptionsAbortRef.current === controller) {
@@ -748,7 +768,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
         }
       }
     },
-    [loadFilterOptions, loadFilterOptionsBatch, res],
+    [loadFilterOptions, loadFilterOptionsBatch, res, optionsMap],
   );
 
   const onFilterChange = useCallback(
@@ -798,6 +818,7 @@ export function SharedFilterScopeProvider({ children }: { children: ReactNode })
       buildFilterPayload,
       filterPayloadStr,
       applySelections,
+      applyQuickSearch: query => applySelections(query, "powertrain"),
       onFilterChange,
       resetFilters,
     }),

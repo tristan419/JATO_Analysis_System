@@ -2496,7 +2496,7 @@ function countryRowsForDistributionItem(
   return countryOrder.map((country) => byCountry.get(country) ?? emptyDistributionCountry(country));
 }
 
-function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingCountry, onTrackCountry, onModelTrendOpen }: { page: HeroProductDeckResponse["pages"]["topDistribution"]; variant: "top" | "hero"; salesMode: HeroProductSalesMode; layout: HeroProductDistributionLayout; selectedTrackingCountry: MarketScanCountryOption; onTrackCountry: (country: string) => void; onModelTrendOpen: (brand: string, model: string) => void }) {
+export function DistributionSlide({ page, variant, salesMode, windowLabel, layout, selectedTrackingCountry, onTrackCountry, onModelTrendOpen }: { page: HeroProductDeckResponse["pages"]["topDistribution"]; variant: "top" | "hero"; salesMode?: HeroProductSalesMode; windowLabel?: string; layout: HeroProductDistributionLayout; selectedTrackingCountry: MarketScanCountryOption; onTrackCountry: (country: string) => void; onModelTrendOpen: (brand: string, model: string) => void }) {
   const [dragCountry, setDragCountry] = useState("");
   const dragStateRef = useRef({
     active: false,
@@ -2514,7 +2514,7 @@ function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingC
   const matrixStyle = {
     "--hero-product-distribution-cols": String(Math.max(1, visibleItems.length)),
   } as CSSProperties;
-  const modeLabel = salesModeLabel(salesMode);
+  const modeLabel = windowLabel ?? salesModeLabel(salesMode ?? "ytd");
   const layoutLabel = layout === "aligned" ? "Align countries" : "Rank by model";
   const trackingCountryLabel = selectedTrackingCountry.label || selectedTrackingCountry.value;
   const activeCountryLabel = dragCountry || trackingCountryLabel;
@@ -2579,15 +2579,16 @@ function DistributionSlide({ page, variant, salesMode, layout, selectedTrackingC
 
   return (
     <div className="hero-product-page-stack hero-product-page-stack--distribution">
-      <HeroProductInsightCallout insight={insight} />
+      {!windowLabel && <HeroProductInsightCallout insight={insight} />}
       <HeroProductPanel
         eyebrow={variant === "hero" ? "Market · China Models" : "Market · Top Models"}
         title={page.title}
-        subtitle={`${modeLabel} · ${layoutLabel}. Double-click a model for its sales trend. Click or drag a country to track it (now ${trackingCountryLabel}). ${layout === "aligned" ? "Rows align by country; missing markets stay blank." : "Countries rank by sales for each model."}`}
+        subtitle={`${modeLabel} · ${layoutLabel}. Double-click a model for its sales trend. Click or drag a country to track it${trackingCountryLabel ? " (now " + trackingCountryLabel + ")" : ""}. ${layout === "aligned" ? "Rows align by country; missing markets stay blank." : "Countries rank by sales for each model."}`}
         className={`hero-product-distribution-panel hero-product-distribution-panel--${variant}${layout === "aligned" ? " is-country-aligned" : ""}${countryDensityClass}${columnDensityClass}`}
       >
         <div className="hero-product-distribution-wrap">
           <div className="hero-product-distribution-legend">
+            {visibleItems.some(item => item.countries.some(c => c.driveMix.other > 0)) && <span><i style={{ background: "#b2a5d4" }} />Unspecified</span>}
             {Object.entries(HERO_PRODUCT_DRIVE_META).map(([key, meta]) => (
               <span key={key}><i style={{ background: meta.color }} />{meta.label}</span>
             ))}
@@ -2689,6 +2690,7 @@ function CountryDriveRow({ country, maxSales, isTracking, onPointerDown, onPoint
           <i className="is-front" style={{ width: `${frontShare * 100}%` }} />
           <i className="is-rear" style={{ width: `${rearShare * 100}%` }} />
           <i className="is-4x4" style={{ width: `${fourShare * 100}%` }} />
+          {country.driveMix.other > 0 && <i style={{ width: `${country.driveMix.other / total * 100}%`, background: "#b2a5d4" }} />}
         </div>
       </div>
       <strong>{isEmpty ? "-" : formatNumber(country.sales)}</strong>

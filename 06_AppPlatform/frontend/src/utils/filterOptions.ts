@@ -1,4 +1,30 @@
-import { FILTER_ORDER, type FilterKey, type FilterSelections } from "../dashboardFilters";
+import { createEmptySelections, FILTER_ORDER, type FilterKey, type FilterSelections } from "../dashboardFilters";
+import { englishLabel } from "./englishLabel";
+import { compactSearchText } from "./searchMatching";
+
+export function parseDashboardSearch(query: string, options: Partial<FilterSelections>): FilterSelections {
+  const selections = createEmptySelections();
+  const tokens = query.split(/[,，;；\n]+/).map(token => token.trim()).filter(Boolean);
+  if (!tokens.length) throw new Error("Enter at least one filter.");
+  const matches = new Map<string, { key: FilterKey; value: string }>();
+  // Prefer countries, segments, powertrains and brands over similarly named models.
+  for (const key of ["country", "segment", "powertrain", "make", "model"] as const) {
+    for (const value of options[key] ?? []) {
+      for (const label of [value, englishLabel(value)]) {
+        const normalized = compactSearchText(label);
+        if (normalized && !matches.has(normalized)) matches.set(normalized, { key, value });
+      }
+    }
+  }
+  const unknown: string[] = [];
+  for (const token of tokens) {
+    const match = matches.get(compactSearchText(token));
+    if (!match) unknown.push(token);
+    else if (!selections[match.key].includes(match.value)) selections[match.key].push(match.value);
+  }
+  if (unknown.length) throw new Error("Unknown filters: " + unknown.join(", "));
+  return selections;
+}
 
 export interface FilterOptionsPayload {
   column: string;
@@ -67,6 +93,13 @@ type FetchFilterOptionsBatch = (
   signal?: AbortSignal,
 ) => Promise<string[][]>;
 
+// Direct brand/model selections may skip optional prerequisites, including on URL restore.
+function continueToModel(key: FilterKey, selections: FilterSelections): boolean {
+  if (selections[key].length) return false;
+  if (key === "make") return selections.model.length > 0;
+  return (key === "origin" || key === "powertrain") && !!(selections.make.length || selections.model.length);
+}
+
 function clearCascadedSelectionsAfter(
   selections: FilterSelections,
   optionsMap: Partial<Record<FilterKey, string[]>>,
@@ -116,6 +149,7 @@ async function fetchSequentialCascadedOptions(
     const validSelections = selections[key].filter((value) => options.includes(value));
     selections[key] = validSelections;
 
+    if (continueToModel(key, sourceSelections)) continue;
     if (validSelections.length === 0) {
       clearCascadedSelectionsAfter(selections, optionsMap, index);
       break;
@@ -187,6 +221,7 @@ export async function fetchOnDemandCascadedOptions(
       payload: { column, filters: { ...prefixFilters } },
     });
 
+    if (continueToModel(key, sourceSelections)) continue;
     if (selections[key].length === 0) {
       break;
     }
@@ -213,6 +248,7 @@ export async function fetchOnDemandCascadedOptions(
     const validSelections = selections[key].filter((value) => options.includes(value));
     selections[key] = validSelections;
 
+    if (continueToModel(key, sourceSelections)) continue;
     if (validSelections.length === 0) {
       clearCascadedSelectionsAfter(selections, optionsMap, request.index);
       break;

@@ -814,6 +814,24 @@ def test_positioning_pricing_deck_request_accepts_ytd_sales_mode() -> None:
     assert payload.length_max == pytest.approx(5000)
 
 
+def test_version_picker_keeps_local_sales_without_price_coordinates(monkeypatch, ranking_frame):
+    from dataclasses import replace
+
+    columns = replace(market_scan_service._get_columns(), version="Version", body_type=None)
+    monkeypatch.setattr(market_scan_service, "_get_columns", lambda: columns)
+    ranking_frame["Version"] = ["BEV", "Ultra"]
+    ranking_frame.loc[0, ["Make", "Model", "MSRP", "Length"]] = ["AION", "UT", 0, None]
+    deck = market_scan_service._query_version_comparison_deck_impl(
+        country="Spain", target_period="2025-04", time_range=None, sales_mode="month",
+        fuel_types=["BEV"], comparison_mode="free_comparison", models=[], segment=None,
+        msrp_min=None, msrp_max=None, price_band_size=None,
+    )
+    meta = deck["metadata"]
+    assert all(model["value"] != "AION::UT" for model in meta["availableModels"])
+    local = next(model for model in meta["globalAvailableModels"] if model["value"] == "AION::UT")
+    assert local["unplottedSales"] == 30
+
+
 def test_version_comparison_deck_request_accepts_ytd_sales_mode() -> None:
     payload = VersionComparisonDeckRequest(sales_mode="ytd", refill_models=True)
     assert payload.sales_mode == "ytd"

@@ -3431,6 +3431,7 @@ export function OrderGeniusPage() {
           : undefined}
         authorizationKey={authorizationKey}
         bomEditing={showBomAdmin}
+        onOpenBomAdmin={canMaintainBom ? () => void openBomAdminPanel() : undefined}
         canMaintainRelations={canMaintainBom}
         canManageReference={isAdmin}
         onOpenAssets={openMaterialAssets}

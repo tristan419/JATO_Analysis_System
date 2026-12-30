@@ -13,6 +13,7 @@ interface Props {
   countries: string[]; authorizationKey: string;
   selectionRows?: Array<MaterialSkuMatrixRow & { _countryCode?: string }>;
   onSearchMatches?: (codes: ReadonlySet<string> | undefined) => void;
+  onOpenBomAdmin?: () => void;
   bomEditing?: boolean; canManageReference?: boolean; canMaintainRelations?: boolean;
   onViewModel: (brand: string, model: string, country?: string) => void;
   onOpenAssets: (request: MaterialAssetRequest) => void;
@@ -123,7 +124,7 @@ function NoticeSearch({ onSearch }: { onSearch: (value: string) => void }) {
     title="Example: OMODA4, JAECOO7, HEV, active" value={input} onChange={e => setInput(e.target.value)} />;
 }
 
-export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, onSearchMatches, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
+export function MaterialTimelineBoard({ countries, authorizationKey, selectionRows, onSearchMatches, onOpenBomAdmin, bomEditing = false, canManageReference = false, onOpenAssets, onViewModel, comparisonMaterials, onToggleComparison, onCompare }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [showWvta, setShowWvta] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -188,6 +189,7 @@ export function MaterialTimelineBoard({ countries, authorizationKey, selectionRo
   return <section className={`mw-board${expanded ? "" : " is-collapsed"}`} aria-label="Notice Board">
     <header className="mw-toolbar"><button type="button" className="mw-heading" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? "▾" : "▸"} Notice Board</button>
       <NoticeSearch onSearch={setQuery} />
+      {onOpenBomAdmin && <button type="button" className="mw-bom-entry" onClick={onOpenBomAdmin}>BOM Admin</button>}
       {!ready ? <LoadingSurface mode="inline" label="Loading…" /> : <span className="mw-muted" role="status">{failed ? "Read failed" : `${rows.length} materials`}</span>}
       <span className="mw-spacer" />
       <button type="button" aria-label="Reload" onClick={() => setRevision(v => v + 1)}>↻</button>
