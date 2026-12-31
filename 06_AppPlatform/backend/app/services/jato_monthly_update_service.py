@@ -11,10 +11,12 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
 import unicodedata
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -119,6 +121,7 @@ MONTHLY_WORKER_DEFAULT_MEMORY_LIMIT_BYTES = 6 * 1024 * 1024 * 1024
 MONTH_PATTERN = re.compile(r"(20\d{2})[-./]?(0?[1-9]|1[0-2])")
 CODE_BLOCK_PATTERN = re.compile(r"```bash\s*(.*?)\s*```", re.DOTALL)
 ALLOWED_UPLOAD_EXTENSIONS = {".xlsx", ".xlsm", ".xls"}
+BATCH_EXTENSION = ".jato-batch"
 UPLOAD_CHUNK_SIZE_BYTES = JATO_MONTHLY_UPDATE_UPLOAD_CHUNK_SIZE_BYTES
 UPLOAD_MAX_BYTES = JATO_MONTHLY_UPDATE_UPLOAD_MAX_BYTES
 UPLOAD_INTERNAL_FILENAME_DIGEST_LENGTH = 24
@@ -4431,6 +4434,14 @@ def _publish_duplicate_scope_contract(
         errors.append("full_candidate_country_set_changed")
     elif scope_map is not None and not (
         set(scope_map) < set(active_map)
+        or (
+            set(scope_map) == set(active_map)
+            and isinstance(ingest_digest, dict)
+            and set(ingest_digest.get("countrySources") or {}) == set(country_scope)
+            and set(ingest_digest.get("countryPlan") or {}) == set(country_scope)
+            and all(action in ("keep_active", "use_latest") for action in ingest_digest["countryPlan"].values())
+            and partition_check.get("untouchedPartitionCount") == 0
+        )
     ):
         errors.append("target_scope_not_strict_active_subset")
     if partition_check.get("status") != "pass":
@@ -6190,6 +6201,8 @@ def _normalize_filename(value: str | None) -> str:
 
 
 def _validate_upload(file: UploadFile) -> str:
+    if Path(file.filename or "").suffix.lower() == BATCH_EXTENSION:
+        raise HTTPException(400, "Multiple workbooks require the resumable upload and country review.")
     return _validate_upload_filename(file.filename or "jato-update.xlsx")
 
 
@@ -6202,7 +6215,7 @@ def _validate_upload_filename(filename: str) -> str:
     except UnicodeEncodeError as exc:
         raise HTTPException(status_code=400, detail="上传文件名不是有效 UTF-8 文本。") from exc
     suffix = Path(normalized).suffix.lower()
-    if suffix not in ALLOWED_UPLOAD_EXTENSIONS:
+    if suffix not in ALLOWED_UPLOAD_EXTENSIONS and suffix != BATCH_EXTENSION:
         raise HTTPException(
             status_code=400,
             detail="JATO monthly update 仅支持 Excel 文件（.xlsx/.xlsm/.xls）。",
@@ -12330,8 +12343,9 @@ def _active_country_latest_month(country: str) -> str | None:
 def _capture_active_digest_snapshot(
     countries: list[str],
 ) -> tuple[list[str], dict[str, str | None], str]:
-    """Pin all active reads used by one digest behind the publication lock."""
-    with _exclusive_file_lock(_active_bundle_lock_path()) as acquired:
+    """Candidate reads the dataset without opening the Active lock for writing."""
+    preview = os.getenv(RELEASE_ROLE_ENV) == "candidate"
+    with (nullcontext(True) if preview else _exclusive_file_lock(_active_bundle_lock_path())) as acquired:
         if not acquired:
             raise RuntimeError("active bundle 锁暂不可用，无法生成一致的 digest 快照。")
         version_before = _active_dataset_version()
@@ -12358,6 +12372,65 @@ class _SwissRegionalUpload(RuntimeError):
     """Only the unified upload digest may divert a file from the national pipeline."""
 
 
+def _upload_workbooks(path: Path) -> Iterator[tuple[Path, str]]:
+    """One resumable upload: a bounded JSON line of [name, size] pairs, then the original bytes."""
+    if path.suffix.lower() != BATCH_EXTENSION:
+        yield path, path.name
+        return
+    with path.open("rb") as stream, tempfile.TemporaryDirectory(dir=path.parent) as scratch:
+        header = stream.readline(65536)
+        if not header.endswith(b"\n"):
+            raise ValueError("Invalid workbook list.")
+        entries = json.loads(header)
+        if not isinstance(entries, list) or not 2 <= len(entries) <= 64:
+            raise ValueError("Select 2–64 workbooks.")
+        for index, entry in enumerate(entries):
+            if not isinstance(entry, list) or len(entry) != 2 or not isinstance(entry[0], str):
+                raise ValueError("Invalid workbook entry.")
+            name, size = entry
+            suffix = Path(name).suffix.lower()
+            if suffix not in ALLOWED_UPLOAD_EXTENSIONS or _validate_upload_filename(name) != name:
+                raise ValueError("Only Excel workbooks can be combined.")
+            if type(size) is not int or not 0 < size <= path.stat().st_size - stream.tell():
+                raise ValueError(f"Invalid workbook size: {name}")
+            source = Path(scratch) / f"{index}{suffix}"
+            with source.open("wb") as output:
+                while size:
+                    block = stream.read(min(size, 1024 * 1024))
+                    if not block:
+                        raise ValueError(f"Incomplete workbook: {name}")
+                    output.write(block)
+                    size -= len(block)
+            yield source, name
+            source.unlink()
+        if stream.read(1):
+            raise ValueError("Unexpected data after the last workbook.")
+
+
+def _inspect_batch_scope(path: Path) -> dict[str, Any]:
+    months: dict[str, str | None] = {}
+    sources: dict[str, str] = {}
+    counts: dict[str, int] = {}
+    issues = []
+    for source, name in _upload_workbooks(path):
+        try:
+            info = _inspect_upload_scope(source)
+        except _SwissRegionalUpload as exc:
+            raise ValueError(f"{name}: upload Swiss canton data separately.") from exc
+        overlap = sorted(set(months).intersection(info["countries"]))
+        if overlap:
+            raise ValueError(f"{overlap[0]} appears in both {sources[overlap[0]]} and {name}. Select one source per country.")
+        months.update(info["countryLatestMonths"])
+        counts.update(info["countryRowCounts"])
+        sources.update(dict.fromkeys(info["countries"], name))
+        issues.extend(info["issues"])
+    return {
+        "countries": list(months), "countryLatestMonths": months, "countrySources": sources,
+        "countryRowCounts": counts, "dataRowCount": sum(counts.values()), "issues": issues,
+        "sheetName": DEFAULT_UPLOAD_SHEET_NAME, "latestMonth": max(filter(None, months.values())),
+    }
+
+
 def _build_upload_ingest_digest(
     *,
     path: Path,
@@ -12365,7 +12438,7 @@ def _build_upload_ingest_digest(
     size_bytes: int,
 ) -> dict[str, Any]:
     try:
-        inspection = _inspect_upload_scope(path)
+        inspection = _inspect_batch_scope(path) if path.suffix.lower() == BATCH_EXTENSION else _inspect_upload_scope(path)
     except _SwissRegionalUpload:
         return {
             "schemaVersion": 1, "status": "ready", "route": "swiss_regions",
@@ -12512,10 +12585,10 @@ def _build_upload_ingest_digest(
                 advanced_countries.append(country)
 
         if regressed_countries:
-            blockers.append(
+            warnings.append(
                 issue(
                     "COUNTRY_MONTH_REGRESSION",
-                    "以下国家最新月份发生回退：" + "、".join(regressed_countries),
+                    "以下国家早于 Active，仅可跳过：" + "、".join(regressed_countries),
                     issue_countries=regressed_countries,
                     source_feedback="请重新导出这些国家截至目标月份的完整 washed 快照；不能用更旧月份覆盖 active。",
                 )
@@ -12553,6 +12626,8 @@ def _build_upload_ingest_digest(
         }.get(route),
         "countries": countries,
         "countryLatestMonths": country_latest_months,
+        "countryRowCounts": inspection.get("countryRowCounts", {}),
+        "countrySources": inspection.get("countrySources", {}),
         "activeLatestMonths": active_latest_months,
         "latestMonth": inspection.get("latestMonth"),
         "dataRowCount": int(inspection.get("dataRowCount", 0) or 0),
@@ -12567,6 +12642,31 @@ def _build_upload_ingest_digest(
         "blockers": blockers,
         "warnings": warnings,
     }
+
+
+def preview_jato_country_upload(file: UploadFile) -> dict[str, Any]:
+    """Validate a batch on the isolated slot without creating a job or upload session."""
+    if os.getenv(RELEASE_ROLE_ENV) != "candidate" or os.getenv(RELEASE_SLOT_ENV) != "8001":
+        raise HTTPException(423, "Batch preview is only available on Candidate.")
+    filename = _validate_upload_filename(file.filename or "")
+    size = _normalize_size_bytes(file.size)
+    with tempfile.TemporaryDirectory(prefix="jato-preview-") as scratch:
+        path = Path(scratch) / ("upload" + Path(filename).suffix.lower())
+        with path.open("wb") as stream:
+            shutil.copyfileobj(file.file, stream, 1024 * 1024)
+        try:
+            digest = _build_upload_ingest_digest(
+                path=path, file_sha256=_sha256_hex_for_path(path), size_bytes=size,
+            )
+        except (ValueError, RuntimeError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        if digest["route"] == "swiss_regions":
+            raise HTTPException(422, "Upload Swiss canton data separately using Swiss cantons.")
+        if digest["blockers"]:
+            raise HTTPException(422, " · ".join(issue["message"] for issue in digest["blockers"]))
+        if not digest["countrySources"]:
+            digest["countrySources"] = dict.fromkeys(digest["countries"], filename)
+        return digest
 
 
 def run_jato_monthly_update_upload_digest(upload_id: str) -> dict[str, Any]:
@@ -13165,6 +13265,8 @@ def _build_ingestion_key(ingest_digest: dict[str, Any]) -> str:
             )
         },
     }
+    if ingest_digest.get("countryPlan"):
+        payload["countryPlan"] = ingest_digest["countryPlan"]
     return hashlib.sha256(
         json.dumps(
             payload,
@@ -13510,6 +13612,8 @@ def _run_job(job_id: str) -> None:
                 file_sha256=file_sha256,
                 size_bytes=stored_upload_path.stat().st_size,
             )
+            if ingest_digest.get("regressedCountries") or ingest_digest.get("countrySources"):
+                raise RuntimeError("Re-upload and confirm the country selection before processing.")
             if ingest_digest.get("blockers"):
                 raise RuntimeError(
                     "上传 digest 未通过："
@@ -15140,6 +15244,7 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
                 countries: list[str] = []
                 seen_countries: set[str] = set()
                 country_latest_labels: dict[str, str | None] = {}
+                country_counts: dict[str, int] = {}
                 data_row_count = 0
                 negative_sales_countries: set[str] = set()
                 negative_sales_fields: set[str] = set()
@@ -15197,6 +15302,7 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
                             orphan_sales_row_count += 1
                         continue
                     data_row_count += 1
+                    country_counts[country] = country_counts.get(country, 0) + 1
                     if country not in seen_countries:
                         seen_countries.add(country)
                         countries.append(country)
@@ -15284,6 +15390,7 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
             raise RuntimeError("上传 Excel 的 Data Export 缺少可识别月份列。")
         frame[country_column] = frame[country_column].astype("string").fillna("").str.strip()
         countries = _ordered_distinct_strings(frame[country_column].tolist())
+        country_counts = frame[country_column].value_counts().to_dict()
         country_latest_labels = {}
         for country in countries:
             country_frame = frame.loc[frame[country_column] == country]
@@ -15343,6 +15450,7 @@ def _inspect_upload_scope(path: Path) -> dict[str, Any]:
     return {
         "sheetName": DEFAULT_UPLOAD_SHEET_NAME,
         "countries": countries,
+        "countryRowCounts": country_counts,
         "countryLatestMonths": {
             country: (
                 _normalized_month_from_label(label)
@@ -15528,9 +15636,47 @@ def create_jato_monthly_update_job(
         )
 
 
+def _selected_country_digest(digest: dict[str, Any], plan: object) -> dict[str, Any]:
+    """Scope ETL to selected countries. History choices are proposals, not approvals."""
+    if plan is None and not digest.get("regressedCountries") and not digest.get("countrySources"):
+        return digest
+    countries = digest["countries"]
+    if not isinstance(plan, dict) or set(plan) != set(countries):
+        raise HTTPException(422, "Choose an action for each uploaded country.")
+    selected = []
+    for country in countries:
+        action = plan[country]
+        if action == "skip":
+            continue
+        if action not in ("keep_active", "use_latest") or country in digest["regressedCountries"]:
+            raise HTTPException(422, f"Invalid action for {country}. Older data must be skipped.")
+        if action == "keep_active" and country not in digest["advancedCountries"]:
+            raise HTTPException(422, f"{country} has no new months.")
+        selected.append(country)
+    if not selected:
+        raise HTTPException(422, "Choose at least one country to review.")
+    if len(selected) == len(countries) and not digest.get("countrySources"):
+        return {**digest, "countryPlan": plan}
+    months = {c: digest["countryLatestMonths"][c] for c in selected}
+    counts = digest.get("countryRowCounts", {})
+    if not all(counts.get(c) for c in selected):
+        raise HTTPException(409, "Re-upload to refresh country row counts.")
+    return {
+        **digest, "countryPlan": plan, "countries": selected,
+        "route": "single_country" if len(selected) == 1 else "partial_country",
+        "candidateScope": "target_country_partition_only" if len(selected) == 1 else "target_country_partitions_only",
+        "countryLatestMonths": months, "latestMonth": max(months.values()),
+        "dataRowCount": sum(counts[c] for c in selected),
+        "advancedCountries": [c for c in selected if c in digest["advancedCountries"]],
+        "unchangedCountries": [c for c in selected if c in digest["unchangedCountries"]],
+        "regressedCountries": [],
+    }
+
+
 def _create_jato_monthly_update_job_from_upload_in_start_window(
     *,
     upload_id: str,
+    country_plan: object = None,
     triggered_by: str,
     triggered_role: str = "editor",
 ) -> dict[str, Any]:
@@ -15546,6 +15692,8 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
             raise HTTPException(403, "瑞士分州月更仅限管理员操作。")
         return {"swissPreview": state["swissPreview"]}
     if consumed_job_id:
+        if country_plan is not None and country_plan != (state.get("ingestDigest") or {}).get("countryPlan"):
+            raise HTTPException(409, "This upload already has a different country selection.")
         _ensure_upload_digest_matches_current_active(
             upload_id=upload_id,
             state=state,
@@ -15621,6 +15769,8 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
             },
         )
     if ingest_digest.get("route") == "swiss_regions":
+        if country_plan is not None:
+            raise HTTPException(422, "Swiss canton data cannot use national country actions.")
         # Swiss validation already uses the monthly Excel helpers. Import here to avoid a cycle.
         from app.services.swiss_regions import preview_swiss_regions, require_swiss_update
 
@@ -15650,6 +15800,7 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
         state_lock_held=True,
     )
 
+    ingest_digest = _selected_country_digest(ingest_digest, country_plan)
     digest_month_raw = str(ingest_digest.get("latestMonth") or "").strip()
     if not digest_month_raw:
         raise HTTPException(
@@ -15690,6 +15841,7 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
                 _launch_job_thread(existing_job_id)
             state["status"] = "consumed"
             state["consumedJobId"] = existing_job_id
+            state["ingestDigest"] = ingest_digest
             state["ingestionKey"] = ingestion_key
             _persist_upload_session(state)
             return _serialize_job_state(existing, include_log_tail=False)
@@ -15718,6 +15870,7 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
             raise
         state["status"] = "consumed"
         state["consumedJobId"] = job_id
+        state["ingestDigest"] = ingest_digest
         state["ingestionKey"] = ingestion_key
         _persist_upload_session(state)
         return result
@@ -15726,6 +15879,7 @@ def _create_jato_monthly_update_job_from_upload_in_start_window(
 def create_jato_monthly_update_job_from_upload(
     *,
     upload_id: str,
+    country_plan: object = None,
     triggered_by: str,
     triggered_role: str = "editor",
 ) -> dict[str, Any]:
@@ -15759,6 +15913,7 @@ def create_jato_monthly_update_job_from_upload(
                 _require_no_running_monthly_update_jobs()
             return _create_jato_monthly_update_job_from_upload_in_start_window(
                 upload_id=upload_id,
+                country_plan=country_plan,
                 triggered_by=triggered_by,
                 triggered_role=triggered_role,
             )
@@ -16200,6 +16355,7 @@ def _retry_failed_jato_monthly_update_job_in_start_window(
     stored_upload_path = _job_upload_storage_path(job_id, filename)
     shutil.copy2(source_upload_path, stored_upload_path)
     source_month = str(source_state.get("month") or "").strip()
+    source_digest = source_state.get("ingestDigest") or {}
     retry_month = (
         source_month
         or _parse_month_from_filename(filename)
@@ -16212,6 +16368,8 @@ def _retry_failed_jato_monthly_update_job_in_start_window(
             upload_filename=filename,
             stored_upload_path=stored_upload_path,
             month=retry_month,
+            ingest_digest=source_digest if source_digest.get("countryPlan") else None,
+            ingestion_key=source_state.get("ingestionKey") if source_digest.get("countryPlan") else None,
             file_sha256=(
                 str(source_upload.get("sha256"))
                 if source_upload.get("sha256") is not None
@@ -16281,8 +16439,56 @@ def _validate_candidate_logical_country_scope(
     ]
 
 
+def _convert_selected_workbooks(
+    source: Path, output: Path, manifest: Path, countries: list[str],
+    digest: dict[str, Any], convert: Callable[[Path, Path, Path], None],
+) -> None:
+    """Stream selected countries only; never concatenate Excel sheets in memory."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    with tempfile.TemporaryDirectory(dir=output.parent) as scratch:
+        parts: dict[Path, str] = {}
+        sources = digest.get("countrySources") or {}
+        for index, (workbook, name) in enumerate(_upload_workbooks(source)):
+            if sources and not any(sources[c] == name for c in countries):
+                continue
+            part = Path(scratch) / f"{index}.parquet"
+            convert(workbook, part, part.with_suffix(".json"))
+            parts[part] = name
+        schemas = [pq.read_schema(part) for part in parts]
+        schema = pa.unify_schemas(schemas)
+        column = _find_country_column(schema.names)
+        if not column or any(column not in s.names for s in schemas):
+            raise ValueError("Use the same country column in each workbook.")
+        for source_name, part_schema in zip(parts.values(), schemas, strict=True):
+            for name in set(schema.names) - set(part_schema.names):
+                if not (MONTH_COLUMN_PATTERN.match(name) or YEAR_COLUMN_PATTERN.match(name) or _is_derived_ytd_column(name)):
+                    raise ValueError(f"Workbooks have different data columns: {name}")
+                # Smart Merge preserves absent months by schema. Never pad a missing
+                # historical column with nulls that could be mistaken for a revision.
+                if MONTH_COLUMN_PATTERN.match(name) and any(
+                    sources[c] == source_name and _normalized_month_from_label(name) <= digest["activeLatestMonths"][c]
+                    for c in countries
+                ):
+                    raise ValueError(f"{source_name} is missing {name}. Upload it separately to preserve history.")
+        rows = 0
+        with pq.ParquetWriter(output, schema, compression="snappy") as writer:
+            for part in parts:
+                values = _smart_merge_country_value_map(part, country_column=column, path_label="upload")
+                selected = [v for c in countries for v in values.get(c.casefold(), {}).get("rawValues", [])]
+                for table in _iter_smart_merge_country_tables(part, country_column=column, raw_values=selected):
+                    writer.write_table(_align_arrow_table_to_schema(table, schema))
+                    rows += table.num_rows
+        _write_json(manifest, {
+            "rows": rows, "columns": len(schema), "columnNames": schema.names,
+            "sha256": _sha256_hex_for_path(output), "sourceExcel": _relative_to_project(source),
+            "countryPlan": digest["countryPlan"], "countrySources": sources,
+        })
+
+
 def _run_country_partition_job(job_id: str) -> None:
-    """Build a Review-only candidate for a strict subset of active countries."""
+    """Build a Review-only candidate for the selected active countries."""
     state = _load_job_state(job_id)
     if str(state.get("status") or "") == "cancelled":
         _RUNNING_THREADS.pop(job_id, None)
@@ -16324,7 +16530,7 @@ def _run_country_partition_job(job_id: str) -> None:
             raise RuntimeError("任务状态缺少 countryScope 或 month。")
 
         suffix = stored_upload_path.suffix.lower()
-        if suffix not in ALLOWED_UPLOAD_EXTENSIONS:
+        if suffix not in ALLOWED_UPLOAD_EXTENSIONS and suffix != BATCH_EXTENSION:
             raise RuntimeError(f"不支持的文件格式：{suffix}，仅支持 Excel。")
 
         inspection = state.get("uploadInspection")
@@ -16389,30 +16595,24 @@ def _run_country_partition_job(job_id: str) -> None:
         _persist_job_state(state)
         _ensure_job_not_cancelled(job_id)
 
-        refresh_args = [
-            sys.executable,
-            str(SINGLE_COUNTRY_ETL_SCRIPT_PATH),
-            "--input",
-            str(stored_upload_path.resolve()),
-            "--output",
-            str(staging_output.resolve()),
-            "--manifest",
-            str(manifest_path.resolve()),
-            "--job-id",
-            job_id,
-        ]
-        refresh_args.extend(
-            _partial_country_streaming_cli_args(
-                upload_suffix=suffix,
-                active_paths=active_paths,
+        def convert(source: Path, output: Path, manifest: Path) -> None:
+            _ensure_job_not_cancelled(job_id)
+            _run_logged_command(
+                label="部分国家目标分区转换",
+                args=[
+                    sys.executable, str(SINGLE_COUNTRY_ETL_SCRIPT_PATH),
+                    "--input", str(source.resolve()), "--output", str(output.resolve()),
+                    "--manifest", str(manifest.resolve()), "--job-id", job_id,
+                    *_partial_country_streaming_cli_args(upload_suffix=source.suffix, active_paths=active_paths),
+                ],
+                log_path=log_path,
             )
-        )
 
-        _run_logged_command(
-            label="部分国家目标分区转换",
-            args=refresh_args,
-            log_path=log_path,
-        )
+        digest = state.get("ingestDigest") or {}
+        if suffix == BATCH_EXTENSION or "skip" in (digest.get("countryPlan") or {}).values():
+            _convert_selected_workbooks(stored_upload_path, staging_output, manifest_path, countries, digest, convert)
+        else:
+            convert(stored_upload_path, staging_output, manifest_path)
         _validate_candidate_logical_country_scope(
             candidate_path=staging_output,
             expected_countries=countries,

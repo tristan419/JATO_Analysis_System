@@ -53,6 +53,7 @@ import type {
   JatoMonthlyUpdateRefreshSummary,
   JatoMonthlyUpdateFailureDigest,
   JatoMonthlyUpdateIngestDigest,
+  JatoCountryPlan,
   SwissRegionsPreview,
   JatoMonthlyUpdateIngestIssue,
   JatoMonthlyUpdateSmartMergeSummary,
@@ -2482,7 +2483,7 @@ function mapJatoMonthlyUpdateIngestIssue(
   };
 }
 
-function mapNullableMonthRecord(raw: unknown): Record<string, string | null> {
+function mapNullableStringRecord(raw: unknown): Record<string, string | null> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return {};
   }
@@ -2520,8 +2521,12 @@ function mapJatoMonthlyUpdateIngestDigest(
     countries: Array.isArray(raw.countries)
       ? raw.countries.map((item) => String(item))
       : [],
-    countryLatestMonths: mapNullableMonthRecord(raw.countryLatestMonths),
-    activeLatestMonths: mapNullableMonthRecord(raw.activeLatestMonths),
+    countryLatestMonths: mapNullableStringRecord(raw.countryLatestMonths),
+    activeLatestMonths: mapNullableStringRecord(raw.activeLatestMonths),
+    countrySources: mapNullableStringRecord(raw.countrySources),
+    countryPlan: raw.countryPlan ? Object.fromEntries(Object.entries(mapNullableStringRecord(raw.countryPlan))
+      .filter((entry): entry is [string, JatoCountryPlan[string]] =>
+        entry[1] === "keep_active" || entry[1] === "use_latest" || entry[1] === "skip")) : undefined,
     latestMonth:
       raw.latestMonth === undefined || raw.latestMonth === null
         ? null
@@ -4007,6 +4012,7 @@ export const api = {
   createJatoMonthlyUpdateJob: async (
     file: File,
     onProgress?: (progress: JatoMonthlyUpdateUploadProgress) => void,
+    chooseCountries?: (digest: JatoMonthlyUpdateIngestDigest) => Promise<JatoCountryPlan | null>,
   ) => {
     const probeSha256 = await sha256ForBlob(
       file.slice(0, Math.min(file.size, MONTHLY_UPDATE_RESUME_PROBE_BYTES))
@@ -4263,7 +4269,19 @@ export const api = {
       throw new Error("Upload session ended. Start the monthly update again to open a new session for this file.");
     }
 
-    emitProgress({
+    const choosePlan = async (current: JatoMonthlyUpdateUploadSession): Promise<JatoCountryPlan | undefined> => {
+      if (!chooseCountries || current.status !== "ready" || !current.ingestDigest
+        || current.ingestDigest.route === "swiss_regions") return undefined;
+      emitProgress({
+        stage: "choosing", uploadedBytes: file.size, totalBytes: file.size,
+        uploadedChunks: current.totalChunks, totalChunks: current.totalChunks,
+        chunkSize: current.chunkSize,
+      });
+      const plan = await chooseCountries(current.ingestDigest);
+      if (!plan) throw new Error("Upload cancelled.");
+      return plan;
+    };
+    const creatingJob = (session: JatoMonthlyUpdateUploadSession) => emitProgress({
       stage: "creating_job",
       uploadedBytes: file.size,
       totalBytes: file.size,
@@ -4279,6 +4297,8 @@ export const api = {
       failureDigest: session.failureDigest,
     });
 
+    let countryPlan = await choosePlan(session);
+    creatingJob(session);
     const uploadId = session.uploadId;
     const requestJobFromUpload = () => request<{
       item: Record<string, unknown> & { swissPreview?: SwissRegionsPreview };
@@ -4286,7 +4306,7 @@ export const api = {
       "/msrp/monthly-update-jobs/from-upload",
       {
         method: "POST",
-        body: JSON.stringify({ uploadId }),
+        body: JSON.stringify({ uploadId, countryPlan }),
       }
     ).then(({ item }) => item.swissPreview
       ? { swissPreview: item.swissPreview }
@@ -4336,6 +4356,8 @@ export const api = {
             clearStoredMonthlyUpdateUploadId(resumeKey);
             throw new Error("Upload session ended. Start the monthly update again to open a new session for this file.");
           }
+          countryPlan = await choosePlan(session);
+          creatingJob(session);
           item = await requestJobFromUpload();
         } else if (errorMessage.includes("STALE_UPLOAD_DIGEST")) {
           clearStoredMonthlyUpdateUploadId(resumeKey);
@@ -4344,7 +4366,10 @@ export const api = {
           );
         } else {
           session = await getJatoMonthlyUpdateUploadSession(session.uploadId);
-          if (session.status === "consumed" && session.consumedJobId) {
+          const savedPlan = session.ingestDigest?.countryPlan;
+          const samePlan = !countryPlan || (savedPlan && Object.keys(savedPlan).length === Object.keys(countryPlan).length
+            && Object.entries(countryPlan).every(([country, action]) => savedPlan[country] === action));
+          if (session.status === "consumed" && session.consumedJobId && samePlan) {
             item = await request<{ item: Record<string, unknown> }>(
               `/msrp/monthly-update-jobs/${session.consumedJobId}`
             ).then((res) => mapJatoMonthlyUpdateJob(res.item));
@@ -4369,7 +4394,7 @@ export const api = {
       detail: item.upload?.sha256
         ? `Queued · File fingerprint ${item.upload.sha256.slice(0, 12)}...`
         : "Queued for background processing",
-      ingestDigest: session.ingestDigest,
+      ingestDigest: item.ingestDigest ?? session.ingestDigest,
       failureDigest: session.failureDigest,
     });
 

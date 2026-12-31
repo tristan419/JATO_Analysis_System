@@ -10628,6 +10628,32 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
   border-style: solid;
 }
 
+.crud-shell:has(.monthly-country-plan) > .dashboard-hero-shell { position: static; }
+.monthly-country-plan {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  scroll-margin-top: 106px;
+}
+.monthly-country-plan :is(h3, p) { margin: 0; }
+.monthly-country-rows {
+  max-height: min(52vh, 640px);
+  overflow: auto;
+  border: 1px solid var(--c-border-soft);
+  border-radius: 14px;
+}
+.monthly-country-rows table { width: 100%; border-spacing: 0; }
+.monthly-country-rows :is(th, td) {
+  padding: 8px 14px;
+  text-align: left;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.monthly-country-rows thead th { position: sticky; top: 0; background: #edf3fa; color: #324863; z-index: 1; }
+.monthly-country-rows small { display: block; white-space: normal; overflow-wrap: anywhere; max-width: 26ch; font-weight: 400; }
+.monthly-country-rows select { min-width: 175px; padding: 7px; border-radius: 8px; }
+.monthly-country-rows tbody tr:focus-within { background: #e6f1ff; }
+
 .monthly-update-upload-progress {
   margin-top: 14px;
   padding: 14px 16px;
