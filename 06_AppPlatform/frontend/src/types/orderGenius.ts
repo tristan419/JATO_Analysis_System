@@ -197,6 +197,7 @@ export interface BomTemplateLifecycleUpdateRequest {
   effectiveTo?: string | null;
   rowVersion: number;
   previewOnly?: boolean;
+  periodEnds?: Record<string, { rowVersion: number; validTo: string }>;
 }
 
 export interface BomTemplateLifecycleUpdateResponse {
@@ -207,6 +208,10 @@ export interface BomTemplateLifecycleUpdateResponse {
   affectedPeriods: Array<{
     periodId: string;
     countryCode: string;
+    phase: number;
+    rowVersion: number;
+    canEdit: boolean;
+    suggestedEnd: string | null;
     validFrom: string;
     validTo: string | null;
     beforeTemplateStart: boolean;

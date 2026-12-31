@@ -555,6 +555,8 @@ def preview_bom_template_lifecycle_update(
     material_code: str,
     effective_from: date | None,
     effective_to: date | None,
+    *,
+    allowed_countries: set[str] | None = None,
 ) -> dict:
     if effective_from is not None and effective_to is not None and effective_to < effective_from:
         raise ValueError("Final order date must be on or after first order date / 截止日不得早于开始日")
@@ -576,15 +578,26 @@ def preview_bom_template_lifecycle_update(
         ).scalars().all()
     )
     impacts: list[dict] = []
-    for period in periods:
+    phases = Counter()
+    for index, period in enumerate(periods):
+        country = period.country_code
+        phases[country] += 1
         before_start = effective_from is not None and period.valid_from < effective_from
         after_end = effective_to is not None and (
             period.valid_to is None or period.valid_to > effective_to
         )
         if before_start or after_end:
+            last = index + 1 == len(periods) or periods[index + 1].country_code != country
+            editable = allowed_countries is None or country in allowed_countries
+            can_shorten = (editable and last and not before_start and after_end
+                           and effective_to is not None and period.valid_from <= effective_to)
             impacts.append({
                 "periodId": str(period.country_template_fob_period_id),
-                "countryCode": period.country_code,
+                "countryCode": country,
+                "phase": phases[country],
+                "rowVersion": period.row_version,
+                "canEdit": editable,
+                "suggestedEnd": effective_to.isoformat() if can_shorten else None,
                 "validFrom": period.valid_from.isoformat(),
                 "validTo": period.valid_to.isoformat() if period.valid_to else None,
                 "beforeTemplateStart": before_start,
@@ -603,6 +616,38 @@ def preview_bom_template_lifecycle_update(
         "affectedPeriods": impacts,
         "canApply": not impacts,
     }
+
+
+def shorten_lifecycle_periods(
+    session: Session, preview: dict, ends: dict[str, tuple[int, date]], changed_by: str,
+) -> None:
+    """Only shorten the reviewed last periods. Keep prices, colour scopes and remarks intact."""
+    impacts = {item["periodId"]: item for item in preview["affectedPeriods"]}
+    if not impacts or impacts.keys() != ends.keys():
+        raise RuntimeError("Price periods changed. Preview again.")
+    rows = session.scalars(
+        select(CountryTemplateFobPeriod)
+        .where(CountryTemplateFobPeriod.country_template_fob_period_id.in_([UUID(key) for key in impacts]),
+               CountryTemplateFobPeriod.bom_template == preview["bomTemplate"],
+               CountryTemplateFobPeriod.status == "active")
+        .order_by(CountryTemplateFobPeriod.country_code)
+        .with_for_update().execution_options(populate_existing=True)
+    ).all()
+    if len(rows) != len(impacts):
+        raise RuntimeError("Price periods changed. Preview again.")
+    for row in rows:
+        key = str(row.country_template_fob_period_id)
+        version, end = ends[key]
+        item = impacts[key]
+        if version != row.row_version or version != item["rowVersion"]:
+            raise RuntimeError("Price periods changed. Preview again.")
+        if not item["suggestedEnd"] or not row.valid_from <= end <= date.fromisoformat(item["suggestedEnd"]):
+            raise ValueError(f"{row.country_code}: check the price period and template dates.")
+    for row in rows:
+        row.valid_to = ends[str(row.country_template_fob_period_id)][1]
+        row.row_version += 1
+        row.updated_by = changed_by
+    session.flush()
 
 
 def review_bom_template_lifecycles(
