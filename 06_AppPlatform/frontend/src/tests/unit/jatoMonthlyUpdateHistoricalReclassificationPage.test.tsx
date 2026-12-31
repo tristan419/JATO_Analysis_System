@@ -21,6 +21,7 @@ vi.mock("../../api/client", () => ({
     getJatoMonthlyUpdateMaintenanceStatus: vi.fn(),
     getJatoMonthlyUpdateReview: vi.fn(),
     resolveJatoMonthlyUpdateHistoricalReclassification: vi.fn(),
+    smartMergeJatoMonthlyUpdateCandidate: vi.fn(),
     approveJatoMonthlyUpdateReview: vi.fn(),
     publishJatoMonthlyUpdateJob: vi.fn(),
     promoteCurrentActiveToJatoBaseline: vi.fn(),
@@ -212,6 +213,60 @@ describe("JATO historical reclassification review interaction", () => {
         phase: "historical_reclassification_resolution",
       }),
     });
+  });
+
+  const planned = makeJob({
+    jobType: "partial_country", artifacts: makeArtifacts("target_country_partitions_only"),
+    ingestDigest: {
+      countries: ["捷克", "丹麦"], countryPlan: { 捷克: "use_latest", 丹麦: "keep_active", 瑞士: "skip" },
+      activeLatestMonths: { 捷克: "2026-06", 丹麦: "2026-05" },
+      countryLatestMonths: { 捷克: "2026-06", 丹麦: "2026-06" },
+      advancedCountries: ["丹麦"], unchangedCountries: ["捷克"], regressedCountries: [],
+      sheetName: "Data Export", schemaVersion: 1, status: "ready", blockers: [], warnings: [],
+      fileSha256: "abc", sizeBytes: 8, candidateScope: null, route: "partial_country",
+      activeDatasetVersion: "v1", latestMonth: "2026-06", dataRowCount: 2,
+    },
+  });
+
+  async function openPlannedReview(current: JatoMonthlyUpdateJob): Promise<void> {
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 1, items: [current] });
+    vi.mocked(api.getJatoMonthlyUpdateJob).mockResolvedValue({ item: current });
+    await act(async () => { render(<JatoMonthlyUpdatePage admin />); });
+    fireEvent.click(await screen.findByRole("button", { name: "Review Candidate" }));
+  }
+
+  it("uses the same-month overwrite once, without another decision dialog or any publish", async () => {
+    await openPlannedReview(planned);
+    const prepare = await screen.findByRole("button", { name: "Prepare candidate" });
+    expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(prepare); fireEvent.click(prepare); });
+    expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).toHaveBeenCalledTimes(1);
+    expect(api.resolveJatoMonthlyUpdateHistoricalReclassification).toHaveBeenCalledWith(planned.jobId, [
+      { country: "捷克", decision: "use_latest" }, { country: "丹麦", decision: "keep_active" },
+    ]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.publishJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+  });
+
+  it("prepares new months without a merge prompt and keeps errors visible", async () => {
+    const review = makeReviewBundle("not_required");
+    review.historicalReclassificationReport.countries = [];
+    vi.mocked(api.getJatoMonthlyUpdateReview).mockResolvedValue({ item: review });
+    vi.mocked(api.smartMergeJatoMonthlyUpdateCandidate).mockRejectedValue(new Error("409 Active changed"));
+    await openPlannedReview(planned);
+    fireEvent.click(await screen.findByRole("button", { name: "Prepare candidate" }));
+    expect(await screen.findByText("Active changed")).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.publishJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+  });
+
+  it("still requires one final confirmation before publishing a planned overwrite", async () => {
+    vi.mocked(api.getJatoMonthlyUpdateReview).mockResolvedValue({ item: makeReviewBundle("resolved") });
+    await openPlannedReview({ ...planned, artifacts: makeArtifacts("full_smart_merge") });
+    fireEvent.click(await screen.findByRole("button", { name: "Publish Candidate" }));
+    expect(await screen.findByRole("dialog", { name: "Publish Candidate?" })).toBeTruthy();
+    expect(screen.getByText("Use uploaded history")).toBeTruthy();
+    expect(api.publishJatoMonthlyUpdateJob).not.toHaveBeenCalled();
   });
 
   it("allows a per-country mixed override and confirms only the overwrite impact", async () => {

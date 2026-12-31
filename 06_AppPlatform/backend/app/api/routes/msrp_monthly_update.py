@@ -1,3 +1,5 @@
+from typing import Literal
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 
@@ -18,6 +20,7 @@ from app.services.jato_monthly_update_service import (
     get_jato_monthly_update_expected_chunk_size,
     initiate_jato_monthly_update_upload,
     list_jato_monthly_update_jobs,
+    preview_jato_country_upload,
     promote_current_active_to_baseline,
     publish_jato_monthly_update_job,
     recheck_jato_monthly_update_job,
@@ -95,11 +98,17 @@ def import_planned_dealers(sites: list[PlannedDealer], _user: UserContext = Depe
     return update_planned_dealers(sites)
 
 
+# The Candidate gateway reserves this multipart endpoint for workbook previews.
 @swiss_router.post("/swiss-regions/preview")
-def preview_swiss_registrations(
+def preview_monthly_upload(
     file: UploadFile = File(...),
-    user: UserContext = Depends(_swiss_admin),
+    scope: Literal["swiss-regions", "national"] = Form("swiss-regions"),
+    user: UserContext = Depends(get_authenticated_user),
 ) -> dict:
+    if scope == "national":
+        require_min_role("editor")(user)
+        return preview_jato_country_upload(file)
+    _swiss_admin(user)
     return preview_swiss_regions(file, user.name)
 
 
@@ -134,6 +143,7 @@ def post_monthly_update_job_from_upload(
     return {
         "item": create_jato_monthly_update_job_from_upload(
             upload_id=str(payload.get("uploadId", "")),
+            country_plan=payload.get("countryPlan"),
             triggered_by=user.name,
             triggered_role=user.role,
         )

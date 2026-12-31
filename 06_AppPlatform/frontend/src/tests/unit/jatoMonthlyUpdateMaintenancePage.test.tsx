@@ -117,6 +117,44 @@ describe("JATO monthly data scope", () => {
   });
   afterEach(cleanup);
 
+  it("defaults same-month countries to Skip and permits explicit Overwrite", async () => {
+    vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 0, items: [] });
+    vi.mocked(api.getJatoMonthlyUpdateMaintenanceStatus).mockResolvedValue({ item: makeMaintenanceStatus(null) });
+    const chosen = vi.fn();
+    vi.mocked(api.createJatoMonthlyUpdateJob).mockImplementation(async (file, onProgress, choose) => {
+      expect(file.name).toBe("2 workbooks.jato-batch");
+      onProgress?.({ stage: "choosing", uploadId: "upload", uploadedBytes: 8, totalBytes: 8, uploadedChunks: 1, totalChunks: 1, chunkSize: 8 });
+      chosen(await choose?.({
+        countries: ["CH", "DK", "NO"], activeLatestMonths: { CH: "2026-09", DK: "2026-10", NO: "2026-11" },
+        countryLatestMonths: { CH: "2026-10", DK: "2026-10", NO: "2026-10" },
+        countrySources: { CH: "a.xlsx", DK: "b.xlsx", NO: "b.xlsx" },
+        advancedCountries: ["CH"], unchangedCountries: ["DK"], regressedCountries: ["NO"],
+        sheetName: "Data Export", schemaVersion: 1, status: "ready", blockers: [], warnings: [],
+        fileSha256: "abc", sizeBytes: 8, candidateScope: null, route: "partial_country",
+        activeDatasetVersion: "v1", latestMonth: "2026-10", dataRowCount: 3,
+      }));
+      return new Promise<never>(() => {});
+    });
+    await act(async () => open());
+    fireEvent.change(screen.getByLabelText("JATO Excel"), {
+      target: { files: [new File(["rows"], "a.xlsx"), new File(["rows"], "b.xlsx")] },
+    });
+    fireEvent.click(screen.getByText("Upload and check countries"));
+    expect(await screen.findByText("Start review (1)")).toBeTruthy();
+    expect(screen.getByLabelText("Update NO").hasAttribute("disabled")).toBe(true);
+    expect(screen.getByDisplayValue("New months only")).toBe(screen.getByLabelText("Update CH"));
+    const sameMonth = screen.getByLabelText<HTMLSelectElement>("Update DK");
+    expect(sameMonth.value).toBe("skip");
+    expect(Array.from(sameMonth.options, option => option.text)).toEqual(["Skip", "Overwrite"]);
+    fireEvent.click(screen.getByText("Skip all"));
+    expect(screen.getByText("Start review (0)").hasAttribute("disabled")).toBe(true);
+    fireEvent.change(sameMonth, { target: { value: "use_latest" } });
+    expect(screen.getByText(/1 to overwrite/)).toBeTruthy();
+    expect(chosen).not.toHaveBeenCalled();
+    await act(async () => fireEvent.click(screen.getByText("Start review (1)")));
+    expect(chosen).toHaveBeenCalledWith({ CH: "skip", DK: "use_latest", NO: "skip" });
+  });
+
   it("uses a single dropzone and publishes the detected Swiss preview without re-uploading", async () => {
     vi.mocked(api.listJatoMonthlyUpdateJobs).mockResolvedValue({ rows: 0, items: [] });
     vi.mocked(api.getJatoMonthlyUpdateMaintenanceStatus).mockResolvedValue({ item: makeMaintenanceStatus(null) });
@@ -129,11 +167,11 @@ describe("JATO monthly data scope", () => {
     expect(screen.queryByRole("group", { name: "Monthly data scope" })).toBeNull();
     const file = new File(["rows"], "national.xlsx");
     fireEvent.drop(screen.getByRole("button", { name: /Drop a JATO Excel/ }), { dataTransfer: { files: [file] } });
-    fireEvent.click(screen.getByRole("button", { name: "Upload and start update" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload and check countries" }));
     await screen.findByText("New months: 2026-12");
     expect(screen.getByText("Months replaced in full: 2026-11")).toBeTruthy();
     expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledTimes(1);
-    expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledWith(file, expect.any(Function));
+    expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledWith(file, expect.any(Function), expect.any(Function));
     expect(request).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText("Confirm publication"));
     await screen.findByText("SwissDeck");
@@ -142,13 +180,39 @@ describe("JATO monthly data scope", () => {
     expect(request.mock.calls[0][1].body.get("preview_id")).toBe("review");
   });
 
+  it("previews multiple national workbooks on Candidate without creating a monthly job", async () => {
+    session.candidate = true;
+    session.role = "editor";
+    request.mockResolvedValueOnce({
+      countries: ["CH", "DK"], activeLatestMonths: { CH: "2026-09", DK: "2026-10" },
+      countryLatestMonths: { CH: "2026-10", DK: "2026-10" },
+      countrySources: { CH: "ch.xlsx", DK: "dk.xlsx" }, advancedCountries: ["CH"], regressedCountries: [],
+    });
+    open();
+    const input = screen.getByLabelText<HTMLInputElement>("JATO Excel");
+    expect(input.multiple).toBe(true);
+    fireEvent.change(input, { target: { files: [new File(["a"], "ch.xlsx"), new File(["b"], "dk.xlsx")] } });
+    fireEvent.click(await screen.findByText("Preview selection (1)"));
+    expect(screen.getByText("DK · 2026-10 · Skip")).toBeTruthy();
+    fireEvent.click(screen.getByText("Edit selection"));
+    fireEvent.change(screen.getByLabelText("Update DK"), { target: { value: "use_latest" } });
+    fireEvent.click(screen.getByText("Preview selection (2)"));
+    expect(screen.getByText("DK · 2026-10 · Overwrite")).toBeTruthy();
+    expect(request.mock.calls[0][0]).toBe("/msrp/swiss-regions/preview");
+    expect(request.mock.calls[0][1].body.get("scope")).toBe("national");
+    expect(request.mock.calls[0][1].body.get("file").name).toBe("2 workbooks.jato-batch");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(api.createJatoMonthlyUpdateJob).not.toHaveBeenCalled();
+    expect(api.listJatoMonthlyUpdateJobs).not.toHaveBeenCalled();
+  });
+
   it("keeps national jobs locked on Candidate and publishes only the confirmed Swiss preview", async () => {
     session.candidate = true;
     request.mockResolvedValueOnce({ id: "old", filename: "ch.xlsx", added: [], replaced: ["2026-11"] })
       .mockResolvedValueOnce({ id: "review", filename: "ch.xlsx", added: ["2026-12"], replaced: [] })
       .mockResolvedValueOnce({ months: {} });
     open();
-    expect(screen.getByText(/Use the production site for national updates/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Swiss cantons" }));
     const input = screen.getByLabelText("JATO Excel");
     const file = new File(["test"], "ch.xlsx");
     fireEvent.change(input, { target: { files: [file] } });
@@ -171,7 +235,7 @@ describe("JATO monthly data scope", () => {
   it("never attempts a national job when the Candidate preview rejects a workbook", async () => {
     session.candidate = true;
     request.mockRejectedValueOnce(new Error("Data Export 缺少分州列"));
-    open();
+    open("?scope=swiss-regions");
     fireEvent.change(screen.getByLabelText("JATO Excel"), { target: { files: [new File(["rows"], "patch.xlsx")] } });
     await screen.findByText("Data Export 缺少分州列");
     expect(request).toHaveBeenCalledTimes(1);
@@ -543,11 +607,12 @@ describe("JATO monthly update baseline promotion status", () => {
     fireEvent.change(fileInput, {
       target: { files: [new File([new Uint8Array([1, 2, 3, 4])], "patch.xlsx")] },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Upload and start update" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload and check countries" }));
 
     await act(async () => {});
     expect(api.createJatoMonthlyUpdateJob).toHaveBeenCalledWith(
       expect.any(File),
+      expect.any(Function),
       expect.any(Function),
     );
     fireEvent.click(screen.getByRole("button", { name: "Discard upload" }));
@@ -583,7 +648,7 @@ describe("JATO monthly update baseline promotion status", () => {
     fireEvent.change(fileInput, {
       target: { files: [new File([new Uint8Array([1, 2, 3, 4])], "patch.xlsx")] },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Upload and start update" }));
+    fireEvent.click(screen.getByRole("button", { name: "Upload and check countries" }));
 
     await act(async () => {});
     expect(screen.queryByRole("button", { name: "Discard upload" })).toBeNull();

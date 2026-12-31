@@ -42,12 +42,12 @@
         transform: translate(-50%, -50%); background: center / contain no-repeat url("/intro/signature.webp");
       }
       /* The two light trails converge on the E, even before the artwork has arrived. */
-      .opening-brand::before, .opening-brand::after {
+      .opening-brand.is-igniting::before, .opening-brand.is-igniting::after {
         content: ""; position: absolute; width: 9.1%; height: 3.5%; left: 45.7%; top: 35.6%;
         background: #00e493; box-shadow: 0 0 24px #00e49380;
-        animation: ojeur-ignition 2.1s cubic-bezier(.22,.74,.22,1) infinite;
+        animation: ojeur-ignition 2.1s cubic-bezier(.22,.74,.22,1) both;
       }
-      .opening-brand::after {
+      .opening-brand.is-igniting::after {
         background: #1679ff; box-shadow: 0 0 24px #1679ff88; left: 43.8%; top: 46.6%;
         --travel: 340%;
       }
@@ -61,7 +61,6 @@
       .opening-frame video { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
       .opening-frame.is-playing video { opacity: 1; }
       .opening-frame.is-playing :is(.opening-status,.opening-brand) { visibility: hidden; }
-      .opening-frame.is-playing .opening-brand::before, .opening-frame.is-playing .opening-brand::after { animation: none; }
       .opening-status { position: absolute; top: calc(50% + min(29%, 160px)); width: 100%; text-align: center; }
       .opening-status .ojeur-beam { margin: 0 auto 10px; width: min(32vw, 250px); background: #162623; }
       .opening-sound, .opening-skip {
@@ -94,8 +93,6 @@
       .film-dock .opening-skip { left: auto; }
       .film-dock .opening-sound { left: 10px; right: auto; }
       .film-dock.is-finished { animation: film-exit 820ms ease-in forwards; }
-      .film-dock.is-finished .opening-brand::before,
-      .film-dock.is-finished .opening-brand::after { animation-duration: 1s; }
       @keyframes film-exit {
         0%, 60% { opacity: 1; }
         100% { opacity: 0; transform: translateY(6px); }
@@ -110,7 +107,7 @@
     <div id="root"></div>
     <div class="bootstrap-loading" role="status" aria-live="polite">
       <div class="opening-frame" aria-label="OJEUR">
-        <div class="opening-brand" aria-hidden="true"></div>
+        <div class="opening-brand is-igniting" aria-hidden="true"></div>
         <div class="opening-status">
           <div class="ojeur-beam" aria-hidden="true"></div>
           <span class="boot-label">Opening workspace…</span><span class="access-label">Checking access…</span>
@@ -121,6 +118,12 @@
     </div>
     <script>
       (function () {
+        // The same shell may become visible again after login or a route change.
+        var brand = document.querySelector(".opening-brand");
+        function settleBrand() { brand.classList.remove("is-igniting"); }
+        brand.addEventListener("animationend", settleBrand, { once: true });
+        brand.addEventListener("animationcancel", settleBrand, { once: true });
+
         var routeHosts = { cn: "www.ojeur.cloud", intl: "intl.ojeur.cloud" };
         var decisionKey = "jato_route_decision_v2";
         var manualKey = "jato_route_manual_v1";

@@ -67,6 +67,30 @@ describe("JATO monthly update upload job creation", () => {
     expect(progress).not.toHaveBeenCalledWith(expect.objectContaining({ stage: "queued" }));
   });
 
+  it("asks for a fresh country plan if Active changes before job creation", async () => {
+    const plans: unknown[] = [];
+    vi.stubGlobal("crypto", { subtle: { digest: vi.fn(async () => new Uint8Array(32).buffer) } });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/from-upload")) {
+        plans.push(JSON.parse(String(init?.body)).countryPlan);
+        return plans.length === 1
+          ? new Response("STALE_UPLOAD_DIGEST_REFRESHING", { status: 409 })
+          : Response.json({ item: { jobId: "review-2", status: "queued" } });
+      }
+      const advancedCountries = url.endsWith("/initiate") ? ["CH", "DK"] : ["CH"];
+      return Response.json({ item: {
+        ...uploadSession("ready"),
+        ingestDigest: { route: "partial_country", countries: ["CH", "DK"], advancedCountries },
+      } });
+    });
+    const stages: string[] = [];
+    await api.createJatoMonthlyUpdateJob(new File(["rows"], "patch.xlsx"), p => stages.push(p.stage),
+      async digest => ({ CH: "keep_active", DK: digest.advancedCountries.includes("DK") ? "keep_active" : "skip" }));
+    expect(plans).toEqual([{ CH: "keep_active", DK: "keep_active" }, { CH: "keep_active", DK: "skip" }]);
+    expect(stages.slice(-5)).toEqual(["choosing", "creating_job", "choosing", "creating_job", "queued"]);
+  });
+
   it("does not repeat the create-job POST after a generic server error", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);

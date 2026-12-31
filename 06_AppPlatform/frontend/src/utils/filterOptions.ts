@@ -1,5 +1,6 @@
 import { createEmptySelections, FILTER_ORDER, type FilterKey, type FilterSelections } from "../dashboardFilters";
 import { englishLabel } from "./englishLabel";
+import { getJatoCountryByCode } from "./jatoCountries";
 import { compactSearchText } from "./searchMatching";
 
 export function parseDashboardSearch(query: string, options: Partial<FilterSelections>): FilterSelections {
@@ -18,7 +19,9 @@ export function parseDashboardSearch(query: string, options: Partial<FilterSelec
   }
   const unknown: string[] = [];
   for (const token of tokens) {
-    const match = matches.get(compactSearchText(token));
+    const country = getJatoCountryByCode(token);
+    const market = country && matches.get(compactSearchText(country.countryName));
+    const match = market?.key === "country" ? market : matches.get(compactSearchText(token));
     if (!match) unknown.push(token);
     else if (!selections[match.key].includes(match.value)) selections[match.key].push(match.value);
   }

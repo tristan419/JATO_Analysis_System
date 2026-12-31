@@ -457,7 +457,7 @@ function DashboardQuickSearch(): React.ReactElement {
   }}>
     <label className="filter-card-title" htmlFor="dashboard-search">Quick search</label>
     <input id="dashboard-search" type="search" name="query" className="filter-search" disabled={!filtersReady}
-      placeholder="Sweden, SUV A0, BEV, Volvo"
+      placeholder="CH, SUV A0, BEV, Volvo"
       onCompositionStart={cancel} onCompositionEnd={event => schedule(event.currentTarget)}
       onChange={event => {
         if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;

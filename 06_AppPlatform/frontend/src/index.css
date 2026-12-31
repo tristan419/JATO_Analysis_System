@@ -4003,14 +4003,9 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 .ojeur-mark::before, .ojeur-mark i, .ojeur-mark::after {
   content: ""; width: 100%; height: 26%; background: #04c786;
-  animation: ojeur-stroke 1.2s ease-in-out infinite;
 }
-.ojeur-mark i { background: #344963; animation-delay: 110ms; }
-.ojeur-mark::after { background: #227cf4; animation-delay: 220ms; }
-@keyframes ojeur-stroke {
-  0%, 65%, 100% { opacity: .62; transform: translateX(-4%); }
-  32% { opacity: 1; transform: translateX(10%); }
-}
+.ojeur-mark i { background: #344963; }
+.ojeur-mark::after { background: #227cf4; }
 
 .page-banner-stack {
   display: flex;
@@ -4144,7 +4139,6 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 @media (prefers-reduced-motion: reduce) {
   .grid-loading-rows, .bom-search-field .ojeur-mark,
   .loading-surface, .loading-route, .loading-refresh, .hero-meta-block-immersive.is-loading::after,
-  .ojeur-mark::before, .ojeur-mark i, .ojeur-mark::after,
   .btn-liquid.is-loading::after, .btn-liquid-loader {
     animation: none;
   }
@@ -10633,6 +10627,32 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 .monthly-update-dropzone.has-file {
   border-style: solid;
 }
+
+.crud-shell:has(.monthly-country-plan) > .dashboard-hero-shell { position: static; }
+.monthly-country-plan {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  scroll-margin-top: 106px;
+}
+.monthly-country-plan :is(h3, p) { margin: 0; }
+.monthly-country-rows {
+  max-height: min(52vh, 640px);
+  overflow: auto;
+  border: 1px solid var(--c-border-soft);
+  border-radius: 14px;
+}
+.monthly-country-rows table { width: 100%; border-spacing: 0; }
+.monthly-country-rows :is(th, td) {
+  padding: 8px 14px;
+  text-align: left;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.monthly-country-rows thead th { position: sticky; top: 0; background: #edf3fa; color: #324863; z-index: 1; }
+.monthly-country-rows small { display: block; white-space: normal; overflow-wrap: anywhere; max-width: 26ch; font-weight: 400; }
+.monthly-country-rows select { min-width: 175px; padding: 7px; border-radius: 8px; }
+.monthly-country-rows tbody tr:focus-within { background: #e6f1ff; }
 
 .monthly-update-upload-progress {
   margin-top: 14px;

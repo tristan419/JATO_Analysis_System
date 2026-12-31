@@ -2815,7 +2815,11 @@ export interface JatoMonthlyUpdateIngestIssue {
   sourceFeedback: string | null;
 }
 
+export type JatoCountryPlan = Record<string, JatoHistoricalReclassificationDecision | "skip">;
+
 export interface JatoMonthlyUpdateIngestDigest {
+  countrySources?: Record<string, string | null>;
+  countryPlan?: JatoCountryPlan;
   schemaVersion: number;
   status: "ready" | "invalid";
   fileSha256: string;
@@ -2875,7 +2879,7 @@ export interface JatoMonthlyUpdateUploadSession {
 
 export interface JatoMonthlyUpdateUploadProgress {
   uploadId?: string | null;
-  stage: "initiating" | "verifying" | "resuming" | "uploading" | "retrying" | "assembling" | "digesting" | "invalid" | "creating_job" | "queued";
+  stage: "initiating" | "verifying" | "resuming" | "uploading" | "retrying" | "assembling" | "digesting" | "invalid" | "choosing" | "creating_job" | "queued";
   uploadedBytes: number;
   totalBytes: number;
   uploadedChunks: number;

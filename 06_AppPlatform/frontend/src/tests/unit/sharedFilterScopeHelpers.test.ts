@@ -155,6 +155,16 @@ it("keeps exact market, segment, fuel and brand groups and rejects unknown terms
   expect(() => parseDashboardSearch("sweden, fooo", options)).toThrow("fooo");
 });
 
+it("resolves country codes only for available markets and keeps the dataset keys", () => {
+  const options = { country: ["瑞士", "瑞典", "Denmark"], powertrain: ["BEV"], make: ["VOLVO"], model: ["SE", "UT"] };
+  expect(parseDashboardSearch("ch，CH, Switzerland, 瑞士, sE, dk, bev, Volvo, UT", options))
+    .toEqual(createSharedSelections({
+      country: ["瑞士", "瑞典", "Denmark"], powertrain: ["BEV"], make: ["VOLVO"], model: ["UT"],
+    }));
+  expect(() => parseDashboardSearch("de, chh", options)).toThrow("Unknown filters: de, chh");
+  expect(parseDashboardSearch("SE", { model: ["SE"] }).model).toEqual(["SE"]);
+});
+
 it("keeps the higher priority version label and breaks ties by sales", () => {
   const point = { x: 4233, y: 42900, priority: 2 };
   expect(filterOverlappingLabels([

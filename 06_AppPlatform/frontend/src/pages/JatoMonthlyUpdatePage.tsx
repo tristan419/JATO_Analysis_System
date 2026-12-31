@@ -42,6 +42,8 @@ import type {
   JatoMonthlyUpdateReviewIssue,
   JatoMonthlyUpdateStorageMetric,
   JatoMonthlyUpdateUploadProgress,
+  JatoMonthlyUpdateIngestDigest,
+  JatoCountryPlan,
   PublishBlocker,
 } from "../types";
 import {
@@ -503,8 +505,71 @@ export default function JatoMonthlyUpdateRoute(): ReactElement {
   }
   // Never mount the national status or job APIs in the isolated preview slot.
   return isCandidatePreviewOrigin(window.location)
-    ? <CandidateMonthlyUpdate key={user?.username} admin={admin} />
+    ? <CandidateMonthlyUpdate key={user?.username + ":" + params.get("scope")} admin={admin} />
     : <JatoMonthlyUpdatePage key={user?.username} admin={admin} />;
+}
+
+interface CountryPrompt {
+  digest: JatoMonthlyUpdateIngestDigest;
+  resolve: (plan: JatoCountryPlan | null) => void;
+}
+
+function requestedHistory(job: JatoMonthlyUpdateJob): Record<string, JatoHistoricalReclassificationDecision> {
+  return Object.fromEntries(Object.entries(job.ingestDigest?.countryPlan ?? {})
+    .filter(([, action]) => action === "use_latest")
+    .map(([country]) => [country, "use_latest"]));
+}
+
+function CountrySelection({ digest, resolve, disabled, preview = false }: CountryPrompt & { disabled: boolean; preview?: boolean }): ReactElement {
+  const { countries, activeLatestMonths, countryLatestMonths, advancedCountries, regressedCountries } = digest;
+  function newMonthsOnly(): JatoCountryPlan {
+    return Object.fromEntries(countries.map(c => [c, advancedCountries.includes(c) ? "keep_active" : "skip"]));
+  }
+  const [plan, setPlan] = useState<JatoCountryPlan>(newMonthsOnly);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => { panel.current?.scrollIntoView?.({ block: "nearest" }); }, []);
+  const overwrites = countries.filter(c => plan[c] === "use_latest").length;
+  const selected = countries.filter(c => plan[c] !== "skip").length;
+  return <div className="monthly-country-plan" ref={panel}>
+    <h3>Choose countries to update</h3>
+    <p>Same month: skipped by default. Overwrite replaces only the months in this upload, without adding to existing totals. {preview ? "Preview only. No data will be changed." : "Active changes only when you publish."}</p>
+    <div className="monthly-update-form-actions">
+      <button className="btn btn-sm btn-secondary" type="button" disabled={disabled}
+        onClick={() => setPlan(newMonthsOnly())}>Select new months only</button>
+      <button className="btn btn-sm btn-ghost" type="button" disabled={disabled}
+        onClick={() => setPlan(Object.fromEntries(countries.map(c => [c, "skip"])))}>Skip all</button>
+    </div>
+    <div className="monthly-country-rows">
+      <table aria-label="Country update choices">
+        <thead><tr><th>Country / file</th><th>Active</th><th>Upload</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>{countries.map(country => {
+          const older = regressedCountries.includes(country);
+          const newer = advancedCountries.includes(country);
+          return <tr key={country}>
+            <th scope="row">{country}<small>{digest.countrySources?.[country]}</small></th>
+            <td>{activeLatestMonths[country]}</td><td>{countryLatestMonths[country]}</td>
+            <td>{older ? "Older · protected" : newer ? "New months" : "Same month"}</td>
+            <td><select aria-label={`Update ${country}`} value={plan[country]} disabled={disabled || older}
+              onChange={event => {
+                const value = event.currentTarget.value;
+                if (value === "skip" || value === "keep_active" || value === "use_latest") {
+                  setPlan({ ...plan, [country]: value });
+                }
+              }}>
+              <option value="skip">Skip</option>
+              {newer && <option value="keep_active">New months only</option>}
+              {!older && <option value="use_latest">Overwrite</option>}
+            </select></td>
+          </tr>;
+        })}</tbody>
+      </table>
+    </div>
+    <div className="monthly-update-form-actions">
+      <p aria-live="polite">{selected} of {countries.length} selected · {overwrites} to overwrite · {countries.length - selected} skipped</p>
+      <button type="button" className="btn btn-primary" disabled={disabled || selected === 0}
+        onClick={() => resolve(plan)}>{preview ? "Preview selection" : "Start review"} ({selected})</button>
+    </div>
+  </div>;
 }
 
 function MonthlyFilePicker({ busy, file, candidate = false, onFile, onError }: {
@@ -516,17 +581,23 @@ function MonthlyFilePicker({ busy, file, candidate = false, onFile, onError }: {
 }): ReactElement {
   const input = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
-  function select(files: FileList | null) {
+  function select(files: FileList | null): void {
     if (busy || !files?.length) return;
-    if (files.length !== 1) return onError("Upload one JATO Excel file at a time.");
+    if (candidate && files.length !== 1) return onError("Upload one Swiss canton file at a time.");
+    if (files.length > 64) return onError("Select up to 64 Excel files.");
     const next = files[0];
     if (candidate && !next.name.toLowerCase().endsWith(".xlsx")) {
       return onError("Candidate accepts only Swiss canton .xlsx files for validation.");
     }
-    if (!isMonthlyUpdateUploadFilenameAccepted(next.name)) {
+    const inputs = Array.from(files);
+    if (inputs.some(f => !f.size || !isMonthlyUpdateUploadFilenameAccepted(f.name))) {
       return onError("Supported files: .xlsx, .xlsm and .xls.");
     }
-    onFile(next);
+    // Blob parts keep the originals intact, with one resume key and one digest worker.
+    const header = JSON.stringify(inputs.map(f => [f.name, f.size])) + "\n";
+    onFile(inputs.length === 1 ? next : new File([header, ...inputs], `${inputs.length} workbooks.jato-batch`, {
+      lastModified: Math.max(...inputs.map(f => f.lastModified)),
+    }));
   }
   function drag(event: DragEvent<HTMLDivElement>) {
     event.preventDefault();
@@ -536,7 +607,7 @@ function MonthlyFilePicker({ busy, file, candidate = false, onFile, onError }: {
   }
   return <div className="monthly-update-field">
     <span>JATO Excel</span>
-    <input ref={input} type="file" aria-label="JATO Excel" accept={candidate ? ".xlsx" : ".xlsx,.xlsm,.xls"}
+    <input ref={input} type="file" multiple={!candidate} aria-label="JATO Excel" accept={candidate ? ".xlsx" : ".xlsx,.xlsm,.xls"}
       className="monthly-update-file-input" disabled={busy} onChange={event => {
         select(event.target.files);
         event.target.value = "";
@@ -551,40 +622,71 @@ function MonthlyFilePicker({ busy, file, candidate = false, onFile, onError }: {
         }
       }}
       onDragEnter={drag} onDragOver={drag} onDragLeave={drag} onDrop={drag}>
-      <strong>{file ? file.name : "Drop a JATO Excel file here or click to browse"}</strong>
+      <strong>{file ? file.name.replace(/\.jato-batch$/, "") : "Drop a JATO Excel file here or click to browse"}</strong>
       <span>{file ? `${formatMonthlyUpdateFileSize(file.size)} · ` : ""}
-        {candidate ? "Swiss canton .xlsx · Candidate validation only" : "Accepts .xlsx, .xlsm and .xls. Uploads in parts, with retries and resume after refresh."}
+        {candidate ? "Swiss canton .xlsx · Candidate validation only" : "Select one or more .xlsx, .xlsm or .xls files. Use one source per country. Upload Swiss canton data separately."}
       </span>
     </div>
   </div>;
 }
 
 function CandidateMonthlyUpdate({ admin }: { admin: boolean }): ReactElement {
+  const [params] = useSearchParams();
+  const swiss = admin && params.get("scope") === "swiss-regions";
+  const [digest, setDigest] = useState<JatoMonthlyUpdateIngestDigest | null>(null);
+  const [selection, setSelection] = useState<JatoCountryPlan | null>(null);
   const [preview, setPreview] = useState<SwissRegionsPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function upload(file: File) {
+  async function upload(file: File): Promise<void> {
+    setDigest(null);
+    setSelection(null);
+    if (file.size > 127 * 1024 * 1024) {
+      setError("Candidate preview accepts up to 127 MB. Split the files into smaller batches.");
+      return;
+    }
     setBusy(true);
     setError("");
     const body = new FormData();
     body.append("file", file);
     try {
-      setPreview(await request<SwissRegionsPreview>("/msrp/swiss-regions/preview", { method: "POST", body }));
+      if (swiss) {
+        setPreview(await request<SwissRegionsPreview>("/msrp/swiss-regions/preview", { method: "POST", body }));
+      } else {
+        body.append("scope", "national");
+        setDigest(await request<JatoMonthlyUpdateIngestDigest>("/msrp/swiss-regions/preview", { method: "POST", body }));
+      }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not update Swiss canton data");
+      setError(reason instanceof Error ? reason.message : "Could not preview this upload.");
     } finally {
       setBusy(false);
     }
   }
   return <section className="crud-shell">
     <h1>JATO Monthly Update</h1>
-    <p className="alert">Use the production site for national updates. {admin && "You can validate Swiss canton data here without syncing it to production."}</p>
-    {admin && <div className="card monthly-update-field-grid">
-      <MonthlyFilePicker busy={busy} file={null} candidate onFile={file => void upload(file)} onError={setError} />
-    </div>}
+    <p className="alert">{swiss ? "Swiss cantons · Candidate only." : "National batch preview · Up to 64 Excel files, 127 MB total. No jobs or changes to Active."}{" "}
+      {admin && !busy && <Link to={swiss ? "/data/jato-monthly-update" : "?scope=swiss-regions"}>
+        {swiss ? "National batch" : "Swiss cantons"}
+      </Link>}
+    </p>
+    <div className="card monthly-update-field-grid">
+      <MonthlyFilePicker busy={busy} file={null} candidate={swiss} onFile={file => void upload(file)}
+        onError={message => { setDigest(null); setError(message); }} />
+    </div>
     {busy && <p role="status">Uploading and reading monthly data. Keep this page open…</p>}
     {error && <p role="alert">{error}</p>}
-    {admin && preview && <SwissConfirmation preview={preview} candidate onCancel={() => setPreview(null)} />}
+    {!swiss && digest && <div className="card">
+      <CountrySelection digest={digest} disabled={busy} preview resolve={setSelection} />
+      {selection && <ConfirmDialog title="National batch preview" description="No job will be created. Active is unchanged."
+        cancelLabel="Edit selection" confirmLabel="Done" submitting={false} error={null} loadingLabel="Done"
+        onCancel={() => setSelection(null)}
+        onConfirm={() => { setSelection(null); setDigest(null); }}>
+        {digest.countries.map(country => <p key={country}>{country} · {digest.countryLatestMonths[country]} · {
+          selection[country] === "skip" ? "Skip" : selection[country] === "keep_active" ? "New months only" : "Overwrite"
+        }</p>)}
+      </ConfirmDialog>}
+    </div>}
+    {swiss && preview && <SwissConfirmation preview={preview} candidate onCancel={() => setPreview(null)} />}
   </section>;
 }
 
@@ -668,6 +770,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
   const [uploadProgress, setUploadProgress] =
     useState<JatoMonthlyUpdateUploadProgress | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [countryPrompt, setCountryPrompt] = useState<CountryPrompt | null>(null);
   const [abandoningUpload, setAbandoningUpload] = useState(false);
   const [heroCollapsed, setHeroCollapsed] = useState(false);
   const [publishBlocker, setPublishBlocker] = useState<PublishBlocker | null>(null);
@@ -725,11 +828,21 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     setConfirmationRequest(null);
   }
 
-  async function submitConfirmation() {
-    if (!confirmationRequest || confirmationSubmittingRef.current) {
+  function requestCandidateBuild(
+    job: JatoMonthlyUpdateJob,
+    request: JatoConfirmationRequest & { action: "resolve_historical_reclassification" | "smart_merge" },
+  ): void {
+    if (job.ingestDigest?.countryPlan) {
+      void executeAction(request);
+    } else {
+      openConfirmation(request);
+    }
+  }
+
+  async function executeAction(request: JatoConfirmationRequest): Promise<void> {
+    if (confirmationSubmittingRef.current) {
       return;
     }
-    const request = confirmationRequest;
     confirmationSubmittingRef.current = true;
     setConfirmationSubmitting(true);
     setConfirmationError(null);
@@ -737,7 +850,9 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       await request.execute();
       setConfirmationRequest(null);
     } catch (err) {
-      setConfirmationError(parseConfirmationError(err));
+      const failure = parseConfirmationError(err);
+      if (confirmationRequest) setConfirmationError(failure);
+      else setError([failure.message, failure.sourceFeedback].filter(Boolean).join(" "));
     } finally {
       confirmationSubmittingRef.current = false;
       setConfirmationSubmitting(false);
@@ -860,6 +975,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
   const maintenanceBusy = cleanupRunning || promotingBaseline;
   const monthlyUpdateBusy = uploadOrJobBusy || maintenanceBusy;
   const abandonableUploadId = uploadProgress?.uploadId && [
+    "choosing",
     "verifying",
     "resuming",
     "uploading",
@@ -951,6 +1067,14 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
             setUploadProgress(progress);
           }
         },
+        digest => new Promise(resolve => {
+          if (abandonedUploadIdRef.current) return resolve(null);
+          setHeroCollapsed(true);
+          setCountryPrompt({ digest, resolve: plan => {
+            setCountryPrompt(null);
+            resolve(plan);
+          } });
+        }),
       );
       setUploadFile(null);
       if ("swissPreview" in response) {
@@ -1011,6 +1135,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           await api.abandonJatoMonthlyUpdateUpload(upload.uploadId);
           if (uploadProgress?.uploadId === upload.uploadId) {
             abandonedUploadIdRef.current = upload.uploadId;
+            countryPrompt?.resolve(null);
             setUploadProgress(null);
           }
         }
@@ -1028,6 +1153,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     setError("");
     try {
       await api.abandonJatoMonthlyUpdateUpload(abandonableUploadId);
+      countryPrompt?.resolve(null);
       setUploadProgress(null);
       setNotice("Upload discarded and local resume information cleared. Candidate and Active are unchanged.");
       await refreshMaintenanceStatus(true);
@@ -1365,7 +1491,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
       const response = await api.getJatoMonthlyUpdateReview(job.jobId);
       setReviewBundle(response.item);
       setReviewIssue(null);
-      setHistoricalReclassificationDecisions({});
+      setHistoricalReclassificationDecisions(requestedHistory(job));
     } catch (err) {
       const issue = reviewIssueFromError(err);
       setReviewBundle(null);
@@ -1438,7 +1564,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
             throw new Error("The rebuilt review does not match the original Candidate fingerprint.");
           }
           setReviewBundle(reviewResponse.item);
-          setHistoricalReclassificationDecisions({});
+          setHistoricalReclassificationDecisions(requestedHistory(job));
           setReviewIssue(null);
           setNotice("Review rebuilt. Recheck the results before making decisions or approving.");
         }
@@ -1499,7 +1625,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     const useLatestCountries = requiredCountries.filter(
       (countryReport) => decisionsByCountry.get(countryReport.country) === "use_latest"
     );
-    openConfirmation({
+    requestCandidateBuild(job, {
       action: "resolve_historical_reclassification",
       title: "Generate the full Candidate?",
       description: "Check each country's history choice. Active history is kept by default. Only countries set to use_latest will use the uploaded history.",
@@ -1796,7 +1922,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
     const regressions = publishBlocker?.blockerType === "country_regression"
       ? publishBlocker.regressions ?? []
       : [];
-    openConfirmation({
+    requestCandidateBuild(job, {
       action: "smart_merge",
       title: "Create a Smart Merge Candidate?",
       description: "Keep the latest Active data for countries that would move backwards. Use this patch for countries that advance or stay current, then rebuild staging.",
@@ -2165,7 +2291,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
   const stageLabel = uploadProgress?.ingestDigest?.route === "swiss_regions"
     ? formatUploadRoute(uploadProgress.ingestDigest.route)
     : uploadProgress && getMonthlyUpdateUploadStageLabel(uploadProgress.stage);
-  const taskLabel = submitting
+  const taskLabel = submitting && !countryPrompt
     ? uploadProgress
       ? `${stageLabel} · ${formatMonthlyUpdateFileSize(uploadProgress.uploadedBytes)} / ${formatMonthlyUpdateFileSize(uploadProgress.totalBytes)}`
       : "Preparing upload…"
@@ -2225,12 +2351,13 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           <div className="dashboard-hero-rail">
             <div className="dashboard-hero-chip-row">
               <span className="dashboard-hero-chip">Auto batch</span>
-              <span className="dashboard-hero-chip">{uploadFile?.name ?? "No file selected"}</span>
+              <span className="dashboard-hero-chip">{uploadFile?.name.replace(/\.jato-batch$/, "") ?? "No file selected"}</span>
             </div>
             <div className="dashboard-hero-rail-actions">
               <button
                 type="button"
                 className="btn btn-sm btn-ghost"
+                disabled={submitting}
                 onClick={() => {
                   setUploadFile(null);
                   setUploadProgress(null);
@@ -2296,7 +2423,7 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
           <div>
             <div className="card-title">Create Monthly Update Job</div>
             <p className="section-note">
-              National patches use each country's latest valid month. Countries may advance at different rates but cannot move backwards. History is kept by default. Revisions and publication require separate confirmation.
+              Each country is checked against Active. New months are selected automatically. Same-month data is skipped unless you choose Overwrite. Older data cannot replace newer months.
             </p>
           </div>
           <div className="table-status-chip">
@@ -2320,20 +2447,21 @@ export function JatoMonthlyUpdatePage({ admin = false }: { admin?: boolean }): R
 
           <div className="monthly-update-form-actions">
             <p className="monthly-update-note">
-              No month is required. Patches for selected countries enter partition review. Patches covering all countries follow the full batch process. Swiss canton reports require Countries, Region level 1, Vehicle/Volumes type and monthly columns.
+              No month is required. Choose how to update each country after the upload check. Swiss canton reports require Countries, Region level 1, Vehicle/Volumes type and monthly columns.
             </p>
             <button
               type="submit"
               className="btn btn-primary"
               disabled={monthlyUpdateBusy || uploadFile === null}
             >
-              {submitting ? "Uploading and starting…" : maintenanceBusy ? "Maintenance in progress…" : "Upload and start update"}
+              {countryPrompt ? "Choose countries below" : submitting ? "Checking upload…" : maintenanceBusy ? "Maintenance in progress…" : "Upload and check countries"}
             </button>
           </div>
+          {countryPrompt && <CountrySelection {...countryPrompt} disabled={abandoningUpload || confirmationSubmitting} />}
           {uploadProgress && (
             <div className="monthly-update-upload-progress">
               <div className="monthly-update-upload-progress-head">
-                <strong>{stageLabel}</strong>
+                <strong>{countryPrompt ? "Upload checked" : stageLabel}</strong>
                 <span>
                   {formatMonthlyUpdateFileSize(uploadProgress.uploadedBytes)} / {formatMonthlyUpdateFileSize(uploadProgress.totalBytes)}
                 </span>
@@ -2832,6 +2960,8 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                           ? "Invalid review decision contract"
                         : !hasCompletedHistoricalReclassificationDecisions
                           ? `Choices still needed: ${missingHistoricalReclassificationCountries.length} ${missingHistoricalReclassificationCountries.length === 1 ? "country" : "countries"}`
+                          : selectedJob.ingestDigest?.countryPlan
+                            ? "Prepare candidate"
                           : allHistoricalReclassificationDecisionsAreKeepActive
                             ? "Keep Active history and generate Candidate"
                             : "Apply choices and generate Candidate"}
@@ -3282,10 +3412,11 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
                       {historicalReclassificationReport.status === "decision_required" && (
                         <div className="monthly-update-reclassification-bulk">
                           <div>
-                            <strong>Default: keep Active history</strong>
+                            <strong>{selectedJob.ingestDigest?.countryPlan ? "Using your upload choices" : "Default: keep Active history"}</strong>
                             <small>
-                              Countries with defaults: {requiredHistoricalReclassificationCountries.length}.
-                              You can now generate Candidate. Choices only take effect after the rebuild.
+                              {selectedJob.ingestDigest?.countryPlan
+                                ? "Edit only if needed. Preparing the candidate does not change Active."
+                                : `Countries with defaults: ${requiredHistoricalReclassificationCountries.length}. You can now generate Candidate. Choices only take effect after the rebuild.`}
                             </small>
                           </div>
                           <div
@@ -3886,7 +4017,7 @@ Smart Merge:  [SE:keep active 2026-03] [DE:patch 2026-03] [NL:patch 2026-02] [FR
           tone={confirmationRequest.tone}
           onCancel={closeConfirmation}
           onConfirm={() => {
-            void submitConfirmation();
+            void executeAction(confirmationRequest);
           }}
         >
           {confirmationRequest.content}
