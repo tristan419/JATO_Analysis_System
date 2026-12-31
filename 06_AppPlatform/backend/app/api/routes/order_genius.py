@@ -1164,8 +1164,6 @@ def adjust_bom_template_phases(
     user=Depends(require_min_role("admin")),
 ) -> dict:
     template, codes, countries, delta = _validated_fob_adjustment(body, session, user)
-    if body.validFrom.day != 1:
-        raise HTTPException(400, "Choose the first day of a month. Each month must have a single base FOB.")
     try:
         result = repo.adjust_template_phases(session, template, codes, countries, body.validFrom, delta,
                                              body.fingerprint, user.name)
@@ -1506,6 +1504,7 @@ def list_country_material_finance(
     material_code: list[str] | None = Query(default=None),
     session: Session = Depends(get_db_session),
     user=Depends(require_min_role("editor")),
+    include_periods: bool = False,
 ) -> dict:
     """Return country finance/CBU rows over BOM SKUs."""
     validate_country_access(session, user.name, user.role, country)
@@ -1518,6 +1517,7 @@ def list_country_material_finance(
         model_name=model,
         powertrain=powertrain,
         version=version,
+        include_periods=include_periods,
     )
     return {"items": rows}
 
@@ -1556,13 +1556,14 @@ def list_country_material_finance_history(
     limit: int = Query(80, ge=1, le=200),
     session: Session = Depends(get_db_session),
     user=Depends(require_min_role("editor")),
+    period_id: UUID | None = None,
 ) -> dict:
     material = clean_text(material_code).upper()
     if not material:
         raise HTTPException(400, "material_code is required")
     row = get_material_sku_country_finance(material, country, session, user)
     return {"items": repo.list_country_material_finance_history(
-        session, row["countryCode"], material, limit,
+        session, row["countryCode"], material, limit, period_id,
     )}
 
 
@@ -1644,6 +1645,14 @@ def patch_material_sku_country_finance(
         raise HTTPException(status_code=400, detail="countryCode is required")
     validate_country_access(session, user.name, user.role, country)
 
+    period_id = None
+    if "periodId" in body:
+        try:
+            period_id = UUID(str(body["periodId"]))
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid FOB period") from exc
+        if "fobEur" in body:
+            raise HTTPException(400, "Edit the dated FOB in BOM Admin, not CBU")
     values: dict = {}
     for db_field, api_field in repo.FINANCE_NUMERIC_FIELDS.items():
         if api_field in body:
@@ -1663,6 +1672,7 @@ def patch_material_sku_country_finance(
         country,
         material_code,
         values,
+        period_id=period_id,
         updated_by=user.name,
         allowed_brands=ordering_brands(session, user),
     )
@@ -1726,7 +1736,7 @@ def patch_sku_lifecycle(
                 "preview": preview,
             },
         )
-    ends: dict[str, tuple[int, date]] = {}
+    ends: dict[str, tuple[int, date | None]] = {}
     if changes is not None:
         if not isinstance(changes, dict) or not changes:
             raise HTTPException(400, "Expected price period end dates.")
@@ -1735,13 +1745,13 @@ def patch_sku_lifecycle(
         for key, item in changes.items():
             if not isinstance(item, dict) or type(item.get("rowVersion")) is not int:
                 raise HTTPException(400, "Price period version is required.")
-            end = _parse_iso_date(item.get("validTo"), "validTo")
-            if end is None:
+            if "validTo" not in item:
                 raise HTTPException(400, "Price period end date is required.")
+            end = _parse_iso_date(item["validTo"], "validTo", required=item["validTo"] is not None)
             ends[key] = (item["rowVersion"], end)
     try:
         if ends:
-            repo.shorten_lifecycle_periods(session, preview, ends, user.name)
+            repo.sync_lifecycle_periods(session, preview, ends, user.name)
         result = repo.update_bom_template_lifecycle(
             session,
             material_code=material_code,

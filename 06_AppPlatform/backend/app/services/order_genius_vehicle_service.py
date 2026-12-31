@@ -1574,7 +1574,7 @@ def _resolve_pi_pricing_date(
     raise HTTPException(
         status_code=409,
         detail=(
-            f"{sku.bom_template} / {country} is available for only some dates in "
+            f"{sku.bom_template} / {country} has date-specific availability or prices in "
             f"{year}-{month:02d}; choose an available orderDate before creating the PI / 请选择有效下单日"
         ),
     )

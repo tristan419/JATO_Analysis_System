@@ -578,6 +578,9 @@ def preview_bom_template_lifecycle_update(
         ).scalars().all()
     )
     impacts: list[dict] = []
+    extensions: list[dict] = []
+    _, previous_end = get_lifecycle_dates(anchor)
+    extending = previous_end is not None and (effective_to is None or effective_to > previous_end)
     phases = Counter()
     for index, period in enumerate(periods):
         country = period.country_code
@@ -586,9 +589,9 @@ def preview_bom_template_lifecycle_update(
         after_end = effective_to is not None and (
             period.valid_to is None or period.valid_to > effective_to
         )
+        last = index + 1 == len(periods) or periods[index + 1].country_code != country
+        editable = allowed_countries is None or country in allowed_countries
         if before_start or after_end:
-            last = index + 1 == len(periods) or periods[index + 1].country_code != country
-            editable = allowed_countries is None or country in allowed_countries
             can_shorten = (editable and last and not before_start and after_end
                            and effective_to is not None and period.valid_from <= effective_to)
             impacts.append({
@@ -608,9 +611,17 @@ def preview_bom_template_lifecycle_update(
                     "Cancel",
                 ],
             })
+        elif extending and editable and last and period.valid_to == previous_end:
+            # Equal dates suggest a match but never authorize an extension.
+            extensions.append({
+                "periodId": str(period.country_template_fob_period_id), "rowVersion": period.row_version,
+                "countryCode": country, "phase": phases[country], "validTo": previous_end.isoformat(),
+            })
+
     return {
         "bomTemplate": template,
         "materialCodes": [row.material_code for row in rows],
+        "extensionCandidates": extensions,
         "effectiveFrom": effective_from.isoformat() if effective_from else None,
         "effectiveTo": effective_to.isoformat() if effective_to else None,
         "affectedPeriods": impacts,
@@ -618,30 +629,34 @@ def preview_bom_template_lifecycle_update(
     }
 
 
-def shorten_lifecycle_periods(
-    session: Session, preview: dict, ends: dict[str, tuple[int, date]], changed_by: str,
+def sync_lifecycle_periods(
+    session: Session, preview: dict, ends: dict[str, tuple[int, date | None]], changed_by: str,
 ) -> None:
-    """Only shorten the reviewed last periods. Keep prices, colour scopes and remarks intact."""
+    """Resolve all conflicts and only extend explicitly selected matching last periods."""
     impacts = {item["periodId"]: item for item in preview["affectedPeriods"]}
-    if not impacts or impacts.keys() != ends.keys():
+    extensions = {item["periodId"]: item for item in preview["extensionCandidates"]}
+    if not impacts.keys() <= ends.keys() <= (impacts.keys() | extensions.keys()):
         raise RuntimeError("Price periods changed. Preview again.")
     rows = session.scalars(
         select(CountryTemplateFobPeriod)
-        .where(CountryTemplateFobPeriod.country_template_fob_period_id.in_([UUID(key) for key in impacts]),
+        .where(CountryTemplateFobPeriod.country_template_fob_period_id.in_([UUID(key) for key in ends]),
                CountryTemplateFobPeriod.bom_template == preview["bomTemplate"],
                CountryTemplateFobPeriod.status == "active")
         .order_by(CountryTemplateFobPeriod.country_code)
         .with_for_update().execution_options(populate_existing=True)
     ).all()
-    if len(rows) != len(impacts):
+    if len(rows) != len(ends):
         raise RuntimeError("Price periods changed. Preview again.")
     for row in rows:
         key = str(row.country_template_fob_period_id)
         version, end = ends[key]
-        item = impacts[key]
+        item = extensions.get(key) or impacts[key]
         if version != row.row_version or version != item["rowVersion"]:
             raise RuntimeError("Price periods changed. Preview again.")
-        if not item["suggestedEnd"] or not row.valid_from <= end <= date.fromisoformat(item["suggestedEnd"]):
+        if key in extensions:
+            if (end.isoformat() if end else None) != preview["effectiveTo"]:
+                raise ValueError(f"{row.country_code}: use the proposed template end")
+        elif not item["suggestedEnd"] or not end or not row.valid_from <= end <= date.fromisoformat(item["suggestedEnd"]):
             raise ValueError(f"{row.country_code}: check the price period and template dates.")
     for row in rows:
         row.valid_to = ends[str(row.country_template_fob_period_id)][1]
@@ -1322,16 +1337,6 @@ def save_country_template_fob_period(
     if session.execute(overlap.limit(1)).scalar_one_or_none() is not None:
         raise ValueError("FOB periods cannot overlap for the same template and country")
 
-    if base_fob_eur > 0:
-        for other in list_country_template_fob_periods(session, country, template):
-            if other.country_template_fob_period_id == period_id or float(other.base_fob_eur) <= 0:
-                continue
-            # Even disjoint days within one month must share one positive base.
-            if ((other.valid_to is None or (other.valid_to.year, other.valid_to.month) >= (valid_from.year, valid_from.month))
-                    and (valid_to is None or (other.valid_from.year, other.valid_from.month) <= (valid_to.year, valid_to.month))
-                    and round(float(other.base_fob_eur), 2) != round(base_fob_eur, 2)):
-                raise ValueError("One month must use one Single base; align the prices or start the new price next month / 同月只能有一个基准价，请统一价格或从下月开始")
-
     if row is None:
         row = CountryTemplateFobPeriod(
             country_template_fob_period_id=uuid4(),
@@ -1378,24 +1383,35 @@ def adjust_template_phases(
         ).order_by(CountrySkuFobResolved.country_code).with_for_update()).all()
     skus = lifecycle["rows"]
     surcharges = resolve_colour_surcharges_for_skus(session, skus)
-    changes = []
+    changes, skipped = [], []
     for country in countries:
         periods = list_country_template_fob_periods(session, country, template)
         period = resolve_country_template_fob_period(session, country, template, start, periods=periods)
-        if periods:
-            if not period or period.base_fob_eur <= 0:
+        latest = periods[-1] if periods else None
+        ended = bool(latest and latest.valid_to and latest.valid_to < start)
+        scheduled = latest and latest.valid_from > start
+        if latest:
+            if latest.base_fob_eur <= 0 or (period and period.base_fob_eur <= 0):
                 raise ValueError(f"{country}: no active price on {start}")
-            if period.valid_from == start:
+            if period and period.valid_from == start:
                 raise ValueError(f"{country}: a phase already starts on {start}")
-            base, previous_from, end = float(period.base_fob_eur), period.valid_from, period.valid_to
-            colours = period.allowed_colour_codes
+            # Quote from the displayed phase. Only split a period covering the requested day.
+            base = float(latest.base_fob_eur)
+            previous_from = period.valid_from if period else latest.valid_from
+            colours = (period or latest).allowed_colour_codes
+            end = period.valid_to if period else last
+            if not period and scheduled:
+                following = next(p for p in periods if p.valid_from > start)
+                end = following.valid_from - timedelta(days=1)
         else:
             # A first phase disables default fallback on every date, including earlier orders.
+            prices = list_fobs_for_country_material_codes(session, country, codes)
+            if not prices:
+                skipped.append({"countryCode": country, "reason": "No positive FOB"})
+                continue
             if not first:
                 raise ValueError(f"{country}: set the lifecycle start date before creating the first phase")
-            prices = list_fobs_for_country_material_codes(session, country, codes)
-            base = (_resolve_colour_surcharge_reprice_base(session, skus[0], next(iter(prices.values())))["baseFobEur"]
-                    if prices else None)
+            base = _resolve_colour_surcharge_reprice_base(session, skus[0], next(iter(prices.values())))["baseFobEur"]
             if not base:
                 raise ValueError(f"{country}: confirm a unique positive default base FOB")
             previous_from, end = first, last
@@ -1413,27 +1429,32 @@ def adjust_template_phases(
         adjusted = round(float(base) + delta, 2)
         if adjusted <= 0 or not math.isfinite(adjusted):
             raise ValueError(f"{country}: adjusted base FOB must be positive")
+        phase = sum(p.valid_from < start for p in periods) if latest else int(first < start)
         changes.append({
+            "priceSource": f"P{len(periods)}" if latest else "Regular", "nextPhase": phase + 1,
+            "previousBaseEur": float(period.base_fob_eur) if period else base,
+            "previousTo": latest.valid_to if latest else None, "ended": ended,
+            "scheduledFrom": latest.valid_from if scheduled else None,
             "countryCode": country, "previousFrom": previous_from, "validFrom": start, "validTo": end,
             "oldBaseEur": base, "newBaseEur": adjusted, "allowedColourCodes": colours,
             "periodId": period.country_template_fob_period_id if period else None,
-            "rowVersion": period.row_version if period else None, "remark": period.remark if period else None,
+            "rowVersion": period.row_version if period else None, "remark": (period or latest).remark if latest else None,
         })
-    digest = hashlib.sha256(json.dumps([template, sorted(codes), changes], default=str, sort_keys=True).encode()).hexdigest()
+    digest = hashlib.sha256(json.dumps([template, sorted(codes), changes, skipped], default=str, sort_keys=True).encode()).hexdigest()
     if fingerprint:
         if fingerprint != digest:
             raise ValueError("Prices or dates changed. Preview again")
         for item in changes:
             common = dict(country_code=item["countryCode"], bom_template=template, changed_by=changed_by,
                           allowed_colour_codes=item["allowedColourCodes"], remark=item["remark"])
-            if item["previousFrom"] < start:
+            if not item["ended"] and item["previousFrom"] < start:
                 save_country_template_fob_period(session, **common, valid_from=item["previousFrom"],
-                    valid_to=start - timedelta(days=1), base_fob_eur=item["oldBaseEur"],
+                    valid_to=start - timedelta(days=1), base_fob_eur=item["previousBaseEur"],
                     period_id=item["periodId"], row_version=item["rowVersion"])
                 session.flush()
             save_country_template_fob_period(session, **common, valid_from=start,
                 valid_to=item["validTo"], base_fob_eur=item["newBaseEur"])
-    return {"changes": changes, "fingerprint": digest}
+    return {"changes": changes, "skipped": skipped, "fingerprint": digest}
 
 
 def delete_country_template_fob_period(
@@ -2096,6 +2117,9 @@ def list_bom_with_fob(
     finance_rows = session.execute(
         select(CountryMaterialFinance.material_code, CountryMaterialFinance.country_code).where(
             CountryMaterialFinance.material_code.in_(material_or_template_codes),
+            (CountryMaterialFinance.period_id.is_(None) | CountryMaterialFinance.period_id.in_(
+                select(CountryTemplateFobPeriod.country_template_fob_period_id).where(CountryTemplateFobPeriod.status == "active")
+            )),
             CountryMaterialFinance.is_active == True,
         )
     ).all()
@@ -2228,6 +2252,8 @@ def _country_template_finance_payload(
     country_code: str,
     fob_by_code: dict[str, CountrySkuFobResolved],
     finance: CountryMaterialFinance | None,
+    period: CountryTemplateFobPeriod | None = None,
+    phase: int | None = None,
 ) -> dict:
     """Build a finance row at BOM-template grain, not exterior-colour SKU grain."""
     sorted_skus = sorted(skus, key=lambda sku: sku.material_code or "")
@@ -2243,6 +2269,14 @@ def _country_template_finance_payload(
     )
     payload = _country_material_finance_payload(sku, country_code, fob, finance)
     payload["materialCode"] = template_code
+    if fob and fob.base_fob_eur is not None:
+        payload["bomFobEur"] = float(fob.base_fob_eur)
+        if not finance or finance.fob_eur is None:
+            payload["fobEur"] = payload["bomFobEur"]
+    if period:
+        payload.update(periodId=str(period.country_template_fob_period_id), phase=phase,
+                       validFrom=period.valid_from.isoformat(), validTo=period.valid_to.isoformat() if period.valid_to else None,
+                       bomFobEur=float(period.base_fob_eur), fobEur=float(period.base_fob_eur))
     payload["bomTemplate"] = template_code
     payload["colour"] = ""
     payload["colourCode"] = ""
@@ -2270,6 +2304,7 @@ def list_country_material_finance(
     model_name: str | None = None,
     powertrain: str | None = None,
     version: str | None = None,
+    include_periods: bool = False,
     limit: int | None = 1000,
 ) -> list[dict]:
     """Return country finance rows over active BOM SKUs with FOB as reference."""
@@ -2342,47 +2377,44 @@ def list_country_material_finance(
             CountryMaterialFinance.is_active == True,
         )
     ).scalars().all()
-    finance_by_code = {row.material_code: row for row in finances}
+    finance_by_code = {row.material_code: row for row in finances if row.period_id is None}
+    finance_by_period = {row.period_id: row for row in finances if row.period_id is not None}
 
     grouped: dict[str, list[MaterialSkuMaster]] = {}
     for sku in filtered_skus:
         template_code = clean_text(sku.bom_template or sku.material_code).upper()
         grouped.setdefault(template_code, []).append(sku)
 
-    return [
-        _country_template_finance_payload(
-            group,
-            country,
-            fob_by_code,
-            finance_by_code.get(template_code)
-            or next(
-                (
-                    finance_by_code.get(clean_text(item.material_code).upper())
-                    for item in sorted(group, key=lambda sku: sku.material_code or "")
-                    if finance_by_code.get(clean_text(item.material_code).upper()) is not None
-                ),
-                None,
-            ),
+    periods_by_template: dict[str, list[CountryTemplateFobPeriod]] = {}
+    if include_periods:
+        for period in list_country_template_fob_periods(session, country):
+            if period.bom_template in grouped:
+                periods_by_template.setdefault(period.bom_template, []).append(period)
+
+    result = []
+    for template_code, group in sorted(
+        grouped.items(),
+        key=lambda item: (item[1][0].brand or "", item[1][0].model_name or "",
+                          item[1][0].powertrain or "", item[1][0].version or "", item[0]),
+    )[:None if requested_codes else limit]:
+        regular = finance_by_code.get(template_code) or next(
+            (finance_by_code[item.material_code] for item in sorted(group, key=lambda sku: sku.material_code or "")
+             if item.material_code in finance_by_code), None,
         )
-        for template_code, group in sorted(
-            grouped.items(),
-            key=lambda item: (
-                item[1][0].brand or "",
-                item[1][0].model_name or "",
-                item[1][0].powertrain or "",
-                item[1][0].version or "",
-                item[0],
-            ),
-        )[:None if requested_codes else limit]
-    ]
+        result.append(_country_template_finance_payload(group, country, fob_by_code, regular))
+        for phase, period in enumerate(periods_by_template.get(template_code, []), 1):
+            finance = finance_by_period.get(period.country_template_fob_period_id)
+            result.append(_country_template_finance_payload(group, country, fob_by_code, finance, period, phase))
+    return result
 
 
 def list_country_material_finance_history(
-    session: Session, country: str, material_code: str, limit: int,
+    session: Session, country: str, material_code: str, limit: int, period_id: UUID | None = None,
 ) -> list[dict]:
     history = CountryMaterialFinanceHistory
     rows = session.scalars(
-        select(history).where(history.country_code == country, history.material_code == material_code)
+        select(history).where(history.country_code == country, history.material_code == material_code,
+                              history.period_id == period_id)
         .order_by(history.changed_at_utc.desc(), history.finance_history_id.desc()).limit(limit)
     )
     return [{
@@ -2406,6 +2438,7 @@ def upsert_country_material_finance(
     material_code: str,
     values: dict,
     *,
+    period_id: UUID | None = None,
     updated_by: str | None = None,
     allowed_brands: set[str] | None = None,
 ) -> dict | None:
@@ -2432,10 +2465,26 @@ def upsert_country_material_finance(
     ):
         return None
 
+    period = None
+    phase = None
+    if period_id is not None:
+        period = session.scalar(select(CountryTemplateFobPeriod).where(
+            CountryTemplateFobPeriod.country_template_fob_period_id == period_id,
+            CountryTemplateFobPeriod.bom_template == material,
+            CountryTemplateFobPeriod.country_code == country,
+            CountryTemplateFobPeriod.status == "active",
+        ).with_for_update())
+        if period is None or "**" not in material:
+            return None
+        phase = list_country_template_fob_periods(session, country, material).index(period) + 1
+        if "fob_eur" in values:
+            raise ValueError("Edit the dated FOB in BOM Admin, not CBU")
+
     finance = session.execute(
         select(CountryMaterialFinance).where(
             CountryMaterialFinance.country_code == country,
             CountryMaterialFinance.material_code == material,
+            CountryMaterialFinance.period_id == period_id,
             CountryMaterialFinance.is_active == True,
         ).with_for_update().execution_options(populate_existing=True)
     ).scalar_one_or_none()
@@ -2444,6 +2493,7 @@ def upsert_country_material_finance(
         finance = CountryMaterialFinance(
             country_code=country,
             material_code=material,
+            period_id=period_id,
             source_mode="manual",
             updated_by=updated_by,
             is_active=True,
@@ -2468,6 +2518,7 @@ def upsert_country_material_finance(
         session.add(CountryMaterialFinanceHistory(
             country_material_finance_id=finance.country_material_finance_id,
             country_code=country, material_code=material,
+            period_id=period_id,
             old_values_json=old_values, new_values_json=new_values, changed_fields_json=changed,
             source_mode=finance.source_mode, source_payload_json=finance.source_payload_json,
             changed_by=updated_by, changed_at_utc=finance.updated_at_utc,
@@ -2495,6 +2546,7 @@ def upsert_country_material_finance(
             country,
             {row.material_code: row for row in fobs},
             finance,
+            period, phase,
         )
     if "fob_eur" in values:
         update_sku_fob_for_country(session, material, country, values["fob_eur"])
@@ -2545,6 +2597,7 @@ def copy_country_material_finance_template(
             select(CountryMaterialFinance).where(
                 CountryMaterialFinance.material_code == source_template,
                 CountryMaterialFinance.is_active == True,
+                CountryMaterialFinance.period_id.is_(None),
             )
         ).scalars().all()
     )
@@ -2555,6 +2608,7 @@ def copy_country_material_finance_template(
                 CountryMaterialFinance.country_code == source_row.country_code,
                 CountryMaterialFinance.material_code == target_template,
                 CountryMaterialFinance.is_active == True,
+                CountryMaterialFinance.period_id.is_(None),
             )
         ).scalar_one_or_none()
         if target_exists is not None:
@@ -3776,6 +3830,7 @@ def _rekey_template_finance_rows(
                 select(CountryMaterialFinance).where(
                     CountryMaterialFinance.material_code == old_template,
                     CountryMaterialFinance.is_active == True,
+                    CountryMaterialFinance.period_id.is_(None),
                 )
             ).scalars().all()
         )
@@ -3785,6 +3840,7 @@ def _rekey_template_finance_rows(
                     CountryMaterialFinance.country_code == old_row.country_code,
                     CountryMaterialFinance.material_code == target_template,
                     CountryMaterialFinance.is_active == True,
+                    CountryMaterialFinance.period_id.is_(None),
                 )
             ).scalar_one_or_none()
             if target is None:

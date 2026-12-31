@@ -127,6 +127,13 @@
 .bom-lifecycle-date-dialog .bom-lifecycle-window input { min-height: 36px; font-size: 13px; }
 .bom-lifecycle-date-dialog small { color: #64748b; }
 .bom-lifecycle-preview { min-width: 0; font-size: 13px; }
+.bom-sync-markets { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.bom-sync-markets button {
+  padding: 5px 9px; border-radius: 8px; border: 1px solid #c6d8eb;
+  color: #245780; background: #f5faff; font: inherit; cursor: pointer;
+}
+.bom-sync-markets button:hover { border-color: #2373ca; }
+.bom-sync-markets button[aria-pressed=true] { background: #1258aa; color: white; border-color: #1258aa; }
 .bom-lifecycle-scroll { overflow: auto; max-height: 44dvh; border: 1px solid #d6e2ec; border-radius: 10px; background: #ffffffba; }
 .bom-lifecycle-scroll table { width: 100%; border-spacing: 0; text-align: left; font: inherit; font-variant-numeric: tabular-nums; color: #1e3551; }
 .bom-lifecycle-scroll :is(th, td) { padding: 6px 10px; border-bottom: 1px solid #e5edf4; }
@@ -288,8 +295,16 @@
   min-width: 66px;
 }
 
+.bom-edit-fob-controls > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+  font-weight: 600;
+}
+
+.bom-edit-fob-controls input[type="date"],
 .bom-edit-fob-delta-input {
-  width: 104px;
   height: var(--control-height-sm);
   min-height: var(--control-height-sm);
   min-width: 0;
@@ -300,6 +315,13 @@
   color: #0f172a;
   font-size: 11px;
 }
+
+.bom-edit-fob-delta-input { width: 104px; }
+.bom-phase-review { text-align: left; width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.bom-phase-review :is(td, th) { padding: 8px 4px; border-bottom: 1px solid #e2e8f0; }
+.bom-phase-review th { color: #475569; font-size: 12px; }
+.bom-phase-review strong { color: #0f766e; }
+.bom-phase-review td div { color: #92400e; font-size: 12px; }
 
 .bom-edit-fob-quick-button.is-positive {
   border-color: #bfdbfe;

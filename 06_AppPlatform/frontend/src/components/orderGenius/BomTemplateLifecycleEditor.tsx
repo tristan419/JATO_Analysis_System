@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../../api/client";
 import type { BomTemplateLifecycleUpdateResponse } from "../../types/orderGenius";
@@ -40,41 +40,70 @@ function dayAfter(end: string): string {
 export function BomTemplateLifecycleEditor({ materialCode, bomTemplate, status, effectiveFrom, effectiveTo, rowVersion, onSaved }: Props): ReactElement {
   const [draft, setDraft] = useState({ lifecycleStatus: status, effectiveFrom: effectiveFrom || "", effectiveTo: effectiveTo || "" });
   const [preview, setPreview] = useState<BomTemplateLifecycleUpdateResponse | null>(null);
-  const [ends, setEnds] = useState<Record<string, string>>({});
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [extend, setExtend] = useState<string[]>([]);
+  const [showAll, setShowAll] = useState(false);
   const impacts = preview?.affectedPeriods ?? [];
+  const extensions = preview?.extensionCandidates ?? [];
+  const changes = [...impacts, ...extensions.filter(p => extend.includes(p.periodId))];
+  const endFor = (p: Impact): string => overrides[p.periodId] ?? (p.validTo ? "" : p.suggestedEnd ?? "");
+  const following = impacts.filter(p => p.suggestedEnd && overrides[p.periodId] == null && !p.validTo);
+  const details = showAll ? impacts : impacts.filter(p => !following.includes(p));
   const blocked = impacts.some(p => !p.suggestedEnd);
-  const canSync = impacts.length > 0 && impacts.every(p => validEnd(p, ends[p.periodId]));
+  const canSync = impacts.length ? impacts.every(p => validEnd(p, endFor(p))) : preview?.canApply;
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const hasDates = Boolean(draft.effectiveFrom || draft.effectiveTo);
   const close = (): void => {
     if (busy) return;
+    setOverrides({});
+    setShowAll(false);
     setOpen(false);
     setDraft({ lifecycleStatus: status, effectiveFrom: effectiveFrom || "", effectiveTo: effectiveTo || "" });
     setPreview(null);
     setError("");
   };
 
-  const submit = async (previewOnly: boolean): Promise<void> => {
+  useEffect(() => {
+    if (!open) return;
+    let stale = false;
+    setError("");
+    setPreview(null);
+    setExtend([]);
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await api.updateSkuLifecycle(materialCode, {
+          ...draft, effectiveFrom: draft.effectiveFrom || null, effectiveTo: draft.effectiveTo || null,
+          rowVersion, previewOnly: true,
+        });
+        if (!stale) setPreview(result);
+      } catch (failure: unknown) {
+        if (!stale) setError(failure instanceof Error ? failure.message : String(failure));
+      }
+    }, 350);
+    return () => { stale = true; window.clearTimeout(timer); };
+  }, [draft, materialCode, open, rowVersion]);
+
+  const submit = async (): Promise<void> => {
+    if (!preview || !canSync || busy) return;
     setBusy(true);
     setError("");
-    if (previewOnly) { setPreview(null); setEnds({}); }
     try {
-      const result = await api.updateSkuLifecycle(materialCode, {
+      await api.updateSkuLifecycle(materialCode, {
         ...draft, effectiveFrom: draft.effectiveFrom || null, effectiveTo: draft.effectiveTo || null,
-        rowVersion, previewOnly,
-        ...(!previewOnly && canSync && {
-          periodEnds: Object.fromEntries(impacts.map(p =>
-            [p.periodId, { rowVersion: p.rowVersion, validTo: ends[p.periodId] }])),
+        rowVersion, previewOnly: false,
+        ...(changes.length > 0 && {
+          periodEnds: Object.fromEntries(changes.map(p => [p.periodId, {
+            rowVersion: p.rowVersion, validTo: "suggestedEnd" in p ? endFor(p) : preview.effectiveTo,
+          }])),
         }),
       });
-      if (previewOnly) {
-        setPreview(result);
-        setEnds(Object.fromEntries(result.affectedPeriods.map(p =>
-          [p.periodId, p.validTo ? "" : p.suggestedEnd ?? ""])));
-      }
-      else { setPreview(null); setOpen(false); onSaved(); }
+      setPreview(null);
+      setOpen(false);
+      setOverrides({});
+      setShowAll(false);
+      onSaved();
     } catch (failure: unknown) {
       setPreview(null);
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -104,31 +133,51 @@ export function BomTemplateLifecycleEditor({ materialCode, bomTemplate, status, 
           <button type="button" className="btn btn-sm btn-ghost" autoFocus disabled={busy} onClick={close}>Close</button>
         </header>
         <div className="bom-lifecycle-date-body">
-          {!(hasDates && preview) && <>
           <p>{hasDates ? "Status follows these dates. Clear both dates to choose an undated status." : "No date limits. Dates are optional."}</p>
           <label>Status without dates <select aria-label="Undated lifecycle status" disabled={busy || hasDates} value={draft.lifecycleStatus} onChange={(event) => {
             const option = STATUS_OPTIONS.find((item) => item.value === event.target.value);
             if (option) { setDraft({ ...draft, lifecycleStatus: option.value }); setPreview(null); }
           }}>{STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-          </>}
           <div className="bom-lifecycle-window">
             <label><span>First order date</span><input aria-label="First order date" disabled={busy} type="date" value={draft.effectiveFrom} onChange={(event) => { setDraft({ ...draft, effectiveFrom: event.target.value }); setPreview(null); }} /></label>
             <label><span>Final order date (inclusive)</span><input aria-label="Final order date" disabled={busy} type="date" value={draft.effectiveTo} onChange={(event) => { setDraft({ ...draft, effectiveTo: event.target.value }); setPreview(null); }} /></label>
           </div>
           <small>Dates apply to every colour in this template. A final date determines Phase out / Historical.</small>
-          {!preview ? <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => void submit(true)}>Preview template dates</button>
+          {!preview ? error ? <button type="button" className="btn btn-sm btn-ghost"
+            onClick={() => setDraft({ ...draft })}>Retry preview</button> : <small role="status">Checking dates…</small>
             : <div className="bom-lifecycle-preview">
-              <strong role="status">{preview.materialCodes.length} colours · {impacts.length} affected FOB periods</strong>
+              <strong role="status">{preview.materialCodes.length} colours · {changes.length} FOB periods to update</strong>
+              {extensions.length > 0 && <>
+                <p>Matching the previous end · {extensions[0].validTo} → {preview.effectiveTo || "Open"}</p>
+                <small>Only selected periods will extend. Earlier end dates stay unchanged.</small>
+                <div className="bom-sync-markets">
+                  <button type="button" disabled={busy} onClick={() => setExtend(extend.length === extensions.length
+                    ? [] : extensions.map(p => p.periodId))}>{extend.length === extensions.length ? "Clear" : "Select all"}</button>
+                  {extensions.map(p => <button type="button" key={p.periodId} disabled={busy}
+                    aria-pressed={extend.includes(p.periodId)}
+                    onClick={() => setExtend(ids => ids.includes(p.periodId)
+                      ? ids.filter(id => id !== p.periodId) : [...ids, p.periodId])}>{p.countryCode} · P{p.phase}</button>)}
+                </div>
+              </>}
               {impacts.length > 0 && <>
-                <p>Open periods follow the final order date. Adjust individual dates below. Prices stay unchanged.</p>
+                {following.length > 0 && <>
+                  <p>Follow final order · {preview.effectiveTo} · Select a market to adjust its date.</p>
+                  <div className="bom-sync-markets">
+                    {following.map(p => <button type="button" key={p.periodId} disabled={busy}
+                      onClick={() => setOverrides(old => ({ ...old, [p.periodId]: endFor(p) }))}>
+                      {p.countryCode} · P{p.phase}</button>)}
+                    <button type="button" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                      {showAll ? "Exceptions only" : "View all dates"}</button>
+                  </div>
+                </>}
                 {blocked && <p className="form-error">Edit the flagged periods or change the template dates before saving.</p>}
-                <div className="bom-lifecycle-scroll">
+                {details.length > 0 && <div className="bom-lifecycle-scroll">
                   <table aria-label="FOB period changes">
                     <thead><tr><th>Market · current period</th><th>New end · inclusive</th></tr></thead>
-                    <tbody>{impacts.map(p => {
-                      const end = ends[p.periodId];
+                    <tbody>{details.map(p => {
+                      const end = endFor(p);
                       const valid = validEnd(p, end);
-                      const setEnd = (value: string): void => setEnds(old => ({ ...old, [p.periodId]: value }));
+                      const setEnd = (value: string): void => setOverrides(old => ({ ...old, [p.periodId]: value }));
                       return <tr key={p.periodId}>
                         <th scope="row">{p.countryCode} · P{p.phase}
                           <span>{p.validFrom} → {p.validTo || "Open"}</span>
@@ -137,23 +186,27 @@ export function BomTemplateLifecycleEditor({ materialCode, bomTemplate, status, 
                           <input type="date" aria-label={`${p.countryCode} P${p.phase} end`} disabled={busy}
                             min={p.validFrom} max={p.suggestedEnd} value={end}
                             onChange={e => setEnd(e.target.value)} />
-                          {end !== p.suggestedEnd && <button type="button" className="bom-match-final" disabled={busy}
-                            onClick={() => setEnd(p.suggestedEnd ?? "")}>Use {p.suggestedEnd}</button>}
+                          {(end !== p.suggestedEnd || (!p.validTo && overrides[p.periodId] != null)) &&
+                            <button type="button" className="bom-match-final" disabled={busy}
+                              onClick={() => {
+                                if (p.validTo) setEnd(p.suggestedEnd ?? "");
+                                else setOverrides(old => { const next = { ...old }; delete next[p.periodId]; return next; });
+                              }}>Use {p.suggestedEnd}</button>}
                           {valid && end < p.suggestedEnd && <small>No FOB: {dayAfter(end)} – {p.suggestedEnd}</small>}
                           {!valid && <small>{end ? "Outside allowed dates" : "Choose an end date"}</small>}
                         </> : <span className="form-error">{blocker(p)}</span>}</td>
                       </tr>;
                     })}</tbody>
                   </table>
-                </div>
+                </div>}
               </>}
             </div>}
           {error ? <div className="form-error" role="alert">{error}</div> : null}
         </div>
         {preview && <footer className="bom-lifecycle-actions">
-          <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={() => setPreview(null)}>Cancel preview</button>
-          <button type="button" className="btn btn-sm btn-primary" disabled={busy || !(impacts.length ? canSync : preview.canApply)}
-            onClick={() => void submit(false)}>{impacts.length ? "Confirm & sync" : "Confirm template dates"}</button>
+          <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={close}>Cancel</button>
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy || !canSync}
+            onClick={() => void submit()}>{changes.length ? "Confirm & sync" : "Confirm template dates"}</button>
         </footer>}
       </section>
     </div>, document.body) : null}

@@ -29,7 +29,7 @@ interface MaterialFinanceWorkbenchProps {
 
 function hasFinanceValue(row: CountryMaterialFinanceRow): boolean {
   return [
-    row.fobEur,
+    row.periodId ? null : row.fobEur,
     row.vehicleMarginEur,
     row.vehicleMarginRate,
     row.vehicleProfitEur,

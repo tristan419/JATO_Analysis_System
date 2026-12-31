@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
 import { BomTemplateLifecycleEditor } from "../../components/orderGenius/BomTemplateLifecycleEditor";
 import type { BomTemplateLifecycleUpdateResponse } from "../../types/orderGenius";
@@ -14,7 +14,11 @@ const openPeriod = {
   periodId: "p", countryCode: "CH", phase: 1, rowVersion: 5, validFrom: "2026-08-01", validTo: null,
   beforeTemplateStart: false, afterTemplateEnd: true, canEdit: true, suggestedEnd: "2026-09-30", suggestedActions: [],
 };
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+const previewDates = async (): Promise<void> => {
+  await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+};
 
 describe("Template lifecycle date confirmation", () => {
   it("keeps the original status buttons compact and opens optional dates without writing", () => {
@@ -37,7 +41,7 @@ describe("Template lifecycle date confirmation", () => {
     const update = vi.spyOn(api, "updateSkuLifecycle").mockResolvedValue({ ...preview, effectiveFrom: null, effectiveTo: null });
     render(<BomTemplateLifecycleEditor {...props} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Historical" }));
-    await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
+    await previewDates();
     await act(async () => { fireEvent.click(screen.getByText("Confirm template dates")); });
     expect(update).toHaveBeenLastCalledWith("S", expect.objectContaining({ lifecycleStatus: "historical", effectiveFrom: null, effectiveTo: null, previewOnly: false }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -59,7 +63,7 @@ describe("Template lifecycle date confirmation", () => {
     fireEvent.change(screen.getByLabelText("First order date"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Final order date"), { target: { value: "" } });
     fireEvent.change(screen.getByLabelText("Undated lifecycle status"), { target: { value: "active" } });
-    await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
+    await previewDates();
     await act(async () => { fireEvent.click(screen.getByText("Confirm template dates")); });
     expect(update).toHaveBeenLastCalledWith("S", expect.objectContaining({ lifecycleStatus: "active", effectiveFrom: null, effectiveTo: null, previewOnly: false }));
   });
@@ -71,12 +75,12 @@ describe("Template lifecycle date confirmation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dates" }));
     fireEvent.change(screen.getByLabelText("First order date"), { target: { value: "2026-03-14" } });
     fireEvent.change(screen.getByLabelText("Final order date"), { target: { value: "2026-09-30" } });
-    await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
+    await previewDates();
     expect(update).toHaveBeenLastCalledWith("S", { lifecycleStatus: "active", effectiveFrom: "2026-03-14", effectiveTo: "2026-09-30", rowVersion: 4, previewOnly: true });
     expect(saved).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText("Final order date"), { target: { value: "2026-10-31" } });
     expect(screen.queryByText("Confirm template dates")).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
+    await previewDates();
     await act(async () => { fireEvent.click(screen.getByText("Confirm template dates")); });
     expect(update).toHaveBeenLastCalledWith("S", expect.objectContaining({ effectiveTo: "2026-10-31", previewOnly: false }));
     expect(saved).toHaveBeenCalledOnce();
@@ -90,13 +94,15 @@ describe("Template lifecycle date confirmation", () => {
     render(<BomTemplateLifecycleEditor {...props} onSaved={saved} />);
     fireEvent.click(screen.getByRole("button", { name: "Dates" }));
     fireEvent.change(screen.getByLabelText("Final order date"), { target: { value: "2026-09-30" } });
-    await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
+    await previewDates();
+    expect(screen.queryByLabelText("CH P1 end")).toBeNull();
+    fireEvent.click(screen.getByText("CH · P1"));
     const ch = screen.getByLabelText<HTMLInputElement>("CH P1 end");
     const confirm = screen.getByText<HTMLButtonElement>("Confirm & sync");
     expect(ch.value).toBe("2026-09-30");
     expect(screen.getByLabelText<HTMLInputElement>("RO P2 end").value).toBe("");
     expect(confirm.disabled).toBe(true);
-    fireEvent.click(screen.getByText("Use 2026-09-30"));
+    fireEvent.click(screen.getAllByText("Use 2026-09-30")[1]);
     expect(confirm.disabled).toBe(false);
     fireEvent.change(ch, { target: { value: "2026-07-31" } });
     expect(confirm.disabled).toBe(true);
@@ -116,23 +122,45 @@ describe("Template lifecycle date confirmation", () => {
     ] });
     render(<BomTemplateLifecycleEditor {...props} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Dates" }));
-    await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
+    await previewDates();
     expect((screen.getByText("Confirm & sync") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Check period start/)).toBeTruthy();
   });
 
-  it("locks inputs during a preview and preserves dates after a failed request", async () => {
+
+
+  it("only reopens explicitly selected matching markets", async () => {
+    const update = vi.spyOn(api, "updateSkuLifecycle").mockResolvedValue({ ...preview, effectiveTo: null,
+      extensionCandidates: [{ countryCode: "RO", phase: 2, periodId: "r", validTo: "2026-09-30", rowVersion: 5 }],
+    });
+    render(<BomTemplateLifecycleEditor {...props} effectiveTo="2026-09-30" onSaved={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Dates · Set" }));
+    fireEvent.change(screen.getByLabelText("Final order date"), { target: { value: "" } });
+    await previewDates();
+    expect(screen.getByText("Confirm template dates")).toBeTruthy();
+    fireEvent.click(screen.getByText("RO · P2"));
+    await act(async () => { fireEvent.click(screen.getByText("Confirm & sync")); });
+    expect(update).toHaveBeenLastCalledWith("S", expect.objectContaining({ previewOnly: false,
+      periodEnds: { r: { rowVersion: 5, validTo: null } } }));
+  });
+
+  it("ignores stale results and retains the latest input on preview error", async () => {
     let reject!: (failure: Error) => void;
-    vi.spyOn(api, "updateSkuLifecycle").mockImplementation(() => new Promise((_, fail) => { reject = fail; }));
+    const update = vi.spyOn(api, "updateSkuLifecycle").mockImplementationOnce(() =>
+      new Promise((_, fail) => { reject = fail; })).mockRejectedValue(new Error("Changed; refresh and retry"));
     render(<BomTemplateLifecycleEditor {...props} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Dates" }));
     const input = screen.getByLabelText("Final order date") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "2026-09-30" } });
-    fireEvent.click(screen.getByText("Preview template dates"));
-    expect(input.disabled).toBe(true);
-    await act(async () => { reject(new Error("Changed; refresh and retry")); });
+    await previewDates();
+    expect(input.disabled).toBe(false);
+    fireEvent.change(input, { target: { value: "2026-10-31" } });
+    await act(async () => { reject(new Error("Old error")); });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await previewDates();
+    expect(update).toHaveBeenCalledTimes(2);
     expect(screen.getByRole("alert").textContent).toContain("Changed");
-    expect(input.value).toBe("2026-09-30");
+    expect(input.value).toBe("2026-10-31");
     expect(input.disabled).toBe(false);
   });
 });

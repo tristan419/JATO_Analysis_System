@@ -18,6 +18,7 @@ export type BomEditSaveMessage = {
 
 type BomEditPanelProps = {
   canAdjustFobs: boolean;
+  supportsPhases?: boolean;
   onSubmit: FormEventHandler<HTMLFormElement>;
   productFields: ReactNode;
   lifecycle: ReactNode;
@@ -27,7 +28,7 @@ type BomEditPanelProps = {
   fobSaving: boolean;
   fobError?: string | null;
   onFobDeltaChange: (value: string) => void;
-  onApplyFobDelta: (deltaEur?: number, phaseMonth?: string) => void;
+  onApplyFobDelta: (deltaEur?: number, phaseStart?: string) => void;
   onSelectFilledCountries: () => void;
   onSelectUnfilledCountries: () => void;
   onSelectAllCountries: () => void;
@@ -42,6 +43,7 @@ type BomEditPanelProps = {
 
 export function BomEditPanel({
   canAdjustFobs,
+  supportsPhases = false,
   onSubmit,
   productFields,
   lifecycle,
@@ -89,6 +91,7 @@ export function BomEditPanel({
           saving={fobSaving}
         />
         <FobToolsBar
+          phase={supportsPhases}
           deltaEur={fobDeltaEur}
           saving={fobSaving}
           selectedCountryCount={selectedCountryCount}
@@ -159,7 +162,7 @@ function CountryChipList({
       <div className="bom-edit-country-chips">
         {groups.map(([term, codes]) => (
           <button key={term} type="button" className="btn btn-sm btn-ghost" disabled={saving}
-            title={`Select ${term} countries with default FOB: ${codes.join(", ")}`}
+            title={`Select ${term} countries with a displayed FOB: ${codes.join(", ")}`}
             onClick={() => onSelectGroup(codes)}>
             {term} · {codes.length}
           </button>
@@ -184,6 +187,7 @@ function CountryChipList({
 }
 
 function FobToolsBar({
+  phase,
   deltaEur,
   saving,
   selectedCountryCount,
@@ -194,6 +198,7 @@ function FobToolsBar({
   onSelectAll,
   onClear,
 }: {
+  phase: boolean;
   deltaEur: string;
   saving: boolean;
   selectedCountryCount: number;
@@ -204,20 +209,18 @@ function FobToolsBar({
   onSelectAll: () => void;
   onClear: () => void;
 }) {
-  const [phaseMonth, setPhaseMonth] = useState<string>();
-  const phase = phaseMonth !== undefined;
-  const disabled = saving || (phase && (!phaseMonth || !selectedCountryCount));
+  const [phaseStart, setPhaseStart] = useState(() => {
+    const now = new Date();
+    return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+  });
+  const disabled = saving || !selectedCountryCount || (phase && !phaseStart);
   return (
     <div className="bom-edit-fob-tools">
       <span className="bom-edit-card-title bom-edit-ops-title">FOB tools</span>
       <div className="bom-edit-fob-controls">
-        <label>
-          <input type="checkbox" checked={phase} disabled={saving}
-            onChange={event => setPhaseMonth(event.target.checked ? "" : undefined)} /> New phase
-        </label>
-        {phase && <label>From
-          <input type="month" aria-label="New phase month" value={phaseMonth} disabled={saving}
-            title="Starts on the first day of this month" onChange={event => setPhaseMonth(event.target.value)} />
+        {phase && <label>New phase from
+          <input type="date" aria-label="New phase start date" value={phaseStart} disabled={saving}
+            onChange={event => setPhaseStart(event.target.value)} />
         </label>}
         <input
           type="number"
@@ -235,7 +238,7 @@ function FobToolsBar({
           type="button"
           className="btn btn-sm btn-primary"
           disabled={disabled}
-          onClick={() => onApply(undefined, phaseMonth)}
+          onClick={() => onApply(undefined, phase ? phaseStart : undefined)}
         >
           {saving ? "Working..." : phase ? "Preview phase" : `Apply to ${selectedCountryCount || 0}`}
         </button>
@@ -243,7 +246,7 @@ function FobToolsBar({
           type="button"
           className="btn btn-sm btn-ghost bom-edit-fob-quick-button is-positive"
           disabled={disabled}
-          onClick={() => onApply(200, phaseMonth)}
+          onClick={() => onApply(200, phase ? phaseStart : undefined)}
         >
           +200
         </button>
@@ -251,7 +254,7 @@ function FobToolsBar({
           type="button"
           className="btn btn-sm btn-ghost bom-edit-fob-quick-button is-negative"
           disabled={disabled}
-          onClick={() => onApply(-300, phaseMonth)}
+          onClick={() => onApply(-300, phase ? phaseStart : undefined)}
         >
           -300
         </button>

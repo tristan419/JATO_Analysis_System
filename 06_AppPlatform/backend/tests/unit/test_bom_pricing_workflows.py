@@ -34,7 +34,7 @@ def db():
               models.BrandColourSurchargeRule, models.SpecialColourSurchargeRule,
               models.BrandColourSwatchRule, models.CountryPaymentTermMaster,
               models.PaymentTermPriceRule, models.PaymentTermAuditLog,
-              models.CountryMaterialFinance, models.CountryFobSourceMapping,
+              models.CountryMaterialFinance, models.CountryMaterialFinanceHistory, models.CountryFobSourceMapping,
               models.CountryTemplateFobPeriod, models.OrderQuantityCell,
               models.QuantityCellHistory, models.MaterialSkuRemarkHistory, models.MaterialLifecycle,
               models.MaterialReplacement, models.MaterialNoticeRead]
@@ -213,8 +213,8 @@ def test_monthly_invoice_has_no_remaining_quantity_or_current_date_dependency(db
         service.build_monthly_invoice_plan(db, "CH", 2026, 10, allowed_brands={"OMODA"})
 
 
-@pytest.mark.parametrize("failure", ["no_price", "unreleased", "paused", "conflict"])
-def test_monthly_invoice_never_omits_unquotable_positive_plan_rows(db, failure):
+@pytest.mark.parametrize("failure", ["no_price", "unreleased", "paused", "mixed"])
+def test_monthly_invoice_checks_positive_plan_rows(db, failure):
     sku(db, "S", "single"); price = fob(db, "S", 1500, base=1500)
     service.update_quantity_cell(db, "CH", 2026, 10, "S", 7, "test", 1)
     if failure == "no_price":
@@ -226,6 +226,10 @@ def test_monthly_invoice_never_omits_unquotable_positive_plan_rows(db, failure):
             db.add(models.CountryTemplateFobPeriod(country_code="CH", bom_template="T**001", valid_from=date(2026, 10, start),
                 valid_to=date(2026, 10, end), base_fob_eur=base, status="active"))
     db.commit()
+    if failure == "mixed":
+        line = service.build_monthly_invoice_plan(db, "CH", 2026, 10, allowed_brands=None)["lines"][0]
+        assert line["fobEur"] == 1200 and line["months"]["10"]["requiresOrderDate"] is True
+        return
     with pytest.raises(ValueError, match="S:"):
         service.build_monthly_invoice_plan(db, "CH", 2026, 10, allowed_brands=None)
 
@@ -415,7 +419,7 @@ def test_copied_template_note_survives_reload_without_becoming_a_country_remark(
     assert repo.get_sku_by_material_code_any_status(db, "TCL001").remark == "Updated interior"
 
 
-def test_bulk_phase_preview_splits_only_the_effective_price_and_preserves_defaults(db):
+def test_bulk_phase_preview_uses_latest_price_and_preserves_scheduled_phases(db):
     sku(db, "S", "single").effective_from_date = date(2026, 2, 10)
     default = fob(db, "S", 15000)
     default.remark = "CH specific"
@@ -429,7 +433,8 @@ def test_bulk_phase_preview_splits_only_the_effective_price_and_preserves_defaul
     body = routes.BomTemplatePhaseAdjustment(bomTemplate="T**001", materialCodes=["S"], countryCodes=["GR", "CH", "ch"],
                                              validFrom=date(2026, 7, 1), deltaEur=-250)
     preview = routes.adjust_bom_template_phases(body, db, admin)
-    assert [(r["countryCode"], r["newBaseEur"]) for r in preview["changes"]] == [("CH", 14750), ("GR", 14550)]
+    assert [(r["countryCode"], r["newBaseEur"]) for r in preview["changes"]] == [("CH", 14750), ("GR", 15750)]
+    assert preview["changes"][1]["scheduledFrom"] == date(2026, 10, 1)
     assert not repo.list_country_template_fob_periods(db, "CH")
     body.fingerprint = preview["fingerprint"]
     routes.adjust_bom_template_phases(body, db, admin)
@@ -438,11 +443,102 @@ def test_bulk_phase_preview_splits_only_the_effective_price_and_preserves_defaul
         (date(2026, 2, 10), date(2026, 6, 30), 15000), (date(2026, 7, 1), None, 14750)]
     gr = repo.list_country_template_fob_periods(db, "GR")
     assert [(p.valid_to, p.base_fob_eur) for p in gr] == [
-        (date(2026, 6, 30), 14800), (date(2026, 9, 30), 14550), (None, 16000)]
+        (date(2026, 6, 30), 14800), (date(2026, 9, 30), 15750), (None, 16000)]
     assert gr[1].remark == "regional" and gr[1].allowed_colour_codes == ["S"]
     assert default.final_fob_eur == 15000 and default.remark == "CH specific"
     with pytest.raises(HTTPException, match="already starts"):
         routes.adjust_bom_template_phases(body, db, admin)
+
+
+def test_bulk_phase_before_scheduled_price_keeps_its_start_and_amount(db):
+    sku(db, "S", "single").effective_from_date = date(2026, 1, 1)
+    scheduled = release_period(db, None, start=date(2026, 10, 15), end=None)
+    args = (db, "T**001", ["S"], ["CH"], date(2026, 10, 7), -100)
+    preview = repo.adjust_template_phases(*args, None, "test")
+    assert preview["changes"][0]["validTo"] == date(2026, 10, 14)
+    assert preview["changes"][0]["scheduledFrom"] == date(2026, 10, 15)
+    repo.adjust_template_phases(*args, preview["fingerprint"], "test")
+    db.commit()
+    assert scheduled.valid_from == date(2026, 10, 15) and scheduled.base_fob_eur == 1000
+    assert repo.resolve_country_template_fob_period(db, "CH", "T**001", date(2026, 10, 7)).base_fob_eur == 900
+
+
+def test_bulk_cut_keeps_regular_phase_only_and_expired_history(db):
+    sku(db, "S", "single").effective_from_date = date(2026, 1, 1)
+    regular = fob(db, "S", 11000, base=11000, country="AT")
+    hidden = fob(db, "S", 12500, base=12500, country="RO")
+    ch = release_period(db, ["S"], end=None)
+    ch.remark = "CH only"
+    ro1 = release_period(db, None, country="RO")
+    ro2 = release_period(db, None, country="RO", start=date(2026, 11, 1), end=None)
+    ended = release_period(db, None, country="GR")
+    db.commit()
+    admin = SimpleNamespace(name="tester", role="admin")
+    body = routes.BomTemplatePhaseAdjustment(bomTemplate="T**001", materialCodes=["S"], validFrom=date(2026, 12, 15),
+        countryCodes=["AT", "CH", "RO", "GR", "SE"], deltaEur=-300)
+    preview = routes.adjust_bom_template_phases(body, db, admin)
+    assert [(r["countryCode"], r["priceSource"], r["nextPhase"], r["newBaseEur"]) for r in preview["changes"]] == [
+        ("AT", "Regular", 2, 10700), ("CH", "P1", 2, 700), ("GR", "P1", 2, 700), ("RO", "P2", 3, 700)]
+    assert preview["changes"][2]["ended"] and preview["skipped"][0]["countryCode"] == "SE"
+    assert ch.valid_to is None and not repo.list_country_template_fob_periods(db, "AT")
+    body.fingerprint = preview["fingerprint"]
+    routes.adjust_bom_template_phases(body, db, admin)
+    db.expire_all()
+    assert regular.final_fob_eur == 11000 and hidden.final_fob_eur == 12500
+    assert ro1.valid_to == ended.valid_to == date(2026, 10, 31)
+    assert ch.valid_to == ro2.valid_to == date(2026, 12, 14) and ch.base_fob_eur == 1000
+    for country, price in [("CH", 700), ("RO", 700), ("GR", 700), ("AT", 10700)]:
+        latest = repo.list_country_template_fob_periods(db, country)[-1]
+        assert latest.valid_from == body.validFrom and latest.base_fob_eur == price and latest.valid_to is None
+        if country == "CH":
+            assert latest.allowed_colour_codes == ["S"] and latest.remark == "CH only"
+    assert not repo.list_fobs_for_country_material_codes(db, "CH", ["S"])
+    assert not repo.resolve_country_template_fob_period(db, "GR", "T**001", date(2026, 12, 1))
+    ch_rows = repo.list_country_material_finance(db, "CH", include_periods=True)
+    assert [row["bomFobEur"] for row in ch_rows] == [None, 1000, 700]
+    ro_rows = repo.list_country_material_finance(db, "RO", include_periods=True)
+    assert ro_rows[0]["bomFobEur"] == 12500 and ro_rows[3]["validFrom"] == "2026-12-15"
+    assert service.build_matrix(db, "CH", 2026)["rows"][0]["months"]["12"]["fobEur"] == 700
+    items, countries = repo.list_bom_with_fob(db)
+    day_export = service.prepare_bom_export_rows(db, items, countries, date(2026, 12, 14))
+    assert day_export[0]["exportPricesByCountry"]["CH"]["monthFobEur"] == 1000
+    for day, price in [(14, 1000), (15, 700)]:
+        selected = vehicle_service._resolve_pi_pricing_date(db, "CH", "S", 2026, 12, date(2026, 12, day))
+        assert vehicle_service._line_payload_from_material(db, "CH", "S", {}, pricing_date=selected)["fobEur"] == price
+def test_nl_cbu_separates_regular_and_each_phase_by_id_and_history(db):
+    sku(db, "S", "single")
+    regular = fob(db, "S", 12060, base=12060, country="NL")
+    p1 = release_period(db, None, country="NL")
+    p2 = release_period(db, None, country="NL", start=date(2026, 11, 1), end=None)
+    p1.base_fob_eur, p2.base_fob_eur = 11760, 11460
+    db.commit()
+    admin = SimpleNamespace(name="tester", role="admin")
+    def save(**patch):
+        return routes.patch_material_sku_country_finance("T**001", {"countryCode": "NL", **patch}, db, admin)
+    def rows():
+        return repo.list_country_material_finance(db, "NL", include_periods=True)
+    save(vehicleMarginEur=900)
+    first, second = str(p1.country_template_fob_period_id), str(p2.country_template_fob_period_id)
+    save(periodId=first, vehicleMarginEur=600, vehicleMarginRate=0.05, memo="Oct")
+    assert rows()[2]["vehicleMarginEur"] is None
+    saved = save(periodId=second, vehicleMarginEur=300, vehicleProfitEur=100, memo="Nov")
+    assert saved["phase"] == 2 and saved["fobEur"] == 11460
+    db.expire_all()
+    assert [row["vehicleMarginEur"] for row in rows()] == [900, 600, 300]
+    assert [row["memo"] for row in rows()] == [None, "Oct", "Nov"]
+    assert rows()[1]["vehicleMarginRate"] == 0.05 and rows()[1]["vehicleProfitEur"] is None
+    assert [row["fobEur"] for row in rows()] == [12060, 11760, 11460]
+    assert regular.final_fob_eur == 12060
+    assert len(repo.list_country_material_finance_history(db, "NL", "T**001", 80)) == 1
+    history = repo.list_country_material_finance_history(db, "NL", "T**001", 80, p2.country_template_fob_period_id)
+    assert len(history) == 1 and history[0]["newValues"]["memo"] == "Nov"
+    with pytest.raises(HTTPException, match="dated FOB"):
+        save(periodId=second, fobEur=1)
+    with pytest.raises(HTTPException, match="not found"):
+        save(periodId=second, countryCode="AT", memo="wrong country")
+    assert len(repo.list_country_material_finance(db, "NL")) == 1
+
+
 
 
 def test_bulk_phase_rejects_stale_preview_invalid_dates_and_failed_country_atomically(db, monkeypatch):
@@ -452,8 +548,8 @@ def test_bulk_phase_rejects_stale_preview_invalid_dates_and_failed_country_atomi
     db.commit()
     admin = SimpleNamespace(name="tester", role="admin")
     body = routes.BomTemplatePhaseAdjustment(bomTemplate="T**001", materialCodes=["S"], countryCodes=["CH", "GR"],
-                                             validFrom=date(2026, 5, 2), deltaEur=150)
-    with pytest.raises(HTTPException, match="first day"):
+                                             validFrom=date(2024, 5, 2), deltaEur=150)
+    with pytest.raises(HTTPException, match="lifecycle"):
         routes.adjust_bom_template_phases(body, db, admin)
     body.validFrom = date(2026, 5, 1)
     body.fingerprint = routes.adjust_bom_template_phases(body, db, admin)["fingerprint"]
@@ -1435,7 +1531,7 @@ def test_period_only_prices_are_visible_and_pi_uses_the_same_month_and_date(db):
         vehicle_service._line_payload_from_material(db, "CH", "D", {}, pricing_date=date(2026, 8, 13))
 
 
-def test_pi_full_month_same_price_periods_and_legacy_conflict(db):
+def test_pi_full_month_only_requires_order_date_for_different_prices(db):
     sku(db, "S", "single")
     for start, end in ((1, 14), (15, 31)):
         repo.save_country_template_fob_period(db, country_code="CH", bom_template="T**001",
@@ -1443,10 +1539,11 @@ def test_pi_full_month_same_price_periods_and_legacy_conflict(db):
     db.commit()
     assert vehicle_service._resolve_pi_pricing_date(db, "CH", "S", 2026, 8, None) == date(2026, 8, 1)
     second = repo.list_country_template_fob_periods(db, "CH", "T**001")[1]
-    second.base_fob_eur = 1200  # An existing legacy conflict, not allowed through CRUD.
+    second.base_fob_eur = 1200
     db.commit()
-    with pytest.raises(HTTPException, match="Conflicting monthly"):
-        vehicle_service._resolve_pi_pricing_date(db, "CH", "S", 2026, 8, date(2026, 8, 20))
+    with pytest.raises(HTTPException, match="orderDate"):
+        vehicle_service._resolve_pi_pricing_date(db, "CH", "S", 2026, 8, None)
+    assert vehicle_service._resolve_pi_pricing_date(db, "CH", "S", 2026, 8, date(2026, 8, 20)) == date(2026, 8, 20)
 
 
 def test_lifecycle_preview_rejects_inverted_dates_without_writing(db):
@@ -1471,27 +1568,25 @@ def test_planned_template_accepts_month_plan_before_its_start_day(db):
     assert service.update_quantity_cell(db, "CH", future.year, future.month, "S", 5, "test", 1)["fob_eur"] == 1000
 
 
-def test_different_bases_in_disjoint_days_of_one_month_rejected(db):
+def test_different_bases_in_disjoint_days_preserve_missing_dates(db):
     sku(db, "S", "single")
     repo.save_country_template_fob_period(db, country_code="CH", bom_template="T**001",
         valid_from=date(2026, 8, 1), valid_to=date(2026, 8, 10), base_fob_eur=1000, remark=None, changed_by="test")
     db.commit()
-    with pytest.raises(ValueError, match="One month"):
-        repo.save_country_template_fob_period(db, country_code="CH", bom_template="T**001",
-            valid_from=date(2026, 8, 20), valid_to=date(2026, 8, 31), base_fob_eur=1200, remark=None, changed_by="test")
     repo.save_country_template_fob_period(db, country_code="CH", bom_template="T**001",
-        valid_from=date(2026, 8, 20), valid_to=date(2026, 8, 31), base_fob_eur=1000, remark=None, changed_by="test")
+        valid_from=date(2026, 8, 20), valid_to=date(2026, 8, 31), base_fob_eur=1200, remark=None, changed_by="test")
     db.commit()
+    assert repo.resolve_country_template_fob_period(db, "CH", "T**001", date(2026, 8, 12)) is None
 
 
-def test_legacy_monthly_price_conflict_blocks_only_affected_country(db):
+def test_last_available_price_is_scoped_to_country(db):
     sku(db, "S", "single"); fob(db, "S", 1000, country="CH"); fob(db, "S", 900, country="SK")
     for day, end, base in ((1, 10, 1000), (20, 31, 1200)):
         db.add(models.CountryTemplateFobPeriod(country_code="CH", bom_template="T**001",
             valid_from=date(2026, 8, day), valid_to=date(2026, 8, end), base_fob_eur=base))
     db.commit()
     ch = service.build_matrix(db, "CH", 2026)["rows"][0]["months"]["8"]
-    assert ch["isEditable"] is False and "Conflicting" in ch["reason"]
+    assert ch["isEditable"] and ch["fobEur"] == 1200 and ch["requiresOrderDate"]
     assert service.build_matrix(db, "SK", 2026)["rows"][0]["months"]["8"]["isEditable"] is True
 
 
@@ -1893,6 +1988,32 @@ def test_lifecycle_sync_rechecks_every_change_before_commit(db, monkeypatch, cas
     assert exc.value.status_code == code
     db.commit()
     assert ch.valid_to is single.effective_to_date is None and ro.valid_to == date(2027, 2, 1)
+
+
+@pytest.mark.parametrize("target", ["2027-02-28", None])
+def test_lifecycle_extension_is_opt_in_and_preserves_earlier_ends(db, target):
+    anchor = sku(db, "S", "single")
+    old = anchor.effective_to_date = date(2026, 12, 31)
+    ch = release_period(db, None, end=date(2026, 12, 15))
+    at = release_period(db, None, country="AT", end=old)
+    ro1 = release_period(db, None, country="RO")
+    ro2 = release_period(db, None, country="RO", start=date(2026, 11, 1), end=old)
+    user = SimpleNamespace(name="admin", role="admin")
+    body = {"effectiveTo": target, "rowVersion": anchor.row_version}
+    preview = routes.patch_sku_lifecycle("S", {**body, "previewOnly": True}, db, user)
+    assert not preview["affectedPeriods"] and preview["canApply"]
+    assert [(p["countryCode"], p["phase"]) for p in preview["extensionCandidates"]] == [("AT", 1), ("RO", 2)]
+    assert ro2.valid_to == old
+    def sync(row):
+        ends = {str(row.country_template_fob_period_id): {"rowVersion": row.row_version, "validTo": target}}
+        routes.patch_sku_lifecycle("S", {**body, "periodEnds": ends}, db, user)
+    with pytest.raises(HTTPException) as invalid:
+        sync(ch)
+    assert invalid.value.status_code == 409
+    sync(ro2)
+    db.expire_all()
+    assert anchor.effective_to_date == ro2.valid_to == (date.fromisoformat(target) if target else None)
+    assert ro1.valid_to == date(2026, 10, 31) and ch.valid_to == date(2026, 12, 15) and at.valid_to == old
 
 
 def test_template_country_fob_periods_reject_overlap(db):
