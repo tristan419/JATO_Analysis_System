@@ -847,6 +847,16 @@ it("overlays plans without inflating rival counts, hides the top banner and keep
   expect(screen.getByLabelText("Map views").closest("aside")).toBeTruthy();
 });
 
+it("keeps the original matrix order when two zones are equally close", () => {
+  const buffer = new ArrayBuffer(4 + 3 * 8 + 3 * 2);
+  new DataView(buffer).setUint32(0, 3, true);
+  new Float32Array(buffer, 4, 6).set([8, 46, 8, 48, 12, 47]);
+  new Uint8Array(buffer, 28).set([0x40, 0x04, 0x44, 0x04, 0x44, 0x04]);
+  const reachable = readDriveTime(buffer)([{ lon: 8, lat: 47 }], 20);
+  expect(reachable([8, 47])).toBe(1);
+  expect(reachable([8, 47.001])).toBe(0);
+});
+
 it("routes from residents to any site and decodes all four time limits without overlap", () => {
   const buffer = new ArrayBuffer(4 + 5 * 8 + 5 * 3);
   new DataView(buffer).setUint32(0, 5, true);
@@ -974,6 +984,9 @@ it("defaults to 20-minute resident coverage and keeps out-of-canton destinations
   queryRenderedFeatures.mockReturnValue(features);
   act(() => on.mock.calls.filter(([event]) => event === "mousemove").at(-1)?.[1]({ point: {}, lngLat: {} }));
   expect(popupText).toHaveBeenCalledWith(expect.stringMatching(/Zürich · ZH.*O&J plan · ≤ 20 min.*100.00%.*1,632,918.*0 registrations/s));
+  const updates = popupText.mock.calls.length;
+  act(() => on.mock.calls.filter(([event]) => event === "mousemove").at(-1)?.[1]({ point: {}, lngLat: {} }));
+  expect(popupText).toHaveBeenCalledTimes(updates);
   act(() => on.mock.calls.filter(([event, id]) => event === "click" && id === "cantons").at(-1)?.[2]({
     point: {}, features, originalEvent: { detail: 1 },
   }));

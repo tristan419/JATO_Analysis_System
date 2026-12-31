@@ -692,6 +692,28 @@ describe("BOM Admin A load continuity", () => {
     expect(screen.getByText("No confirmed FOB prices for this selection.")).toBeTruthy();
   });
 
+  it("searches colour codes as text and keeps an empty search editable without re-login", async () => {
+    const response = bomResponse("Seven");
+    const getBom = vi.spyOn(api, "getBomAdmin").mockResolvedValue(response)
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce({ ...response, items: [], countries: [] });
+    const close = vi.fn();
+    await act(async () => { render(<BomAdminPanel isAdmin={true} onClose={close} />); });
+    const input = screen.getByLabelText<HTMLInputElement>("Search BOM");
+    input.focus();
+    fireEvent.change(input, { target: { value: "ky" } });
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(getBom).toHaveBeenLastCalledWith({ search: "ky" });
+    expect(screen.getByText(/No BOM matches for “ky”/)).toBeTruthy();
+    expect(screen.queryByText("Re-login")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    expect(screen.getByRole("button", { name: "Close BOM Admin" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await act(() => vi.advanceTimersByTimeAsync(350));
+    expect(input.value).toBe("");
+    expect(screen.getByRole("button", { name: /OMODA Seven/ })).toBeTruthy();
+  });
+
   it("searches the target country's rows and renders only NL plus that country; Clear restores all columns", async () => {
     const response = bomResponse("Country columns");
     const item = { ...response.items[0], fobByCountry: { NL: { finalFobEur: 12000 }, CH: { finalFobEur: 13600 }, SE: { finalFobEur: 14000 } } };

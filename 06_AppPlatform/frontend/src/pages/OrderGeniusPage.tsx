@@ -4200,6 +4200,8 @@ export function BomAdminPanel({
     }
     return map;
   }, [accountCountryOptions]);
+  const countryLabelsRef = useRef(countryLabels);
+  useEffect(() => { countryLabelsRef.current = countryLabels; }, [countryLabels]);
   const countryTooltipByCode = useMemo(() => {
     const map = new Map<string, string>();
     for (const countryCode of sortedCountries) {
@@ -4372,12 +4374,13 @@ export function BomAdminPanel({
     setBomAdminError("");
     try {
       const normalizedSearch = loadKey.toUpperCase();
-      const isCountry = /^[A-Z]{2}$/.test(normalizedSearch);
+      // Two letters can also be an exterior colour. Only known markets get a country filter.
+      const fobCountries = activeFobCountriesRef.current;
+      const isCountry = countryLabelsRef.current.has(normalizedSearch) || fobCountries.includes(normalizedSearch);
       const params: { country?: string; search?: string } = {};
       if (loadKey) {
         if (isCountry) {
           params.country = normalizedSearch;
-          const fobCountries = activeFobCountriesRef.current;
           if (fobCountries.includes(normalizedSearch)) {
             setBomAdminNotice("");
           } else if (fobCountries.length > 0) {
@@ -6730,60 +6733,21 @@ export function BomAdminPanel({
     window.location.href = "/login";
   };
 
-  const renderBomAdminRecoveryPanel = (
-    title: string,
-    detail: string,
-    tone: "loading" | "error" | "empty",
-  ) => {
-    const borderColor = tone === "error" ? "#fecaca" : "#bfdbfe";
-    const background = tone === "error" ? "#fef2f2" : "#eff6ff";
-    const titleColor = tone === "error" ? "#991b1b" : "#1e3a8a";
+  const renderBomAdminRecoveryPanel = () => {
     return (
-      <div
-        style={{
-          margin: 16,
-          padding: 16,
-          border: `1px solid ${borderColor}`,
-          background,
-          color: "#334155",
-        }}
-      >
-        <div style={{ fontSize: 11, fontWeight: 900, letterSpacing: 2, color: titleColor, textTransform: "uppercase", marginBottom: 6 }}>
-          BOM Admin
-        </div>
-        <div style={{ fontSize: 18, fontWeight: 900, color: "#0f172a", marginBottom: 6 }}>{title}</div>
-        <div style={{ fontSize: 13, lineHeight: 1.5, color: "#475569", maxWidth: 780 }}>{detail}</div>
+      <div role="alert" className="alert alert-error">
+        <strong>Could not load BOM data</strong>
+        <div>{bomAdminError}</div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 14 }}>
           <button type="button" className="btn btn-sm btn-primary" onClick={retryBomAdminLoad}>Retry</button>
           <button type="button" className="btn btn-sm btn-secondary" onClick={() => window.location.reload()}>Refresh app</button>
           <button type="button" className="btn btn-sm btn-secondary" onClick={reLoginForBomAdmin}>Re-login</button>
         </div>
-        {bomAdminError ? (
-          <div style={{ marginTop: 12, fontSize: 12, color: "#991b1b", fontWeight: 700 }}>
-            {bomAdminError}
-          </div>
-        ) : null}
       </div>
     );
   };
 
-  if (bomAdminError && skus.length === 0 && countries.length === 0 && !loading) {
-    return renderBomAdminRecoveryPanel(
-      "Could not load BOM data",
-      "Chrome may be using a stale session or asset cache. Retry the API first; refresh the app if the page was open during deployment; re-login if the token is expired.",
-      "error",
-    );
-  }
-
-  if (loading && skus.length === 0 && countries.length === 0) return <LoadingSurface mode="overlay" label="Loading BOM data…" />;
-
-  if (!loading && skus.length === 0 && countries.length === 0) {
-    return renderBomAdminRecoveryPanel(
-      "No BOM data returned",
-      "The request completed but returned no visible BOM rows or countries. Retry with the current search, refresh the app to pick up the latest bundle, or re-login if Chrome has stale account state.",
-      "empty",
-    );
-  }
+  const searching = loading || searchText.trim() !== debouncedSearch;
 
   const bomHeaderBaseStyle = {
     background: "#334155",
@@ -6815,7 +6779,7 @@ export function BomAdminPanel({
   const toolsRowMarginBottom = 12;
   const bomSearchPlaceholder = isCompactToolsLayout
     ? "HEV, CH, Active"
-    : "Search model / version / material / country / LC · e.g. HEV, CH, Active or HEV, Premium, Exclusive, NL, CH, Active";
+    : "Search model / version / material / colour code / country / LC · e.g. KY or HEV, CH, Active";
   const addMaterialButtonLabel = showAddMaterial
     ? (isPhoneToolsLayout ? "Hide Form" : "Hide + Material")
     : "+ Material";
@@ -7793,9 +7757,15 @@ export function BomAdminPanel({
           ) : null}
         </div>
       )}
-      {showPriceChart && (loading || searchText.trim() !== debouncedSearch
+      {!searching && bomAdminError && renderBomAdminRecoveryPanel()}
+      {!searching && !bomAdminError && !skus.length && (
+        <p role="status">{debouncedSearch
+          ? `No BOM matches for “${debouncedSearch}”. Change or clear your search.`
+          : "No BOM materials available."}</p>
+      )}
+      {showPriceChart && (searching
         ? <p role="status">Loading FOB prices…</p>
-        : bomAdminError ? <p role="alert">{bomAdminError}</p>
+        : bomAdminError || !skus.length ? null
         : <BomPriceChart countries={sortedCountries} photoScope={photoScope} loadPhotoCatalog={loadPhotoCatalog}
             models={sortedModelGroupEntries.map(([key, { brand, modelName, pt }]) => {
               const rows = (sortedVersionEntriesByModelKey.get(key) ?? []).flatMap(([version]) =>

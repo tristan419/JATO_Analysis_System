@@ -503,17 +503,26 @@ export default function SwissBusinessMap({ dealers, testSites, layer, navigation
       }
       hovered = code;
     };
-    const clear = (): void => { highlight(); popup.remove(); };
+    let lastText = "";
+    const clear = (): void => { highlight(); lastText = ""; popup.remove(); };
+    const hoverLayers = ["cantons", ...["plan", "site", ...Object.keys(units)]
+      .flatMap(key => [key + "-cells", key + "-points"])];
+    const show = (e: MapMouseEvent, text: string): void => {
+      popup.setLngLat(e.lngLat);
+      if (text !== lastText) {
+        popup.setText(text);
+        lastText = text;
+      }
+      if (!popup.isOpen()) popup.addTo(view);
+    };
     const hover = (e: MapMouseEvent): void => {
-      const layers = ["cantons", ...["plan", "site", ...Object.keys(units)]
-        .flatMap(key => [key + "-cells", key + "-points"])].filter(id => view.getLayer(id));
+      const layers = hoverLayers.filter(id => view.getLayer(id));
       const hits = view.queryRenderedFeatures(e.point, { layers });
       const site = hits.find(hit => hit.source === "swiss-site" || hit.source === "swiss-plan");
       if (site) {
         highlight();
         const { label, count, point_count } = site.properties;
-        popup.setLngLat(e.lngLat).setText(label || `${count ?? point_count} sites`);
-        if (!popup.isOpen()) popup.addTo(view);
+        show(e, label || `${count ?? point_count} sites`);
         return;
       }
       const code = hits.find(hit => hit.source === "cantons")?.properties.code;
@@ -533,8 +542,7 @@ export default function SwissBusinessMap({ dealers, testSites, layer, navigation
         rows.set(key, prefix + (total ?? count ?? weight).toLocaleString("en-US") + " " + units[key]);
       }
       if (!rows.size) return clear();
-      popup.setLngLat(e.lngLat).setText([...rows.values()].join("\n"));
-      if (!popup.isOpen()) popup.addTo(view);
+      show(e, [...rows.values()].join("\n"));
     };
     view.on("mousemove", hover);
     view.on("mouseout", clear);
