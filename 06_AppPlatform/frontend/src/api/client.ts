@@ -1541,6 +1541,10 @@ function mapCountryMaterialFinanceRow(raw: Record<string, unknown>): CountryMate
     colourCode: String(raw.colourCode ?? raw.colour_code ?? ""),
     bomTemplate: nullableString(raw.bomTemplate ?? raw.bom_template),
     bomFobEur: nullableNumber(raw.bomFobEur ?? raw.bom_fob_eur),
+    periodId: nullableString(raw.periodId),
+    phase: nullableNumber(raw.phase),
+    validFrom: nullableString(raw.validFrom),
+    validTo: nullableString(raw.validTo),
     fobEur: nullableNumber(raw.fobEur ?? raw.fob_eur),
     retailPriceEur: nullableNumber(raw.retailPriceEur ?? raw.retail_price_eur),
     wholesalePriceEur: nullableNumber(raw.wholesalePriceEur ?? raw.wholesale_price_eur),
@@ -5193,6 +5197,7 @@ export const api = {
     materialCodes?: string[];
   }) => {
     const qs = new URLSearchParams({ country: params.country });
+    if (params.country.toUpperCase() === "NL") qs.set("include_periods", "true");
     if (params.brand) qs.set("brand", params.brand);
     if (params.model) qs.set("model", params.model);
     if (params.powertrain) qs.set("powertrain", params.powertrain);
@@ -5227,12 +5232,14 @@ export const api = {
   listCountryMaterialFinanceHistory: (params: {
     country: string;
     materialCode: string;
+    periodId?: string | null;
     limit?: number;
   }) => {
     const qs = new URLSearchParams({
       country: params.country,
       material_code: params.materialCode,
     });
+    if (params.periodId) qs.set("period_id", params.periodId);
     if (params.limit) qs.set("limit", String(params.limit));
     return request<{ items: Record<string, unknown>[] }>(
       `/order-genius/country-material-finance/history?${qs.toString()}`,
@@ -5666,7 +5673,9 @@ export const api = {
     validFrom: string; fingerprint?: string;
   }) => request<{
     fingerprint: string;
+    skipped: Array<{ countryCode: string; reason: string }>;
     changes: Array<{ countryCode: string; oldBaseEur: number; newBaseEur: number; previousFrom: string;
+      priceSource: string; nextPhase: number; ended: boolean; previousTo: string | null; scheduledFrom?: string | null;
       validFrom: string; validTo: string | null; periodId: string | null }>;
   }>("/order-genius/bom-templates/adjust-fob-phases", { method: "POST", body: JSON.stringify(body) }),
 

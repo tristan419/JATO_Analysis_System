@@ -1871,6 +1871,9 @@ export function OrderGeniusPage() {
     }
     return result;
   }, [piSelectedRowIds, selectablePiRowsById]);
+  const needsOrderDate = selectedMonth != null && selectedPiRows.some(
+    row => row._months?.[String(selectedMonth)]?.requiresOrderDate,
+  );
   const selectedHistoricalPiRows = useMemo(
     () => selectedPiRows.filter((row) => row.historicalBackfill === true),
     [selectedPiRows],
@@ -2213,6 +2216,10 @@ export function OrderGeniusPage() {
     }
     if (selectedPiRows.length === 0) {
       setPiBatchError("Select at least one order row");
+      return;
+    }
+    if (needsOrderDate && !piBatchForm.orderDate) {
+      setPiBatchError("Choose an order date to price the selected PI rows.");
       return;
     }
     if (selectedHistoricalPiRows.length > 0) {
@@ -2960,11 +2967,11 @@ export function OrderGeniusPage() {
               title="Supplier's official PI number. Can be filled later if not available now."
             />
             <label className="og-pi-order-date">Order date<input
-              type="date"
+              type="date" required={needsOrderDate} aria-label="Order date"
               value={piBatchForm.orderDate}
               onChange={(event) => setPiBatchForm((current) => ({ ...current, orderDate: event.target.value }))}
               title="PI order date"
-            /></label>
+            />{needsOrderDate && <small>Required · PI uses this day's FOB, not the monthly plan.</small>}</label>
             <input
               value={piBatchForm.shipName}
               onChange={(event) => setPiBatchForm((current) => ({ ...current, shipName: event.target.value }))}
@@ -4089,6 +4096,7 @@ export function BomAdminPanel({
   const [phasePreview, setPhasePreview] = useState<{
     request: Parameters<typeof api.adjustBomTemplatePhases>[0];
     changes: Awaited<ReturnType<typeof api.adjustBomTemplatePhases>>["changes"];
+    skipped: Awaited<ReturnType<typeof api.adjustBomTemplatePhases>>["skipped"];
   }>();
   const [optimisticColourTiers, setOptimisticColourTiers] = useState<Record<string, BomAdminColourTier>>({});
   const [colourSurchargeRules, setColourSurchargeRules] = useState<ColourSurchargeRule[]>([]);
@@ -4693,7 +4701,8 @@ export function BomAdminPanel({
     rows: CountryMaterialFinanceRow[],
     nextRow: CountryMaterialFinanceRow,
   ): CountryMaterialFinanceRow[] =>
-    rows.map((row) => row.materialCode === nextRow.materialCode ? nextRow : row);
+    rows.map((row) =>
+      row.countryCode === nextRow.countryCode && row.materialCode === nextRow.materialCode && row.periodId === nextRow.periodId ? nextRow : row);
 
   const closeFinanceDrawer = () => {
     setFinanceDrawerScope(null);
@@ -4798,7 +4807,7 @@ export function BomAdminPanel({
     row: CountryMaterialFinanceRow,
     update: CountryMaterialFinanceUpdate,
   ) => {
-    setSavingFinanceMaterialCode(row.materialCode);
+    setSavingFinanceMaterialCode(row.periodId ?? row.materialCode);
     setFinanceError("");
     try {
       const saved = await api.updateMaterialCountryFinance(row.materialCode, update);
@@ -5306,15 +5315,13 @@ export function BomAdminPanel({
     });
   };
 
-  const getFilledBomCountryCodes = (allSkus: any[]): string[] =>
-    sortedCountries.filter((countryCode) =>
-      allSkus.some((sku: any) => getDraftBaseFob(sku?.fobByCountry?.[countryCode]) != null),
-    );
+  const getFilledBomCountryCodes = (allSkus: Parameters<typeof bomPriceCell>[0][]): string[] =>
+    sortedCountries.filter(country => allSkus.some(sku => (bomPriceCell(sku, country).displayFob ?? 0) > 0));
 
-  const getUnfilledBomCountryCodes = (allSkus: any[]): string[] =>
-    sortedCountries.filter((countryCode) =>
-      !allSkus.some((sku: any) => getDraftBaseFob(sku?.fobByCountry?.[countryCode]) != null),
-    );
+  const getUnfilledBomCountryCodes = (allSkus: Parameters<typeof bomPriceCell>[0][]): string[] => {
+    const filled = new Set(getFilledBomCountryCodes(allSkus));
+    return sortedCountries.filter(country => !filled.has(country));
+  };
 
   const getBulkFobEditor = (
     bomKey: string,
@@ -5381,7 +5388,7 @@ export function BomAdminPanel({
     bomKey: string,
     allSkus: any[],
     quickDelta?: number,
-    phaseMonth?: string,
+    phaseStart?: string,
   ) => {
     const editor = getBulkFobEditor(bomKey, allSkus);
     const numericDelta = quickDelta ?? Number(editor.deltaEur.trim());
@@ -5400,49 +5407,19 @@ export function BomAdminPanel({
       return;
     }
 
-    if (phaseMonth !== undefined) {
+    if (bomKey.includes("**")) {
+      if (!phaseStart) return;
       const request = { bomTemplate: bomKey, materialCodes: allSkus.map(sku => String(sku.materialCode)),
-        countryCodes: editor.selectedCountries, deltaEur: numericDelta, validFrom: phaseMonth + "-01" };
+        countryCodes: editor.selectedCountries, deltaEur: numericDelta, validFrom: phaseStart };
       setBulkFobSavingKey(bomKey);
       setBulkFobErrors(prev => ({ ...prev, [bomKey]: "" }));
       try {
-        const { changes, fingerprint } = await api.adjustBomTemplatePhases(request);
-        setPhasePreview({ request: { ...request, fingerprint }, changes });
+        const { changes, skipped, fingerprint } = await api.adjustBomTemplatePhases(request);
+        setPhasePreview({ request: { ...request, fingerprint }, changes, skipped });
       } catch (err) {
         setBulkFobErrors(prev => ({ ...prev, [bomKey]: getErrorMessage(err) }));
       } finally {
         setBulkFobSavingKey(null);
-      }
-      return;
-    }
-    if (bomKey.includes("**")) {
-      const filled = getFilledBomCountryCodes(allSkus);
-      const countryCodes = editor.selectedCountries.filter(code => filled.includes(code));
-      if (!countryCodes.length) {
-        setBulkFobErrors(prev => ({ ...prev, [bomKey]: "Select countries with a default FOB first." }));
-        return;
-      }
-      const signed = numericDelta > 0 ? `+${numericDelta}` : String(numericDelta);
-      if (!window.confirm(`${bomKey} · ${signed} EUR\n${countryCodes.join(", ")}\nAdjust default FOB only? Dated prices and saved PIs stay unchanged.`)) return;
-      setBulkFobSavingKey(bomKey);
-      try {
-        await api.adjustBomTemplateFobs({
-          bomTemplate: bomKey, materialCodes: allSkus.map(sku => String(sku.materialCode)),
-          countryCodes, deltaEur: numericDelta,
-        });
-        updateBulkFobEditor(bomKey, allSkus, (current) => ({ ...current, deltaEur: String(numericDelta) }));
-        setBulkFobErrors((prev) => {
-          if (!prev[bomKey]) return prev;
-          const next = { ...prev };
-          delete next[bomKey];
-          return next;
-        });
-        await load();
-        onFobChanged?.();
-      } catch (err) {
-        setBulkFobErrors((prev) => ({ ...prev, [bomKey]: getErrorMessage(err) }));
-      } finally {
-        setBulkFobSavingKey((current) => (current === bomKey ? null : current));
       }
       return;
     }
@@ -5512,7 +5489,7 @@ export function BomAdminPanel({
   };
 
   const confirmBulkPhase = async (): Promise<void> => {
-    if (!phasePreview || bulkFobSavingKey) return;
+    if (!phasePreview?.changes.length || bulkFobSavingKey) return;
     const { request } = phasePreview;
     setBulkFobSavingKey(request.bomTemplate);
     try {
@@ -6821,13 +6798,13 @@ export function BomAdminPanel({
     : "+ Material";
   const renderFinanceQuickSummary = (): string => {
     if (financeQuickLoading) return "Loading...";
-    const row = financeQuickRows[0];
+    const row = financeQuickRows.at(-1);
     if (!row) return `FOB ${financeQuickCard?.fob?.toLocaleString() ?? "-"} · no CBU memo yet`;
     const margin = row.vehicleMarginEur ?? row.marginEur;
     const marginRate = row.vehicleMarginRate ?? row.marginRate;
     const profit = row.vehicleProfitEur;
     return [
-      `FOB ${row.fobEur?.toLocaleString() ?? "-"}`,
+      `${row.phase ? `P${row.phase}` : "Regular"} FOB ${row.bomFobEur?.toLocaleString() ?? "-"}`,
       `Unit margin ${margin?.toLocaleString() ?? "-"}`,
       `Margin ${marginRate == null ? "-" : `${(marginRate * 100).toFixed(2)}%`}`,
       `Profit ${profit?.toLocaleString() ?? "-"}`,
@@ -7429,18 +7406,21 @@ export function BomAdminPanel({
         </div>
       ) : null}
       {phasePreview && <ConfirmDialog title={`New FOB phase · ${phasePreview.request.bomTemplate}`}
-        description={`From ${phasePreview.request.validFrom} · EUR per country. Earlier prices, later phases and saved PIs stay unchanged.`}
-        cancelLabel="Cancel" confirmLabel="Confirm phases" loadingLabel="Saving phases…" error={null}
+        description={`From ${phasePreview.request.validFrom} · ${phasePreview.request.deltaEur > 0 ? "+" : ""}${phasePreview.request.deltaEur} EUR. Regular prices, earlier amounts and saved PIs stay unchanged.`}
+        confirmDisabled={!phasePreview.changes.length} cancelLabel="Cancel" confirmLabel="Confirm phases" loadingLabel="Saving phases…" error={null}
         submitting={!!bulkFobSavingKey} onCancel={() => setPhasePreview(undefined)} onConfirm={() => void confirmBulkPhase()}>
-        <table style={{ width: "100%", textAlign: "left" }}>
-          <thead><tr><th>Country</th><th>Current base</th><th>New base</th><th>Through</th></tr></thead>
+        {phasePreview.changes.length > 0 && <table className="bom-phase-review">
+          <thead><tr><th>Country</th><th>Reference</th><th>New base</th><th>Through</th></tr></thead>
           <tbody>{phasePreview.changes.map(row => <tr key={row.countryCode}>
-            <td>{row.countryCode}</td><td>{row.oldBaseEur.toLocaleString("en-GB")}</td>
-            <td><strong>{row.newBaseEur.toLocaleString("en-GB")}</strong></td><td>{row.validTo ?? "Open"}</td>
+            <td>{row.countryCode}</td><td>{row.priceSource} · {row.oldBaseEur.toLocaleString("en-GB")}
+              {row.ended && <div>Ended {row.previousTo} · gap retained</div>}
+              {row.scheduledFrom && <div>Scheduled {row.scheduledFrom} · unchanged</div>}</td>
+            <td><strong>P{row.nextPhase} · {row.newBaseEur.toLocaleString("en-GB")}</strong></td><td>{row.validTo ?? "Open"}</td>
           </tr>)}</tbody>
-        </table>
-        {phasePreview.changes.some(row => !row.periodId && row.previousFrom < row.validFrom) &&
-          <p>First phase: the original base is retained from the material start date to the day before the new price.</p>}
+        </table>}
+        {phasePreview.skipped.map(row => <p key={row.countryCode}>{row.countryCode} · Skipped: {row.reason}</p>)}
+        {phasePreview.changes.some(row => row.priceSource === "Regular" && row.previousFrom < row.validFrom) &&
+          <p>Regular → P1: the original base is retained from the material start date to the day before the new price.</p>}
       </ConfirmDialog>}
       {colourCodeEditor ? (
         <ConfirmDialog
@@ -7930,7 +7910,7 @@ export function BomAdminPanel({
                               hasFob,
                               paymentTerm: bomTemplate.includes("**") ? paymentTerm : undefined,
                               selected: bulkFobEditor.selectedCountries.includes(countryCode),
-                              title: [countryCode, countryLabels.get(countryCode), paymentTerm, !hasFob && "no default FOB"].filter(Boolean).join(" · "),
+                              title: [countryCode, countryLabels.get(countryCode), paymentTerm, !hasFob && "no FOB"].filter(Boolean).join(" · "),
                               onToggle: (checked: boolean) => toggleBulkFobCountry(bomTemplate, allSkus, countryCode, checked),
                             };
                           });
@@ -8182,20 +8162,16 @@ export function BomAdminPanel({
                                     }}>
                                     <span className="bom-fob-price-value" style={{ color: hasConflict && !latestPeriod ? "#b45309" : hasFob ? "#0f766e" : "#cbd5e1", fontWeight: hasFob || hasConflict ? 600 : 400 }}>
                                       {hasConflict && !latestPeriod ? "?" : displayFob != null ? displayFob.toLocaleString() : "—"}
-                                      {hasFinance ? (
-                                        <sup className="bom-finance-source-mark" title={`${c} finance / CBU maintained`}>
-                                          %
-                                        </sup>
-                                      ) : null}
-                                      {(sourceMarker || hasCountryRemark) ? (
+                                      {(sourceMarker || hasFinance || hasCountryRemark) ? (
                                         <sup
-                                          className={`bom-fob-source-mark${hasCountryRemark ? " has-remark" : ""}${sourceMarker ? "" : " is-remark-only"}`}
+                                          className={`bom-fob-source-mark${hasCountryRemark ? " has-remark" : ""}${sourceMarker || hasFinance ? "" : " is-remark-only"}`}
                                           title={[
                                             latestPeriod ? periodTooltip : sourceMarker ? formatBomFobSourceLabel(fob?.fobSourceMode, fob?.fobSourceCountryCode) : "",
                                             hasCountryRemark ? `Remark: ${countryRemark}` : "",
                                           ].filter(Boolean).join(" · ")}
                                         >
                                           {sourceMarker ? <span className="bom-fob-source-mark-label">{sourceMarker}</span> : null}
+                                          {hasFinance && <span className="bom-finance-source-mark" title={`${c} finance / CBU maintained`}>%</span>}
                                           {hasCountryRemark ? (
                                             <span className="bom-fob-remark-mark" aria-label="Country FOB remark" />
                                           ) : null}
@@ -8586,6 +8562,7 @@ export function BomAdminPanel({
                                           onSaved={() => { scheduleLoad(0); onFobChanged?.(); }} />
                                       </>)}
                                       canAdjustFobs={isAdmin}
+                                      supportsPhases={bomTemplate.includes("**")}
                                       countries={editCountryOptions}
                                       selectedCountryCount={bulkFobEditor.selectedCountries.length}
                                       fobDeltaEur={bulkFobEditor.deltaEur}
@@ -8597,7 +8574,7 @@ export function BomAdminPanel({
                                           deltaEur: value,
                                         }));
                                       }}
-                                      onApplyFobDelta={(deltaEur, phaseMonth) => void applyBulkFobDelta(bomTemplate, allSkus, deltaEur, phaseMonth)}
+                                      onApplyFobDelta={(deltaEur, phaseStart) => void applyBulkFobDelta(bomTemplate, allSkus, deltaEur, phaseStart)}
                                       onSelectFilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, [...filled])}
                                       onSelectUnfilledCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, getUnfilledBomCountryCodes(allSkus))}
                                       onSelectAllCountries={() => setBulkFobCountryScope(bomTemplate, allSkus, sortedCountries)}
@@ -8641,8 +8618,8 @@ export function BomAdminPanel({
             <FlipToolCard
               flipped={financeQuickFlipped}
               ariaLabel={`${financeQuickCard.countryCode} material finance quick card`}
-              height={financeQuickFlipped ? 360 : 132}
-              minHeight={financeQuickFlipped ? 360 : 132}
+              height={financeQuickFlipped ? 408 : 132}
+              minHeight={financeQuickFlipped ? 408 : 132}
               className="bom-finance-quick-card"
               front={
                 <div className="bom-finance-quick-face">

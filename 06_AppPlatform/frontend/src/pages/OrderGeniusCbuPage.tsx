@@ -173,11 +173,12 @@ export function OrderGeniusCbuPage() {
     row: CountryMaterialFinanceRow,
     update: CountryMaterialFinanceUpdate,
   ) => {
-    setSavingMaterialCode(row.materialCode);
+    setSavingMaterialCode(row.periodId ?? row.materialCode);
     setError("");
     try {
       const saved = await api.updateMaterialCountryFinance(row.materialCode, update);
-      setRows((current) => current.map((item) => item.materialCode === saved.materialCode ? saved : item));
+      setRows((current) => current.map((item) =>
+        item.countryCode === saved.countryCode && item.materialCode === saved.materialCode && item.periodId === saved.periodId ? saved : item));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       throw err;
@@ -199,6 +200,7 @@ export function OrderGeniusCbuPage() {
       const response = await api.listCountryMaterialFinanceHistory({
         country: row.countryCode,
         materialCode: row.materialCode,
+        periodId: row.periodId,
         limit: 80,
       });
       setHistoryItems(response.items);
@@ -342,7 +344,7 @@ export function OrderGeniusCbuPage() {
             <header>
               <div>
                 <span className="material-finance-workbench-eyebrow">EDIT HISTORY</span>
-                <h3>{historyForRow.countryCode} · {historyForRow.materialCode}</h3>
+                <h3>{historyForRow.countryCode} · {historyForRow.materialCode} · {historyForRow.phase ? `P${historyForRow.phase}` : "Regular"}</h3>
               </div>
               <button
                 type="button"

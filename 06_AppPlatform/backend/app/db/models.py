@@ -2188,7 +2188,13 @@ class CountryMaterialFinance(TimestampMixin, Base):
             "uq_ordering_country_material_finance_active",
             "country_code", "material_code",
             unique=True,
-            postgresql_where=text("is_active = true"),
+            postgresql_where=text("is_active = true AND period_id IS NULL"),
+            sqlite_where=text("is_active = true AND period_id IS NULL"),
+        ),
+        Index(
+            "uq_country_material_finance_period", "period_id", unique=True,
+            postgresql_where=text("is_active = true AND period_id IS NOT NULL"),
+            sqlite_where=text("is_active = true AND period_id IS NOT NULL"),
         ),
         Index("ix_ordering_country_material_finance_country", "country_code"),
         Index("ix_ordering_country_material_finance_material", "material_code"),
@@ -2199,6 +2205,7 @@ class CountryMaterialFinance(TimestampMixin, Base):
         PGUUID(as_uuid=True), primary_key=True, default=uuid4
     )
     country_code: Mapped[str] = mapped_column(Text, nullable=False)
+    period_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     material_code: Mapped[str] = mapped_column(Text, nullable=False)
     fob_eur: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
     retail_price_eur: Mapped[float | None] = mapped_column(Numeric(12, 2), nullable=True)
@@ -2242,6 +2249,7 @@ class CountryMaterialFinanceHistory(Base):
     country_material_finance_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), nullable=True
     )
+    period_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
     country_code: Mapped[str] = mapped_column(Text, nullable=False)
     material_code: Mapped[str] = mapped_column(Text, nullable=False)
     old_values_json: Mapped[dict | None] = mapped_column(JSONB, nullable=True)

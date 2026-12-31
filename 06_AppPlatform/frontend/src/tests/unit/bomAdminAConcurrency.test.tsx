@@ -7,6 +7,7 @@ import { api } from "../../api/client";
 import { BomAdminPanel } from "../../pages/OrderGeniusPage";
 import { clearCachedPageValue } from "../../utils/pageCache";
 import type { CountryTemplateFobPeriod } from "../../types/orderGenius";
+import { MaterialFinanceMatrix } from "../../components/finance";
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -86,6 +87,29 @@ describe("BOM Admin A load continuity", () => {
     vi.useRealTimers();
   });
 
+  it("keeps NL CBU drafts and saves independent for Regular, P1 and P2", async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    const rows = [12060, 11760, 11460].map((price, i) => ({
+      financeId: null, countryCode: "NL", materialCode: "T**001", bomTemplate: "T**001",
+      brand: "JAECOO", modelName: "JAECOO7 ICE", version: "Select-FWD", powertrain: "ICE", colour: "", colourCode: "",
+      periodId: i ? `price-${i}` : null, phase: i || null, bomFobEur: price, fobEur: price,
+      retailPriceEur: null, wholesalePriceEur: null, dealerPriceEur: null, costEur: null, marginEur: null, marginRate: null,
+      vehicleMarginEur: 900 - i * 300, vehicleMarginRate: null, vehicleProfitEur: null, vehicleProfitRate: null,
+      fobDeltaEur: null, marginDeltaEur: null, memo: null, sourceMode: null, sourcePayload: null, updatedBy: null, updatedAtUtc: null,
+    }));
+    render(<MaterialFinanceMatrix rows={rows} density="compact" onSaveRow={save} />);
+    expect(screen.getByLabelText<HTMLInputElement>("T**001 P2 FOB").readOnly).toBe(true);
+    const p2 = screen.getByLabelText<HTMLInputElement>("T**001 P2 unit margin");
+    fireEvent.change(p2, { target: { value: "325" } });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][1]).toMatchObject({ periodId: "price-2", vehicleMarginEur: 325 });
+    expect(save.mock.calls[0][1]).not.toHaveProperty("fobEur");
+    expect(screen.getByLabelText<HTMLInputElement>("T**001 P1 unit margin").value).toBe("600");
+    expect(screen.getByLabelText<HTMLInputElement>("T**001 unit margin").value).toBe("900");
+  });
+
+
   it("offers brand-wide rules independent of search and saves only explicit changes, including zero", async () => {
     vi.spyOn(api, "getBomAdmin").mockResolvedValue({ ...bomResponse("OMODA4"), brands: ["EXLANTIX", "NEWCO", "OMODA"] });
     vi.mocked(api.getOrderGeniusColourSurcharges).mockResolvedValue({ items: [{
@@ -109,11 +133,13 @@ describe("BOM Admin A load continuity", () => {
     expect(save).toHaveBeenCalledWith({ brand: "EXLANTIX", colourType: "special", surchargeEur: 0 });
   });
 
-  it("selects a payment group within visible priced countries and applies one confirmed delta", async () => {
+  it("selects a payment group within visible priced countries including phase-only prices and blocks an empty preview", async () => {
     const response = bomResponse("ET");
-    const fobByCountry = Object.fromEntries(["SE", "CH", "GR", "HR"].map(code => [code, { baseFobEur: 11000 }]));
+    const fobByCountry = Object.fromEntries(["SE", "GR", "HR"].map(code => [code, { baseFobEur: 11000 }]));
     vi.spyOn(api, "getBomAdmin").mockResolvedValue({
-      ...response, countries: ["SE", "CH", "GR", "DK"], items: [{ ...response.items[0], fobByCountry }],
+      ...response, countries: ["SE", "CH", "GR", "DK"], items: [{ ...response.items[0], fobByCountry, financeCountries: ["CH"],
+        fobPeriodsByCountry: { CH: [{ periodId: "p1", countryCode: "CH", bomTemplate: "T-ET-**", validFrom: "2026-01-01",
+          validTo: null, baseFobEur: 11400, allowedColourCodes: null, remark: null, rowVersion: 1 }] } }],
     });
     vi.mocked(api.getAccountCountryOptions).mockResolvedValue({
       items: ["SE", "CH", "GR", "HR", "DK"].map(code => ({
@@ -121,25 +147,28 @@ describe("BOM Admin A load continuity", () => {
         paymentMethod: null, lcDays: null,
       })),
     });
-    const adjust = vi.spyOn(api, "adjustBomTemplateFobs").mockResolvedValue({ countryCodes: ["CH", "GR"], deltaEur: 200 });
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
+    const adjust = vi.spyOn(api, "adjustBomTemplatePhases").mockResolvedValue({
+      fingerprint: "fp", changes: [], skipped: [{ countryCode: "GR", reason: "No positive FOB" }],
+    });
     await act(async () => { render(<BomAdminPanel isAdmin={true} />); });
     fireEvent.click(screen.getByRole("button", { name: /OMODA ET/ }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const badge = screen.getByTitle("CH finance / CBU maintained").closest("sup");
+    expect(badge?.textContent).toBe("P1%");
     fireEvent.click(screen.getByText("LC90 · 2"));
     expect(screen.getByLabelText<HTMLInputElement>("CH").checked).toBe(true);
     expect(screen.getByLabelText<HTMLInputElement>("GR").checked).toBe(true);
     expect(screen.getByLabelText<HTMLInputElement>("SE").checked).toBe(false);
     expect(screen.getByLabelText<HTMLInputElement>("DK").checked).toBe(false);
     expect(screen.queryByLabelText("HR")).toBeNull();
-    const quick = screen.getByRole("button", { name: "Apply to 2" }).parentElement;
-    if (!quick) throw new Error("Missing FOB tools");
-    fireEvent.click(within(quick).getByText("+200"));
-    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("CH, GR"));
-    expect(adjust).not.toHaveBeenCalled();
-    await act(async () => { fireEvent.click(within(quick).getByText("+200")); });
-    expect(adjust).toHaveBeenCalledTimes(1);
-    expect(adjust).toHaveBeenCalledWith({ bomTemplate: "T-ET-**", materialCodes: ["T-ET"], countryCodes: ["CH", "GR"], deltaEur: 200 });
+    const date = screen.getByLabelText<HTMLInputElement>("New phase start date");
+    const now = new Date();
+    expect(date.value).toBe(new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10));
+    await act(async () => { fireEvent.click(within(screen.getByText("Preview phase").parentElement!).getByText("-300")); });
+    expect(adjust).toHaveBeenCalledWith({ bomTemplate: "T-ET-**", materialCodes: ["T-ET"],
+      countryCodes: ["CH", "GR"], validFrom: date.value, deltaEur: -300 });
+    expect(screen.getByText(/GR · Skipped: No positive FOB/)).toBeTruthy();
+    expect(screen.getByText("Confirm phases").closest("button")?.disabled).toBe(true);
   });
 
   it("previews each country and confirms a new phase without ever adjusting the default", async () => {
@@ -148,28 +177,29 @@ describe("BOM Admin A load continuity", () => {
       items: [{ ...response.items[0], fobByCountry: { CH: { baseFobEur: 15000 }, GR: { baseFobEur: 14300 } } }] });
     const defaults = vi.spyOn(api, "adjustBomTemplateFobs");
     const phases = vi.spyOn(api, "adjustBomTemplatePhases").mockResolvedValue({
-      fingerprint: "confirmed", changes: [
-        { countryCode: "CH", oldBaseEur: 15000, newBaseEur: 15200, validFrom: "2027-01-01",
-          validTo: null, previousFrom: "2026-03-01", periodId: null },
-        { countryCode: "GR", oldBaseEur: 14300, newBaseEur: 14500, validFrom: "2027-01-01",
-          validTo: "2027-06-30", previousFrom: "2026-01-01", periodId: "existing" },
+      fingerprint: "confirmed", skipped: [], changes: [
+        { countryCode: "CH", oldBaseEur: 15000, newBaseEur: 15200, validFrom: "2027-01-15",
+          validTo: null, previousFrom: "2026-03-01", periodId: null, priceSource: "Regular", nextPhase: 2, ended: false, previousTo: null },
+        { countryCode: "GR", oldBaseEur: 14300, newBaseEur: 14500, validFrom: "2027-01-15",
+          validTo: "2027-06-30", previousFrom: "2026-01-01", periodId: "existing", priceSource: "P2", nextPhase: 3, ended: true, previousTo: "2026-12-31" },
       ],
     });
     await act(async () => { render(<BomAdminPanel isAdmin={true} />); });
     fireEvent.click(screen.getByRole("button", { name: /OMODA ET/ }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "New phase" }));
     const quick = screen.getByRole("button", { name: "Preview phase" }).parentElement!;
+    fireEvent.change(screen.getByLabelText("New phase start date"), { target: { value: "" } });
     fireEvent.click(within(quick).getByText("+200"));
     expect(phases).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByLabelText("New phase month"), { target: { value: "2027-01" } });
+    fireEvent.change(screen.getByLabelText("New phase start date"), { target: { value: "2027-01-15" } });
     await act(async () => fireEvent.click(within(quick).getByText("+200")));
     const params = { bomTemplate: "T-ET-**", countryCodes: ["CH", "GR"], materialCodes: ["T-ET"],
-      validFrom: "2027-01-01", deltaEur: 200 };
+      validFrom: "2027-01-15", deltaEur: 200 };
     expect(phases).toHaveBeenCalledWith(params);
     const dialog = within(screen.getByRole("dialog", { name: /New FOB phase/ }));
-    expect(dialog.getByText("15,200")).toBeTruthy();
-    expect(dialog.getByText("14,500")).toBeTruthy();
+    expect(dialog.getByText("P2 · 15,200")).toBeTruthy();
+    expect(dialog.getByText("P3 · 14,500")).toBeTruthy();
+    expect(dialog.getByText(/Ended 2026-12-31/)).toBeTruthy();
     expect(dialog.getByText("2027-06-30")).toBeTruthy();
     fireEvent.click(dialog.getByText("Cancel"));
     expect(phases).toHaveBeenCalledTimes(1);

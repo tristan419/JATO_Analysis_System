@@ -68,7 +68,7 @@ def test_alembic_revision_chain_has_single_head() -> None:
             _revision_values(_literal_assignment(module, "down_revision"))
         )
 
-    assert sorted(revisions - parent_revisions) == ["20261219_0065"]
+    assert sorted(revisions - parent_revisions) == ["20261231_0066"]
 
 
 def test_vehicle_logistics_migration_only_adds_nullable_fields() -> None:

@@ -197,10 +197,11 @@ export interface BomTemplateLifecycleUpdateRequest {
   effectiveTo?: string | null;
   rowVersion: number;
   previewOnly?: boolean;
-  periodEnds?: Record<string, { rowVersion: number; validTo: string }>;
+  periodEnds?: Record<string, { rowVersion: number; validTo: string | null }>;
 }
 
 export interface BomTemplateLifecycleUpdateResponse {
+  extensionCandidates?: Array<{ periodId: string; countryCode: string; phase: number; rowVersion: number; validTo: string }>;
   bomTemplate: string;
   materialCodes: string[];
   effectiveFrom: string | null;
@@ -562,6 +563,10 @@ export interface CountryMaterialFinanceRow {
   colourCode: string;
   bomTemplate: string | null;
   bomFobEur: number | null;
+  periodId?: string | null;
+  phase?: number | null;
+  validFrom?: string | null;
+  validTo?: string | null;
   fobEur: number | null;
   retailPriceEur: number | null;
   wholesalePriceEur: number | null;
@@ -584,6 +589,7 @@ export interface CountryMaterialFinanceRow {
 
 export interface CountryMaterialFinanceUpdate {
   countryCode: string;
+  periodId?: string;
   fobEur?: number | null;
   retailPriceEur?: number | null;
   wholesalePriceEur?: number | null;

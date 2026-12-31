@@ -13207,9 +13207,6 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 
 .bom-finance-source-mark {
-  position: absolute;
-  top: 4px;
-  left: 5px;
   color: #0f766e;
   font-size: 8px;
   font-weight: 900;
@@ -13329,7 +13326,7 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 
 .bom-finance-quick-modal-shell {
-  width: min(1100px, calc(100vw - 56px));
+  width: min(1440px, calc(100vw - 56px));
   max-height: min(520px, calc(100vh - 56px));
 }
 
@@ -14593,7 +14590,19 @@ html[data-release-role="candidate"] .loading-route { z-index: 10021; }
 }
 
 .material-finance-col-bom-fob {
-  width: 86px;
+  width: 132px;
+}
+
+.material-finance-number > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.6;
+}
+
+.material-finance-number > div > span {
+  color: #475569;
+  font-size: 11px;
 }
 
 .material-finance-col-money {
@@ -15333,6 +15342,12 @@ table.material-finance-table td:nth-child(n+5) {
   text-align: center;
   vertical-align: super;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+.bom-fob-source-mark:has(.bom-finance-source-mark) {
+  top: auto;
+  bottom: 100%;
+  right: 0;
 }
 
 .bom-fob-source-mark.has-remark:not(.is-remark-only) {

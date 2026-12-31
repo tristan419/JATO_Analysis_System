@@ -111,11 +111,12 @@ function compareFinanceRows(left: CountryMaterialFinanceRow, right: CountryMater
     || compareText(normalizedText(left.version), normalizedText(right.version))
     || compareCountryCode(left.countryCode, right.countryCode)
     || compareText(normalizedText(left.bomTemplate) || left.materialCode, normalizedText(right.bomTemplate) || right.materialCode)
-    || compareText(left.materialCode, right.materialCode);
+    || compareText(left.materialCode, right.materialCode)
+    || (left.phase ?? 0) - (right.phase ?? 0);
 }
 
 function financeRowKey(row: CountryMaterialFinanceRow): string {
-  return `${row.countryCode}::${row.materialCode}`;
+  return `${row.countryCode}::${row.materialCode}::${row.periodId ?? "regular"}`;
 }
 
 function financeBomKey(row: CountryMaterialFinanceRow): string {
@@ -315,7 +316,7 @@ function saveStateLabel(saveState: MaterialFinanceSaveState): string {
 
 function countRowsWithFinanceValue(rows: CountryMaterialFinanceRow[]): number {
   return rows.filter((row) => [
-    row.fobEur,
+    row.periodId ? null : row.fobEur,
     row.vehicleMarginEur,
     row.vehicleMarginRate,
     row.vehicleProfitEur,
@@ -352,12 +353,13 @@ export function MaterialFinanceMatrix({
 }: MaterialFinanceMatrixProps) {
   const [drafts, setDrafts] = useState<Record<string, MaterialFinanceDraft>>({});
   const [saveStates, setSaveStates] = useState<Record<string, MaterialFinanceSaveState>>({});
-  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Set<string>>(() => new Set());
+  const financeGroups = useMemo(() => buildFinanceGroups(rows), [rows]);
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Set<string>>(() =>
+    new Set(density === "compact" && financeGroups.length === 1 ? [financeGroups[0].key] : []));
   const latestDraftsRef = useRef<Record<string, MaterialFinanceDraft>>({});
   const saveStatesRef = useRef<Record<string, MaterialFinanceSaveState>>({});
   const autosaveTimersRef = useRef<Record<string, number>>({});
   const saveTokensRef = useRef<Record<string, number>>({});
-  const financeGroups = useMemo(() => buildFinanceGroups(rows), [rows]);
 
   useEffect(() => {
     const serverDrafts = Object.fromEntries(rows.map((row) => [financeRowKey(row), draftFromRow(row)]));
@@ -413,7 +415,11 @@ export function MaterialFinanceMatrix({
     const savedFingerprint = draftFingerprint(draft);
     setRowSaveState(rowKey, "saving");
     try {
-      await onSaveRow(row, updateFromDraft(row.countryCode, draft));
+      const update = updateFromDraft(row.countryCode, draft);
+      // Sending FOB also edits the BOM default; a CBU-only change must not rewrite it.
+      if (row.periodId) update.periodId = row.periodId;
+      if (row.periodId || update.fobEur === row.fobEur) delete update.fobEur;
+      await onSaveRow(row, update);
       const latestDraft = latestDraftsRef.current[rowKey] ?? draft;
       if (saveTokensRef.current[rowKey] === saveToken && draftFingerprint(latestDraft) === savedFingerprint) {
         setRowSaveState(rowKey, "saved");
@@ -530,8 +536,8 @@ export function MaterialFinanceMatrix({
                         <span className={`material-finance-group-powertrain material-finance-group-powertrain-${tone}`}>
                           {group.powertrain}
                         </span>
-                        <span>{group.countryGroups.length} countries</span>
-                        <span>{group.rows.length} BOM rows</span>
+                        <span>{group.countryGroups.length} {group.countryGroups.length === 1 ? "country" : "countries"}</span>
+                        <span>{group.rows.length} {group.rows.length === 1 ? "price row" : "price rows"}</span>
                       </button>
                     </td>
                   </tr>
@@ -586,8 +592,10 @@ export function MaterialFinanceMatrix({
                                 const rowKey = financeRowKey(row);
                                 const draft = drafts[rowKey] ?? draftFromRow(row);
                                 const localSaveState = saveStates[rowKey] ?? "saved";
-                                const saving = savingMaterialCode === row.materialCode || localSaveState === "saving";
+                                const saving = savingMaterialCode === (row.periodId ?? row.materialCode) || localSaveState === "saving";
                                 const rowSaveState: MaterialFinanceSaveState = saving ? "saving" : localSaveState;
+                                const priceLabel = row.phase ? `P${row.phase}` : "Regular";
+                                const fieldLabel = row.phase ? `${row.materialCode} ${priceLabel}` : row.materialCode;
                                 const rowSkuCount = getSourcePayloadNumber(row, "skuCount");
                                 const rowColourCodes = getSourcePayloadStringList(row, "colourCodes");
                                 return (
@@ -610,53 +618,57 @@ export function MaterialFinanceMatrix({
                                     </td>
                                     <td>
                                       <div className="material-finance-product-main">{row.version || "-"}</div>
-                                      <div className="material-finance-subtle">Template level</div>
+                                      <div className="material-finance-subtle">{row.periodId ? `${row.validFrom} → ${row.validTo ?? "Open"}` : "Template level"}</div>
                                     </td>
                                     <td>
                                       <span className={`material-finance-powertrain-chip material-finance-powertrain-${powertrainTone(row.powertrain)}`}>
                                         {row.powertrain || "-"}
                                       </span>
                                     </td>
-                                    <td className="material-finance-number">{formatMoney(row.bomFobEur)}</td>
+                                    <td className="material-finance-number">
+                                      <div><span>{priceLabel}</span> {formatMoney(row.bomFobEur)}</div>
+                                    </td>
                                     <td>
                                       <input
                                         {...financeCellInputProps(draft.fobEur, rowSaveState)}
-                                        aria-label={`${row.materialCode} FOB`}
+                                        readOnly={!!row.periodId}
+                                        title={row.periodId ? "Change this dated price in BOM Admin" : undefined}
+                                        aria-label={`${fieldLabel} FOB`}
                                         onChange={(event) => updateDraft(row, { fobEur: event.target.value === "-" ? "" : event.target.value })}
                                       />
                                     </td>
                                     <td>
                                       <input
                                         {...financeCellInputProps(draft.vehicleMarginEur, rowSaveState)}
-                                        aria-label={`${row.materialCode} unit margin`}
+                                        aria-label={`${fieldLabel} unit margin`}
                                         onChange={(event) => updateDraft(row, { vehicleMarginEur: event.target.value === "-" ? "" : event.target.value })}
                                       />
                                     </td>
                                     <td>
                                       <input
                                         {...financeCellInputProps(draft.vehicleMarginRatePercent, rowSaveState)}
-                                        aria-label={`${row.materialCode} margin percent`}
+                                        aria-label={`${fieldLabel} margin percent`}
                                         onChange={(event) => updateDraft(row, { vehicleMarginRatePercent: event.target.value === "-" ? "" : event.target.value })}
                                       />
                                     </td>
                                     <td>
                                       <input
                                         {...financeCellInputProps(draft.vehicleProfitEur, rowSaveState)}
-                                        aria-label={`${row.materialCode} unit profit`}
+                                        aria-label={`${fieldLabel} unit profit`}
                                         onChange={(event) => updateDraft(row, { vehicleProfitEur: event.target.value === "-" ? "" : event.target.value })}
                                       />
                                     </td>
                                     <td>
                                       <input
                                         {...financeCellInputProps(draft.vehicleProfitRatePercent, rowSaveState)}
-                                        aria-label={`${row.materialCode} profit percent`}
+                                        aria-label={`${fieldLabel} profit percent`}
                                         onChange={(event) => updateDraft(row, { vehicleProfitRatePercent: event.target.value === "-" ? "" : event.target.value })}
                                       />
                                     </td>
                                     <td>
                                       <input
                                         {...financeCellInputProps(draft.fobDeltaEur, rowSaveState, "material-finance-signed-input")}
-                                        aria-label={`${row.materialCode} FOB delta`}
+                                        aria-label={`${fieldLabel} FOB delta`}
                                         placeholder="+/-"
                                         onChange={(event) => updateDraft(row, { fobDeltaEur: event.target.value === "-" ? "" : event.target.value })}
                                       />
@@ -664,7 +676,7 @@ export function MaterialFinanceMatrix({
                                     <td>
                                       <input
                                         {...financeCellInputProps(draft.marginDeltaEur, rowSaveState, "material-finance-signed-input")}
-                                        aria-label={`${row.materialCode} margin delta`}
+                                        aria-label={`${fieldLabel} margin delta`}
                                         placeholder="+/-"
                                         onChange={(event) => updateDraft(row, { marginDeltaEur: event.target.value === "-" ? "" : event.target.value })}
                                       />

@@ -625,7 +625,7 @@ def resolve_month_effective_fob(
         return result
 
     ranges: list[tuple[date, date]] = []
-    bases: set[float] = set()
+    priced_days: list[tuple[date, float]] = []
     if uses_periods:
         for period in periods:
             left, right = max(start, period.valid_from), min(end, period.valid_to or end)
@@ -638,12 +638,9 @@ def resolve_month_effective_fob(
                 result["status"] = "colour_not_released"
                 continue
             ranges.append((left, right))
-            bases.add(round(float(period.base_fob_eur), 2))
+            priced_days.append((right, round(float(period.base_fob_eur), 2)))
         if not ranges:
             result["reason"] = "No country FOB for a released colour this month (gap, paused or colour not released); edit BOM Admin / 本月国家无价、停价或颜色未释放，请查看期间与色码范围"
-            return result
-        if len(bases) > 1:
-            result["reason"] = "Conflicting monthly Single bases; align this template/country month's prices in BOM Admin / 同月基准冲突，请统一该模板国家价格"
             return result
     elif default_fob is not None and float(default_fob.final_fob_eur) > 0:
         if not repo.is_default_colour_released(session, country_code, sku, default_colour_scopes):
@@ -658,24 +655,30 @@ def resolve_month_effective_fob(
         result["reason"] = "Missing saved tier or surcharge rule; confirm the BOM tier/rule first / 缺档位或规则，请在 BOM Admin 确认"
         return result
     if uses_periods:
-        final = round(next(iter(bases)) + float(colour_pricing["amount"]), 2)
+        # Planning uses the last released, priced day. PI lines resolve their actual order date.
+        final = round(max(priced_days)[1] + float(colour_pricing["amount"]), 2)
     else:
         final = float(default_fob.final_fob_eur)
 
     merged: list[tuple[date, date]] = []
     for left, right in sorted(ranges):
-        if merged and (left - merged[-1][1]).days <= 1:
+        if merged and left <= merged[-1][1]:
+            result.update(status="conflict", reason="Overlapping country FOB periods; review BOM Admin")
+            return result
+        if merged and (left - merged[-1][1]).days == 1:
             merged[-1] = (merged[-1][0], max(right, merged[-1][1]))
         else:
             merged.append((left, right))
     full_month = merged == [(date(year, month, 1), date(year, month, monthrange(year, month)[1]))]
+    multiple_prices = len({base for _, base in priced_days}) > 1
     result.update({
         "status": "ready",
         "isEditable": True, "fobEur": final,
         "availableRanges": [{"from": left.isoformat(), "to": right.isoformat()} for left, right in merged],
-        "requiresOrderDate": not full_month,
+        "requiresOrderDate": not full_month or multiple_prices,
         "reason": ("Available " + ", ".join(f"{left.isoformat()} – {right.isoformat()}" for left, right in merged)
-                   + ("; choose an available orderDate for PI / PI 请选择有效下单日" if not full_month else "")),
+                   + ("; plan uses last available FOB; choose the PI order date / 计划取月内最后有效价，PI 请选下单日" if multiple_prices else "")
+                   + ("; choose an available orderDate for PI / PI 请选择有效下单日" if not full_month and not multiple_prices else "")),
     })
     return result
 
@@ -1552,7 +1555,7 @@ def prepare_bom_export_rows(session: Session, items: list[dict], countries: list
             saved = fobs[country].get(sku.material_code)
             quote = resolve_month_effective_fob(
                 session, country, sku, reference_date.year, reference_date.month,
-                default_fob=saved, periods=schedule, uses_periods=bool(schedule),
+                default_fob=saved, periods=[current] if not whole_month and current else schedule, uses_periods=bool(schedule),
                 colour_pricing=item["colourPricing"], include_historical=lifecycle == "historical", as_of=as_of,
                 default_colour_scopes=default_scopes[country],
             )
