@@ -1684,6 +1684,8 @@ def patch_sku_lifecycle(
     anchor = repo.get_sku_by_material_code_any_status(session, material_code)
     if anchor is None:
         raise HTTPException(status_code=404, detail="Material code not found")
+    if body.get("previewOnly") is not True and "periodEnds" in body:
+        session.refresh(anchor, with_for_update=True)
     current_from, current_to = repo.get_lifecycle_dates(anchor)
     effective_from = (
         _parse_lifecycle_date(body.get("effectiveFrom"), "effectiveFrom")
@@ -1705,6 +1707,7 @@ def patch_sku_lifecycle(
             material_code,
             effective_from,
             effective_to,
+            allowed_countries=ordering_countries(session, user),
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -1712,7 +1715,8 @@ def patch_sku_lifecycle(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if body.get("previewOnly") is True:
         return preview
-    if preview["affectedPeriods"]:
+    changes = body.get("periodEnds")
+    if preview["affectedPeriods"] and changes is None:
         raise HTTPException(
             status_code=409,
             detail={
@@ -1722,7 +1726,22 @@ def patch_sku_lifecycle(
                 "preview": preview,
             },
         )
+    ends: dict[str, tuple[int, date]] = {}
+    if changes is not None:
+        if not isinstance(changes, dict) or not changes:
+            raise HTTPException(400, "Expected price period end dates.")
+        if any(not item["canEdit"] for item in preview["affectedPeriods"]):
+            raise HTTPException(403, "Country access required for all affected price periods.")
+        for key, item in changes.items():
+            if not isinstance(item, dict) or type(item.get("rowVersion")) is not int:
+                raise HTTPException(400, "Price period version is required.")
+            end = _parse_iso_date(item.get("validTo"), "validTo")
+            if end is None:
+                raise HTTPException(400, "Price period end date is required.")
+            ends[key] = (item["rowVersion"], end)
     try:
+        if ends:
+            repo.shorten_lifecycle_periods(session, preview, ends, user.name)
         result = repo.update_bom_template_lifecycle(
             session,
             material_code=material_code,
@@ -1731,10 +1750,14 @@ def patch_sku_lifecycle(
             effective_to=effective_to,
             expected_version=body.get("rowVersion", 1),
         )
+    except RuntimeError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         session.rollback()
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if result is None:
+        session.rollback()
         sku = repo.get_sku_by_material_code_any_status(session, material_code)
         if not sku:
             raise HTTPException(status_code=404, detail="Material code not found")

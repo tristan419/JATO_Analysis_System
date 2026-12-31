@@ -10,6 +10,10 @@ const preview: BomTemplateLifecycleUpdateResponse = {
   effectiveTo: "2026-09-30", affectedPeriods: [], canApply: true,
 };
 const props = { materialCode: "S", bomTemplate: "T**001", status: "active" as const, effectiveFrom: null, effectiveTo: null, rowVersion: 4 };
+const openPeriod = {
+  periodId: "p", countryCode: "CH", phase: 1, rowVersion: 5, validFrom: "2026-08-01", validTo: null,
+  beforeTemplateStart: false, afterTemplateEnd: true, canEdit: true, suggestedEnd: "2026-09-30", suggestedActions: [],
+};
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe("Template lifecycle date confirmation", () => {
@@ -78,13 +82,43 @@ describe("Template lifecycle date confirmation", () => {
     expect(saved).toHaveBeenCalledOnce();
   });
 
+  it("prefills Open only, lets one country end earlier and confirms all changes once", async () => {
+    const update = vi.spyOn(api, "updateSkuLifecycle").mockResolvedValue({ ...preview, canApply: false,
+      affectedPeriods: [openPeriod, { ...openPeriod, countryCode: "RO", phase: 2, periodId: "r", validTo: "2026-12-31" }],
+    });
+    const saved = vi.fn();
+    render(<BomTemplateLifecycleEditor {...props} onSaved={saved} />);
+    fireEvent.click(screen.getByRole("button", { name: "Dates" }));
+    fireEvent.change(screen.getByLabelText("Final order date"), { target: { value: "2026-09-30" } });
+    await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
+    const ch = screen.getByLabelText<HTMLInputElement>("CH P1 end");
+    const confirm = screen.getByText<HTMLButtonElement>("Confirm & sync");
+    expect(ch.value).toBe("2026-09-30");
+    expect(screen.getByLabelText<HTMLInputElement>("RO P2 end").value).toBe("");
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByText("Use 2026-09-30"));
+    expect(confirm.disabled).toBe(false);
+    fireEvent.change(ch, { target: { value: "2026-07-31" } });
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(ch, { target: { value: "2026-09-15" } });
+    expect(screen.getByText("No FOB: 2026-09-16 – 2026-09-30")).toBeTruthy();
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(confirm); });
+    expect(update).toHaveBeenLastCalledWith("S", expect.objectContaining({ previewOnly: false, periodEnds: {
+      p: { rowVersion: 5, validTo: "2026-09-15" }, r: { rowVersion: 5, validTo: "2026-09-30" },
+    } }));
+    expect(saved).toHaveBeenCalledOnce();
+  });
+
   it("shows country suggestions and prevents saving an out-of-bounds period", async () => {
-    vi.spyOn(api, "updateSkuLifecycle").mockResolvedValue({ ...preview, canApply: false, affectedPeriods: [{ periodId: "p", countryCode: "CH", validFrom: "2026-08-01", validTo: "2026-12-31", beforeTemplateStart: false, afterTemplateEnd: true, suggestedActions: ["Edit price period", "Extend template lifecycle", "Cancel"] }] });
+    vi.spyOn(api, "updateSkuLifecycle").mockResolvedValue({ ...preview, canApply: false, affectedPeriods: [
+      { ...openPeriod, validFrom: "2026-10-01", suggestedEnd: null },
+    ] });
     render(<BomTemplateLifecycleEditor {...props} onSaved={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Dates" }));
     await act(async () => { fireEvent.click(screen.getByText("Preview template dates")); });
-    expect((screen.getByText("Confirm template dates") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText(/Edit this country's price period/)).toBeTruthy();
+    expect((screen.getByText("Confirm & sync") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Check period start/)).toBeTruthy();
   });
 
   it("locks inputs during a preview and preserves dates after a failed request", async () => {

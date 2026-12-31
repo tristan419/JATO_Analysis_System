@@ -1828,6 +1828,73 @@ def test_lifecycle_route_returns_actionable_period_conflict(db):
     assert exc.value.detail["preview"]["affectedPeriods"][0]["countryCode"] == "CH"
 
 
+def test_lifecycle_sync_changes_only_last_phase_and_preserves_country_exceptions(db):
+    single = sku(db, "S", "single")
+    dual = sku(db, "D", "dual")
+    ch = release_period(db, ["S"], end=None)
+    ro1 = release_period(db, None, country="RO")
+    ro2 = release_period(db, ["D"], country="RO", start=date(2026, 11, 1), end=None)
+    at = release_period(db, None, country="AT", end=date(2026, 12, 10))
+    ch.remark = "Keep this"
+    db.commit()
+    user = SimpleNamespace(name="editor1", role="admin")
+    body = {"effectiveTo": "2026-12-31", "rowVersion": single.row_version}
+    preview = routes.patch_sku_lifecycle("S", {**body, "previewOnly": True}, db, user)
+    assert [(p["countryCode"], p["phase"], p["suggestedEnd"]) for p in preview["affectedPeriods"]] == [
+        ("CH", 1, "2026-12-31"), ("RO", 2, "2026-12-31")]
+    assert ch.valid_to is ro2.valid_to is single.effective_to_date is None
+    ends = {p["periodId"]: {"rowVersion": p["rowVersion"], "validTo": p["suggestedEnd"]}
+            for p in preview["affectedPeriods"]}
+    ends[str(ch.country_template_fob_period_id)]["validTo"] = "2026-12-15"
+    result = routes.patch_sku_lifecycle("S", {**body, "periodEnds": ends}, db, user)
+    assert result["canApply"] and not result["affectedPeriods"]
+    assert single.effective_to_date == dual.effective_to_date == ro2.valid_to == date(2026, 12, 31)
+    assert ro1.valid_to == date(2026, 10, 31) and at.valid_to == date(2026, 12, 10)
+    assert ch.valid_to == date(2026, 12, 15) and ch.updated_by == user.name
+    assert ch.remark == "Keep this" and ch.allowed_colour_codes == ["S"] and ch.base_fob_eur == 1000
+    assert ch.row_version == ends[str(ch.country_template_fob_period_id)]["rowVersion"] + 1
+    routes.patch_sku_lifecycle("S", {"effectiveTo": None, "rowVersion": single.row_version}, db, user)
+    assert ch.valid_to == date(2026, 12, 15) and ro2.valid_to == date(2026, 12, 31)
+
+
+@pytest.mark.parametrize("case,code", [
+    ("missing", 409), ("extra", 409), ("price_changed", 409), ("template_changed", 409),
+    ("too_early", 400), ("too_late", 400), ("starts_later", 400), ("first_order", 400), ("restricted", 403),
+])
+def test_lifecycle_sync_rechecks_every_change_before_commit(db, monkeypatch, case, code):
+    single = sku(db, "S", "single")
+    ch = release_period(db, ["S"], end=None)
+    ro = release_period(db, ["S"], country="RO", end=date(2027, 2, 1),
+                        start=date(2027, 1, 1) if case == "starts_later" else date(2026, 11, 1))
+    user = SimpleNamespace(name="test", role="admin")
+    if case == "restricted":
+        monkeypatch.setattr(routes, "ordering_countries", lambda *_: {"CH"})
+    body = {"effectiveTo": "2026-12-31", "rowVersion": single.row_version}
+    if case == "first_order":
+        body["effectiveFrom"] = "2026-10-15"
+    preview = routes.patch_sku_lifecycle("S", {**body, "previewOnly": True}, db, user)
+    ends = {p["periodId"]: {"rowVersion": p["rowVersion"], "validTo": body["effectiveTo"]}
+            for p in preview["affectedPeriods"]}
+    key = str(ro.country_template_fob_period_id)
+    if case == "missing":
+        del ends[key]
+    elif case == "extra":
+        ends[str(uuid4())] = ends[key]
+    elif case == "price_changed":
+        ro.row_version += 1
+        db.commit()
+    elif case == "template_changed":
+        single.row_version += 1
+        db.commit()
+    elif case in ("too_early", "too_late"):
+        ends[key]["validTo"] = "2026-10-31" if case == "too_early" else "2027-01-01"
+    with pytest.raises(HTTPException) as exc:
+        routes.patch_sku_lifecycle("S", {**body, "periodEnds": ends}, db, user)
+    assert exc.value.status_code == code
+    db.commit()
+    assert ch.valid_to is single.effective_to_date is None and ro.valid_to == date(2027, 2, 1)
+
+
 def test_template_country_fob_periods_reject_overlap(db):
     repo.save_country_template_fob_period(
         db,
